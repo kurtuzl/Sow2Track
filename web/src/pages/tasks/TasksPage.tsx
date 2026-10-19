@@ -64,6 +64,7 @@ import {
   type OwnerWork,
 } from '../../lib/ownerWork'
 import { HealthIcon } from '../../components/icons/HealthIcon'
+import { TaskStatTiles } from '../../components/tasks/TaskStatTiles'
 
 type Filter = 'all' | 'due-today' | 'missing' | 'upcoming' | 'completed'
 
@@ -148,9 +149,6 @@ export function TasksPage() {
   const [deletingPlan, setDeletingPlan] = useState<VaccinationRecord | null>(null)
   const [editingHeat, setEditingHeat] = useState<HeatWork | null>(null)
   const [workLoaded, setWorkLoaded] = useState(false)
-  /** Her active caretaker (for "Who will do it?"). */
-  const caretakerOfSow = (sowId: string | null | undefined) =>
-    caretakers.find((c) => c.status === 'active' && c.id === sows.find((s) => s.id === sowId)?.assignedTo) ?? null
 
   // Optional — the page still shows the tasks without them.
   const loadWork = useCallback(async () => {
@@ -661,56 +659,21 @@ export function TasksPage() {
       {/* Stat cards (Figma) — each toggles its filter; clicking the active
           one returns to All. Overdue maps to the Missing filter. */}
       <div className="px-6 pb-1 pt-5">
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          {(
-            [
-              {
-                value: 'due-today',
-                labelKey: 'taskStatDueToday',
-                count: activeTasks.filter((t) => isDueToday(t)).length + activeWork.filter((w) => w.state === 'due-today').length,
-                idle: 'border-amber-200 bg-amber-50',
-                active: 'border-amber-500 bg-amber-50 ring-2 ring-amber-200',
-                text: 'text-amber-700',
-              },
-              {
-                value: 'missing',
-                labelKey: 'taskStatOverdue',
-                count: activeTasks.filter((t) => isOverdue(t)).length + activeWork.filter((w) => w.state === 'overdue').length,
-                idle: 'border-red-200 bg-red-50',
-                active: 'border-red-500 bg-red-50 ring-2 ring-red-200',
-                text: 'text-red-700',
-              },
-              {
-                value: 'upcoming',
-                labelKey: 'taskStatUpcoming',
-                count: activeTasks.filter((t) => isUpcoming(t)).length + activeWork.filter((w) => w.state === 'upcoming').length,
-                idle: 'border-neutral-200 bg-white',
-                active: 'border-neutral-500 bg-white ring-2 ring-neutral-200',
-                text: 'text-neutral-700',
-              },
-              {
-                value: 'completed',
-                labelKey: 'taskStatCompleted',
-                count: completedTasks.length + completedWorkCount,
-                idle: 'border-emerald-200 bg-emerald-50',
-                active: 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-200',
-                text: 'text-emerald-700',
-              },
-            ] as { value: Filter; labelKey: TranslationKey; count: number; idle: string; active: string; text: string }[]
-          ).map((stat) => (
-            <button
-              key={stat.value}
-              type="button"
-              data-testid={`task-stat-${stat.value}`}
-              aria-pressed={filter === stat.value}
-              onClick={() => setFilter(filter === stat.value ? 'all' : stat.value)}
-              className={`rounded-xl border-2 p-3 text-left transition-all ${filter === stat.value ? stat.active : stat.idle}`}
-            >
-              <div className={`text-2xl font-bold ${stat.text}`}>{stat.count}</div>
-              <div className={`mt-1 text-xs font-medium opacity-80 ${stat.text}`}>{t(stat.labelKey)}</div>
-            </button>
-          ))}
-        </div>
+        <TaskStatTiles
+          counts={{
+            'due-today': activeTasks.filter((t) => isDueToday(t)).length + activeWork.filter((w) => w.state === 'due-today').length,
+            overdue: activeTasks.filter((t) => isOverdue(t)).length + activeWork.filter((w) => w.state === 'overdue').length,
+            upcoming: activeTasks.filter((t) => isUpcoming(t)).length + activeWork.filter((w) => w.state === 'upcoming').length,
+            completed: completedTasks.length + completedWorkCount,
+          }}
+          // Overdue maps to the Missing filter.
+          selected={filter === 'missing' ? 'overdue' : filter === 'all' ? null : filter}
+          onSelect={(key) => {
+            const value: Filter = key === 'overdue' ? 'missing' : key
+            setFilter(filter === value ? 'all' : value)
+          }}
+          testIdOf={(key) => `task-stat-${key === 'overdue' ? 'missing' : key}`}
+        />
       </div>
 
       <div className="p-6">
@@ -1044,7 +1007,7 @@ export function TasksPage() {
           cycleAnchor={planRefDate(editingPlan, breedings) ?? undefined}
           owner={{
             sowLabel: sows.find((s) => s.id === editingPlan.sowId)?.tagId ?? '—',
-            caretaker: caretakerOfSow(editingPlan.sowId),
+            caretakers,
           }}
           onClose={() => setEditingPlan(null)}
           onSaved={(updated) => {
@@ -1059,7 +1022,7 @@ export function TasksPage() {
       {editingHeat && (
         <HeatWorkEditModal
           work={editingHeat}
-          caretaker={caretakerOfSow(editingHeat.heat.sowId)}
+          caretakers={caretakers}
           onClose={() => setEditingHeat(null)}
           onGiven={() => void loadWork()}
         />

@@ -166,7 +166,7 @@ describe('Tasks page — my own care work', () => {
 
 describe('Tasks page — ✏️ on my own care work: "Who will do it?"', () => {
   beforeEach(() => {
-    // AUG 31 and SEP 22 have Kurtaker as their caretaker.
+    // Kurtaker is the farm's caretaker (no sow assignment: he can be given any sow's work).
     vi.mocked(sowsApi.sowApi.list).mockResolvedValue([
       { id: 's1', tagId: 'AUG 31', breed: 'Landrace', archived: false, assignedTo: 'c1' } as Sow,
       { id: 's2', tagId: 'SEP 22', breed: 'Landrace', archived: false, assignedTo: 'c1' } as Sow,
@@ -179,13 +179,13 @@ describe('Tasks page — ✏️ on my own care work: "Who will do it?"', () => {
     vi.mocked(vaxApi.vaccinationRecordApi.update).mockReset().mockResolvedValue(plan('v1'))
   })
 
-  it('heat check: the window is fixed; giving it to her caretaker makes his Heat Check task', async () => {
+  it('heat check: the window is fixed; giving it to a caretaker makes his Heat Check task', async () => {
     renderPage()
     fireEvent.click(await screen.findByTestId('work-edit-heat-b2-1'))
     expect(await screen.findByTestId('heat-work-edit')).toBeTruthy()
     expect(screen.getByTestId('heat-work-window').textContent).toMatch(/^Check any day: /)
-    expect(screen.getByTestId('heat-work-who-me').getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(screen.getByTestId('heat-work-who-caretaker'))
+    expect(screen.getByTestId('who-me').getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByTestId('who-c1'))
     fireEvent.click(screen.getByTestId('heat-work-save'))
     await waitFor(() =>
       expect(tasksApi.taskApi.create).toHaveBeenCalledWith(
@@ -202,13 +202,13 @@ describe('Tasks page — ✏️ on my own care work: "Who will do it?"', () => {
     expect(tasksApi.taskApi.create).not.toHaveBeenCalled()
   })
 
-  it('vaccine: "Edit E. coli Vaccine" with the sow and Who; her caretaker gets a task for this plan', async () => {
+  it('vaccine: "Edit E. coli Vaccine" with the sow and Who; the caretaker picked gets a task for this plan', async () => {
     renderPage()
     const card = await screen.findByTestId('work-plan-v1')
     fireEvent.click(within(card).getByTitle(en.edit))
     expect(await screen.findByText('Edit E. coli Vaccine')).toBeTruthy()
     expect(screen.getByTestId('plan-edit-sow').textContent).toBe('AUG 31')
-    fireEvent.click(screen.getByTestId('plan-edit-who-caretaker'))
+    fireEvent.click(screen.getByTestId('who-c1'))
     fireEvent.click(screen.getByRole('button', { name: en.save }))
     await waitFor(() =>
       expect(tasksApi.taskApi.create).toHaveBeenCalledWith(

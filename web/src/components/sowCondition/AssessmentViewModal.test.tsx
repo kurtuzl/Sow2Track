@@ -159,7 +159,8 @@ describe('AssessmentViewModal — Action Taken is an optional follow-up', () => 
       actionTaken: 'Checked temperature and continued monitoring.',
     })
     expect(onChanged).toHaveBeenCalled()
-    expect(screen.getByText(/^Updated: Today · /)).toBeTruthy()
+    // One line: who · when.
+    expect(screen.getByTestId('action-recorded-by').textContent).toMatch(/ · Today · /)
     expect(screen.queryByText(translations.en.actionTakenNotRecorded)).toBeNull()
   })
 

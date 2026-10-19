@@ -107,10 +107,8 @@ class HealthAssessmentSowSelect extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mine = [
-      for (final s in sows)
-        if (s.assignedTo == caretakerId) s,
-    ];
+    // Any caretaker can check any sow (no sow assignment).
+    final mine = sows;
     String? reason(Sow s) =>
         taskSowIneligibility(s, true, caretakerId, stageOf(s.id));
     final ok = [
@@ -187,14 +185,10 @@ class SowSingleSelect extends StatelessWidget {
     required this.onChanged,
     this.enabled = true,
     this.stageOf,
-    this.groupFor,
   });
 
+  /// Every sow of the farm, in one list (no sow assignment).
   final List<Sow> sows;
-
-  /// A caretaker's task: their sows first under "{name}'s sows", then the
-  /// rest under "Other sows (not {name}'s)" (same as Web).
-  final ({String id, String name})? groupFor;
 
   /// Each sow's stage (In Gestation / Lactating / Open), shown instead of
   /// her saved status when given.
@@ -219,38 +213,11 @@ class SowSingleSelect extends StatelessWidget {
           value: null,
           child: Text(context.t('noSpecificSow')),
         ),
-        if (groupFor case final g?) ...[
-          // A caretaker's task: their sows first, then the others.
-          for (final (key, label, mine) in [
-            ('mine', context.t('caretakersSowsGroup', {'name': g.name}), true),
-            ('other', context.t('otherSowsGroup', {'name': g.name}), false),
-          ])
-            if (sows.any((s) => (s.assignedTo == g.id) == mine)) ...[
-              DropdownMenuItem<String?>(
-                value: '$_groupHeading$key',
-                enabled: false,
-                child: Text(
-                  label,
-                  key: Key('sowGroup-$key'),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.neutral500,
-                  ),
-                ),
-              ),
-              for (final sow in sows)
-                if ((sow.assignedTo == g.id) == mine) _item(sow),
-            ],
-        ] else
-          for (final sow in sows) _item(sow),
+        for (final sow in sows) _item(sow),
       ],
       onChanged: enabled ? onChanged : null,
     );
   }
-
-  /// A group heading's value (never a real sow id; it can't be picked).
-  static const _groupHeading = '\u0000group-';
 
   DropdownMenuItem<String?> _item(Sow sow) {
     return DropdownMenuItem<String?>(
@@ -294,26 +261,49 @@ class SowSingleSelect extends StatelessWidget {
 /// is included as an extra option only when it points at an inactive
 /// caretaker, so it appears solely because it is already selected and
 /// disappears the moment a different assignee is chosen.
-class CaretakerAssigneeDropdown extends StatelessWidget {
+class CaretakerAssigneeDropdown extends StatefulWidget {
   const CaretakerAssigneeDropdown({
     super.key,
     required this.caretakers,
     required this.value,
     required this.onChanged,
     this.enabled = true,
+    this.allowMe = true,
+    this.noteOf,
   });
 
   final List<Caretaker> caretakers;
 
-  /// Selected caretaker id, or null for "Unassigned".
+  /// Selected caretaker id, or null for "Me".
   final String? value;
   final ValueChanged<String?> onChanged;
   final bool enabled;
 
+  /// Show "Me (Owner)" (default true).
+  final bool allowMe;
+
+  /// A note on the right of a caretaker's row (e.g. "2 farrowings").
+  final String? Function(String caretakerId)? noteOf;
+
+  /// More people than this: a search box above the list.
+  static const searchFrom = 7;
+
+  @override
+  State<CaretakerAssigneeDropdown> createState() => _CaretakerAssigneeDropdownState();
+}
+
+/// "Who will do it?" — Me, then each caretaker, as one list going down (the
+/// same with 1 caretaker or 10; a search box when there are many). The one
+/// picker every Owner sheet uses, so they all look the same — same as Web's
+/// `WhoPicker`.
+class _CaretakerAssigneeDropdownState extends State<CaretakerAssigneeDropdown> {
+  String _query = '';
+
   @override
   Widget build(BuildContext context) {
-    final active = caretakers.where((c) => c.status == CaretakerStatus.active);
-    final currentInactive = caretakers.where(
+    final value = widget.value;
+    final active = widget.caretakers.where((c) => c.status == CaretakerStatus.active);
+    final currentInactive = widget.caretakers.where(
       (c) => c.id == value && c.status != CaretakerStatus.active,
     );
     final assignable = [...currentInactive, ...active];
@@ -323,77 +313,126 @@ class CaretakerAssigneeDropdown extends StatelessWidget {
     final ids = assignable.map((c) => c.id).toSet();
     final safeValue = value != null && ids.contains(value) ? value : null;
 
-    if (assignable.length <= 4) {
-      Widget option(String? id, String label) {
-        final on = safeValue == id;
-        return InkWell(
-          key: Key('who-${id ?? 'me'}'),
-          onTap: enabled ? () => onChanged(id) : null,
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-            decoration: BoxDecoration(
-              color: on ? AppColors.emerald50 : AppColors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: on ? AppColors.emerald600 : AppColors.neutral200,
-                width: 2,
+    final count = assignable.length + (widget.allowMe ? 1 : 0);
+    final searchable = count >= CaretakerAssigneeDropdown.searchFrom;
+    final q = _query.trim().toLowerCase();
+    final shown = [
+      for (final c in assignable)
+        if (q.isEmpty || c.id == safeValue || c.name.toLowerCase().contains(q)) c,
+    ];
+
+    Widget row(String? id, String name, {String? note, bool last = false}) {
+      final on = safeValue == id;
+      return InkWell(
+        key: Key('who-${id ?? 'me'}'),
+        onTap: widget.enabled ? () => widget.onChanged(id) : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: on ? AppColors.emerald50 : AppColors.white,
+            border: last ? null : const Border(bottom: BorderSide(color: AppColors.neutral100)),
+          ),
+          child: Row(
+            children: [
+              LucideIcon(
+                on ? Lucide.circleDot : Lucide.circle,
+                size: 18,
+                color: on ? AppColors.emerald600 : AppColors.neutral300,
               ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                LucideIcon(
-                  on
-                      ? Lucide.circleDot
-                      : Lucide.circle,
-                  size: 18,
-                  color: on ? AppColors.emerald600 : AppColors.neutral400,
+              const SizedBox(width: 10),
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                // The Owner: a person on saturated slate grey; caretakers green.
+                decoration: BoxDecoration(
+                  color: id == null ? AppColors.slate600 : AppColors.emerald600,
+                  shape: BoxShape.circle,
                 ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: on ? AppColors.emerald800 : AppColors.neutral700,
-                    ),
+                child: id == null
+                    ? const LucideIcon(Lucide.user, size: 16, color: AppColors.white)
+                    : Text(
+                        name.isEmpty ? '?' : name[0].toUpperCase(),
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.white,
+                        ),
+                      ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  name,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: on ? FontWeight.w600 : FontWeight.w500,
+                    color: on ? AppColors.emerald800 : AppColors.neutral800,
                   ),
                 ),
+              ),
+              if (note != null && note.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Text(note, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
               ],
-            ),
+            ],
           ),
-        );
-      }
-
-      return Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          option(null, context.t('taskWhoMe')),
-          for (final caretaker in assignable)
-            option(caretaker.id, caretaker.name),
-        ],
+        ),
       );
     }
 
-    return DropdownButtonFormField<String?>(
-      initialValue: safeValue,
-      isExpanded: true,
-      items: [
-        DropdownMenuItem<String?>(
-          value: null,
-          child: Text(context.t('taskWhoMe')),
+    final rows = <Widget>[
+      if (widget.allowMe) row(null, context.t('whoMeOwner'), last: shown.isEmpty),
+      for (var k = 0; k < shown.length; k++)
+        row(
+          shown[k].id,
+          shown[k].name,
+          note: widget.noteOf?.call(shown[k].id),
+          last: k == shown.length - 1,
         ),
-        for (final caretaker in assignable)
-          DropdownMenuItem<String?>(
-            value: caretaker.id,
-            child: Text(caretaker.name, overflow: TextOverflow.ellipsis),
+    ];
+
+    return Column(
+      key: const Key('whoPicker'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (searchable) ...[
+          TextField(
+            key: const Key('whoSearch'),
+            enabled: widget.enabled,
+            onChanged: (v) => setState(() => _query = v),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: context.t('whoSearchPlaceholder'),
+              prefixIcon: const Padding(
+                padding: EdgeInsets.all(10),
+                child: LucideIcon(Lucide.search, size: 16, color: AppColors.neutral400),
+              ),
+            ),
           ),
+          const SizedBox(height: 8),
+        ],
+        Container(
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.neutral200),
+          ),
+          child: rows.isEmpty
+              ? Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(
+                    context.t('noResultsFound'),
+                    style: const TextStyle(fontSize: 13, color: AppColors.neutral400),
+                  ),
+                )
+              : ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 320),
+                  child: SingleChildScrollView(child: Column(children: rows)),
+                ),
+        ),
       ],
-      onChanged: enabled ? onChanged : null,
     );
   }
 }
@@ -428,15 +467,14 @@ class SowMultiSelect extends StatelessWidget {
   final ValueChanged<List<String>> onChanged;
   final bool enabled;
 
-  /// A Health Assessment task + its assignee: the picker lists sows as
-  /// Assigned / Not Assigned (a Health Assessment task: Assigned split into
-  /// "Can be assessed" / "Not available") and, for a Health Assessment task,
-  /// disables sows the rule in [taskSowIneligibility] excludes — each with
-  /// its reason.
+  /// A Health Assessment task: the picker splits sows into "Can be
+  /// assessed" / "Not available" and disables sows the rule in
+  /// [taskSowIneligibility] excludes — each with its reason. Otherwise one
+  /// "All" list (no sow assignment).
   final bool healthAssessment;
   final String? caretakerId;
 
-  /// For each sow's "Assigned to {name}".
+  /// Kept for callers.
   final List<Caretaker> caretakers;
 
   Future<void> _openPicker(BuildContext context) async {
@@ -631,19 +669,10 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
     if (_reason(sow) == null) _selected.add(sow.id);
   });
 
-  /// Assigned / Not Assigned; for Health Monitoring the Assigned section is
-  /// split into Can be assessed (every active sow) / Not available (archived
-  /// — hidden when there's none).
+  /// One "All" list (no sow assignment); for Health Monitoring: Can be
+  /// assessed (every active sow) / Not available (archived — hidden when
+  /// there's none); for a Heat Check: sows waiting for their check first.
   List<(String, List<Sow>)> _sections(BuildContext context, List<Sow> sows) {
-    final assigned = [
-      for (final s in sows)
-        if (s.assignedTo != null) s,
-    ];
-    final notAssigned = [
-      for (final s in sows)
-        if (s.assignedTo == null) s,
-    ];
-    final assignedLabel = context.t('assignedSowsLabel');
     if (widget.heatCheck) {
       bool waiting(Sow s) =>
           !s.archived && widget.stageOf?.call(s.id) == SowStage.awaiting;
@@ -662,46 +691,29 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
         if (others.isNotEmpty) (context.t('healthNotAssessable'), others),
       ];
     }
-    return _healthMonitoring
-        ? [
-                (
-                  '$assignedLabel · ${context.t('healthCanBeAssessed')}',
-                  [
-                    for (final s in assigned)
-                      if (canBeAssessed(s, widget.stageOf?.call(s.id))) s,
-                  ],
-                ),
-                (
-                  '$assignedLabel · ${context.t('healthNotAssessable')}',
-                  [
-                    for (final s in assigned)
-                      if (!canBeAssessed(s, widget.stageOf?.call(s.id))) s,
-                  ],
-                ),
-                (context.t('notAssignedSowsLabel'), notAssigned),
-              ]
-              .where(
-                (section) =>
-                    !section.$1.endsWith(context.t('healthNotAssessable')) ||
-                    section.$2.isNotEmpty,
-              )
-              .toList()
-        : [
-            (assignedLabel, assigned),
-            (context.t('notAssignedSowsLabel'), notAssigned),
-          ];
+    if (!_healthMonitoring) return [(context.t('filterAll'), sows)];
+    final notAvailable = [
+      for (final s in sows)
+        if (!canBeAssessed(s, widget.stageOf?.call(s.id))) s,
+    ];
+    return [
+      (
+        context.t('healthCanBeAssessed'),
+        [
+          for (final s in sows)
+            if (canBeAssessed(s, widget.stageOf?.call(s.id))) s,
+        ],
+      ),
+      if (notAvailable.isNotEmpty)
+        (context.t('healthNotAssessable'), notAvailable),
+    ];
   }
 
-  String _status(BuildContext context, Sow sow, String? reason) {
-    if (reason != null) {
-      return context.t(reason, {'name': _caretakerName(widget.caretakerId)});
-    }
-    if (sow.assignedTo != null) {
-      final name = _caretakerName(sow.assignedTo);
-      return context.t('assignedToBadge', {'name': name.isEmpty ? '—' : name});
-    }
-    return context.t('sowNotAssignedBadge');
-  }
+  /// Why she can't be picked, or nothing.
+  String? _status(BuildContext context, Sow sow, String? reason) => reason ==
+          null
+      ? null
+      : context.t(reason, {'name': _caretakerName(widget.caretakerId)});
 
   @override
   Widget build(BuildContext context) {
@@ -898,7 +910,6 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
 
   // Health Monitoring: why some sows are disabled.
   Widget _restrictionNote(BuildContext context) {
-    final name = _caretakerName(widget.caretakerId);
     return Container(
       key: const Key('healthSowRestriction'),
       width: double.infinity,
@@ -907,11 +918,6 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (name.isNotEmpty)
-            Text(
-              context.t('healthSowRestrictionNote', {'name': name}),
-              style: const TextStyle(fontSize: 12, color: AppColors.amber900),
-            ),
           Text(
             context.t('healthSowNotInGestation'),
             style: const TextStyle(fontSize: 12, color: AppColors.amber900),
@@ -996,7 +1002,7 @@ class _SowPickerRow extends StatelessWidget {
   /// False → greyed out, not tappable; [subtitle] then says why.
   final bool enabled;
 
-  /// Assignment status ("Assigned to Maria") or why it can't be selected.
+  /// Why it can't be selected, when it can't.
   final String? subtitle;
 
   /// Her stage (In Gestation / Lactating / Open), when known.
@@ -1167,23 +1173,21 @@ class _PickerEmptyState extends StatelessWidget {
 }
 
 /// Why the selection can't be a Health Assessment task (a translation key +
-/// sow tag), or null when it can: at least one related sow, and — for a
-/// caretaker — every selected sow assigned to them (the Owner may keep it for
-/// themselves). The backend enforces the same rule.
+/// sow tag), or null when it can: at least one related sow, each one active
+/// (not archived). Any caretaker can be given any sow (no sow assignment);
+/// [caretakerId] is kept for callers. The backend enforces the same rule.
 ({String key, String sow})? healthAssessmentTaskError(
   List<Sow> sows,
   List<String> sowIds,
   String? caretakerId,
 ) {
   if (sowIds.isEmpty) return (key: 'healthTaskNeedsSow', sow: '');
-  // The Owner's own: they can assess any sow (same as Web).
-  if (caretakerId == null) return null;
   for (final id in sowIds) {
     Sow? sow;
     for (final s in sows) {
       if (s.id == id) sow = s;
     }
-    if (sow == null || sow.assignedTo != caretakerId) {
+    if (sow == null || sow.archived) {
       return (key: 'healthTaskWrongCaretaker', sow: sow?.tagId ?? '');
     }
   }

@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   Eye,
   History,
+  Hourglass,
   RefreshCw,
   X,
   ChevronRight } from 'lucide-react'
@@ -20,9 +21,10 @@ import { breedingApi } from '../../lib/api/breedings'
 import { sowApi } from '../../lib/api/sows'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { taskApi } from '../../lib/api/tasks'
+import { caretakerReturnPath, type BackToCaretaker } from '../../lib/backToCaretaker'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { isHealthAssessmentTask } from '../../lib/healthAssessmentTasks'
-import { formatDate, formatDisplayDate, formatTimeString12h, getTodayString } from '../../lib/dates'
+import { formatDate, formatDisplayDate, formatTimeString12h, getTodayString, isPastDue } from '../../lib/dates'
 import {
   cappedGestationDay,
   gestationDay as gestationDayOf,
@@ -33,12 +35,15 @@ import {
 import { lactationOf, sowLifecycleOf } from '../../lib/vaccinationTimeline'
 import { useLanguage } from '../../hooks/useLanguage'
 import { signsOf } from '../../lib/assessmentRules'
+import { isNothingYetAction } from '../../lib/actionTaken'
 import { cycleNumbersOf } from '../../lib/cycles'
 import type { AssessmentStage, Breeding, Caretaker, HealthAssessment, RiskLevel, Sow, Task } from '../../lib/types'
 import { TaskBanner } from '../../components/ui/TaskBanner'
 import { flashElement } from '../../lib/flash'
 import { HealthIcon } from '../../components/icons/HealthIcon'
 import { ViewAllSowsButton } from '../../components/ui/ViewAllSowsButton'
+import { WhoBox } from '../../components/ui/WhoBox'
+import { daysBetweenDates } from '../../lib/gestation'
 
 type RiskFilter = 'all' | RiskLevel | 'none'
 
@@ -80,6 +85,9 @@ export function SowConditionPage() {
         assessTaskId?: string
         /** Opened from Tasks: "← Back to Tasks" (that task outlined). */
         fromTasks?: boolean
+        /** Opened from a caretaker's details: "← Back to {name}" (their
+         *  details reopened on that task). */
+        backToCaretaker?: BackToCaretaker
         /** After "View all sows": this sow's card outlined. */
         highlightSowId?: string
       }
@@ -347,7 +355,17 @@ export function SowConditionPage() {
       <div className="border-b border-neutral-200 bg-white px-8 pb-5 pt-6">
         {focusedSowId && (
           <div className="mb-4 flex items-center justify-between gap-3">
-            {navState?.fromTasks && launchTaskId ? (
+            {navState?.backToCaretaker ? (
+              <button
+                type="button"
+                data-testid="health-back-to-caretaker"
+                onClick={() => navigate(caretakerReturnPath(navState.backToCaretaker!))}
+                className="flex items-center gap-2 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+              >
+                <ArrowLeft className="size-4" />
+                {t('ctBackToName', { name: navState.backToCaretaker.name })}
+              </button>
+            ) : navState?.fromTasks && launchTaskId ? (
               <button
                 type="button"
                 data-testid="health-task-back"
@@ -703,6 +721,16 @@ export function SowConditionPage() {
                               <span aria-hidden="true">✓</span>
                               {t('noFollowUpNeeded')}
                             </div>
+                          ) : latestAssessment.actionTaken && isNothingYetAction(latestAssessment.actionTaken, t) ? (
+                            // "Nothing yet" isn't done — amber with an hourglass, no ✓.
+                            <div
+                              data-testid={`sow-follow-up-${sow.id}`}
+                              className="flex h-7 min-w-0 items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 text-xs text-amber-800"
+                            >
+                              <Hourglass className="size-3 flex-shrink-0" aria-hidden="true" />
+                              <span className="flex-shrink-0 font-semibold">{t('actionRecordedShort')}</span>
+                              <span className="truncate">{latestAssessment.actionTaken}</span>
+                            </div>
                           ) : latestAssessment.actionTaken ? (
                             <div
                               data-testid={`sow-follow-up-${sow.id}`}
@@ -792,39 +820,59 @@ export function SowConditionPage() {
                               ? t('youLabel')
                               : (caretakers.find((c) => c.id === pending.assignedTo)?.name ?? t('caretakerRoleWord'))
                             : null
-                          const late = Boolean(pending && pending.dueDate < getTodayString())
+                          const today = getTodayString()
+                          // Red once its day — or its time today — has passed.
+                          const late = Boolean(pending && isPastDue(pending.dueDate, pending.dueTime))
+                          const lateDays = pending && pending.dueDate < today ? daysBetweenDates(pending.dueDate, today) : 0
+                          const given = Boolean(pending?.assignedTo)
+                          const time = pending?.dueTime ? `, ${formatTimeString12h(pending.dueTime)}` : ''
+                          const date = pending
+                            ? `${pending.dueDate === today ? t('planCheckToday') : formatDate(pending.dueDate)}${time}`
+                            : ''
+                          // The shared "who" box: white = yours, green = given
+                          // to a caretaker; green "Plan check" when nothing is
+                          // planned, calm grey "Change" once it is.
                           return (
-                            <div
-                              data-testid={`sow-next-check-${sow.id}`}
-                              className="flex items-center justify-between gap-2 rounded-xl bg-neutral-50 px-3 py-2 text-xs"
-                            >
-                              <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                                <CalendarClock className="size-3.5 flex-shrink-0 text-neutral-400" />
-                                <span className="text-neutral-500">{t('nextCheckLabel')}:</span>
-                                <span
-                                  data-testid={`sow-next-check-value-${sow.id}`}
-                                  className={
-                                    !pending
-                                      ? 'text-neutral-500'
-                                      : late
-                                        ? 'font-semibold text-red-600'
-                                        : 'font-semibold text-neutral-800'
-                                  }
-                                >
-                                  {pending
-                                    ? `${pending.dueDate === getTodayString() ? t('planCheckToday') : formatDate(pending.dueDate)} · ${who}`
-                                    : t('nextCheckNotPlanned')}
+                            <WhoBox
+                              testId={`sow-next-check-${sow.id}`}
+                              title={
+                                <span className="flex items-center gap-1.5">
+                                  <CalendarClock aria-hidden="true" className="size-3.5" />
+                                  {t('nextCheckLabel')}
                                 </span>
-                              </div>
-                              <button
-                                type="button"
-                                data-testid={`plan-check-${sow.id}`}
-                                onClick={() => setPlanningFor({ sow, riskLevel: latestAssessment?.riskLevel ?? null })}
-                                className="flex-shrink-0 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
-                              >
-                                {pending ? t('changeLink') : t('planCheckButton')}
-                              </button>
-                            </div>
+                              }
+                              given={given}
+                              late={late}
+                              muted={!pending}
+                              valueTestId={`sow-next-check-value-${sow.id}`}
+                              value={
+                                !pending
+                                  ? t('nextCheckNotPlanned')
+                                  : lateDays > 0
+                                    ? t(lateDays === 1 ? 'heatWhoLateOne' : 'heatWhoLate', {
+                                        name: who ?? '',
+                                        n: lateDays,
+                                        date: `${formatDate(pending.dueDate)}${time}`,
+                                      })
+                                    : late
+                                      ? `${date} · ${who} · ${t('lateTag')}`
+                                      : `${date} · ${who}`
+                              }
+                              note={
+                                pending
+                                  ? given
+                                    ? t('heatGivenNote', { name: who ?? '' })
+                                    : t('heatMineNote')
+                                  : // Same height as a planned one (cards stay even).
+                                    t('nextCheckPlanNote')
+                              }
+                              button={{
+                                kind: pending ? 'change' : 'give',
+                                label: pending ? t('changeLink') : t('planCheckButton'),
+                                testId: `plan-check-${sow.id}`,
+                                onClick: () => setPlanningFor({ sow, riskLevel: latestAssessment?.riskLevel ?? null }),
+                              }}
+                            />
                           )
                         })()}
                         {/* View Assessment / History always render (so every
@@ -1016,9 +1064,7 @@ export function SowConditionPage() {
       {planningFor && (
         <PlanHealthCheckModal
           sow={planningFor.sow}
-          caretaker={
-            caretakers.find((c) => c.id === planningFor.sow.assignedTo && c.status === 'active') ?? null
-          }
+          caretakers={caretakers}
           task={pendingTaskBySow.get(planningFor.sow.id) ?? null}
           riskLevel={planningFor.riskLevel}
           onClose={() => setPlanningFor(null)}

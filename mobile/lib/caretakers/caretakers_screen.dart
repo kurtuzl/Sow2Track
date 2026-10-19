@@ -10,22 +10,28 @@ import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
 import '../state/auth_controller.dart';
+import '../state/breeding_controller.dart';
 import '../state/caretaker_controller.dart';
 import '../state/farm_controller.dart';
 import '../state/health_assessment_controller.dart';
 import '../state/notification_controller.dart';
 import '../state/sow_controller.dart';
 import '../state/task_controller.dart';
+import '../state/vaccination_controller.dart';
+import '../core/date_utils.dart';
+import 'widgets/caretaker_summary.dart';
+import '../core/owner_work.dart';
 import 'caretaker_detail_screen.dart';
 import 'sheets/assign_existing_task_sheet.dart';
-import 'sheets/assign_sows_sheet.dart';
 import 'sheets/create_task_for_caretaker_sheet.dart';
 import 'sheets/invite_caretaker_sheet.dart';
 import 'sheets/leave_request_review_sheet.dart';
 import 'widgets/caretaker_card.dart';
+import 'widgets/caretaker_farrowings.dart';
 import 'widgets/leave_request_card.dart';
 import 'widgets/recent_activity_card.dart';
 import '../shared/widgets/lucide_icons.dart';
+import '../tasks/widgets/task_stat_cards.dart';
 
 /// Owner-side Caretaker management — Figma `Caretaker.tsx`'s structure:
 /// Header -> Recent Activity -> Pending Invitations (hidden when empty) ->
@@ -116,38 +122,28 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
     }
   }
 
-  Future<void> _remove(CaretakerController c, Caretaker caretaker) async {
-    final confirmed = await showConfirmDialog(
-      context,
-      icon: Lucide.userMinus,
-      iconColor: AppColors.red600,
-      iconBackground: AppColors.red100,
-      title: context.tRead('removeCaretakerTitle'),
-      message: context.tRead('removeCaretakerWarning', {
-        'email': caretaker.email,
-      }),
-      confirmLabel: context.tRead('removeCaretaker'),
-      confirmColor: AppColors.red600,
-    );
-    if (!confirmed || !mounted) return;
-
-    setState(() => _busy.add(caretaker.id));
-    try {
-      await c.remove(caretaker.id);
-      if (mounted) showSnack(context, context.tRead('caretakerRemovedMessage'));
-    } catch (error) {
-      if (mounted) showSnack(context, describeError(error), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy.remove(caretaker.id));
+  /// Their pen cleaning / pen move (counted with their tasks, as on Web).
+  List<PlanWork> _penWorkOf(Caretaker caretaker) {
+    final plans = context.watch<VaccinationController?>();
+    if (plans != null && !plans.initialised) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => plans.ensureLoaded());
     }
+    return caretakerPenWork(
+      records: plans?.records ?? const [],
+      sows: context.watch<SowController>().sows,
+      breedings: context.watch<BreedingController>().breedings,
+      caretakerId: caretaker.id,
+      today: todayString(),
+    );
   }
 
-  void _openDetail(Caretaker caretaker, {String? focusTaskId}) {
+  void _openDetail(Caretaker caretaker, {String? focusTaskId, TaskStat? view}) {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => CaretakerDetailScreen(
           caretakerId: caretaker.id,
           focusTaskId: focusTaskId,
+          initialView: view,
         ),
       ),
     );
@@ -184,7 +180,7 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
         openLeaveRequestReviewSheet(
           context,
           caretaker: target,
-          assignedSowCount: _assignedSowCount(sows, target),
+          farrowingCount: _farrowingCount(target),
           activeTaskCount: _activeTaskCount(tasks, target),
         );
       } else {
@@ -224,34 +220,16 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
     );
   }
 
-  int _assignedSowCount(SowController sows, Caretaker caretaker) => sows.sows
-      .where((s) => !s.archived && s.assignedTo == caretaker.id)
-      .length;
+  /// The farrowings you gave them (no sow assignment any more).
+  int _farrowingCount(Caretaker caretaker) => farrowingsOf(
+        context.read<BreedingController>().breedings,
+        caretaker.id,
+      ).length;
 
   int _activeTaskCount(TaskController tasks, Caretaker caretaker) => tasks
       .caretakerManagementTasks
       .where((t) => t.assignedTo == caretaker.id && !t.completed)
       .length;
-
-  int _completedTaskCount(TaskController tasks, Caretaker caretaker) => tasks
-      .caretakerManagementTasks
-      .where((t) => t.assignedTo == caretaker.id && t.completed)
-      .length;
-
-  /// Same overdue definition used inline by `_ActiveTaskTile` on the detail
-  /// screen (active task whose due date is before today, date-only
-  /// comparison) — duplicated here as an aggregate count for the card's
-  /// stat row.
-  int _overdueTaskCount(TaskController tasks, Caretaker caretaker) {
-    final today = DateTime.now();
-    final todayDateOnly = DateTime(today.year, today.month, today.day);
-    return tasks.caretakerManagementTasks.where((t) {
-      if (t.assignedTo != caretaker.id || t.completed) return false;
-      final due = DateTime.tryParse(t.dueDate);
-      if (due == null) return false;
-      return DateTime(due.year, due.month, due.day).isBefore(todayDateOnly);
-    }).length;
-  }
 
   Widget _body(
     CaretakerController c,
@@ -314,12 +292,12 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
             for (final caretaker in leaveRequests) ...[
               LeaveRequestCard(
                 caretaker: caretaker,
-                assignedSowCount: _assignedSowCount(sows, caretaker),
+                farrowingCount: _farrowingCount(caretaker),
                 activeTaskCount: _activeTaskCount(tasks, caretaker),
                 onView: () => openLeaveRequestReviewSheet(
                   context,
                   caretaker: caretaker,
-                  assignedSowCount: _assignedSowCount(sows, caretaker),
+                  farrowingCount: _farrowingCount(caretaker),
                   activeTaskCount: _activeTaskCount(tasks, caretaker),
                 ),
               ),
@@ -339,25 +317,28 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
               ActiveCaretakerCard(
                 caretaker: caretaker,
                 busy: _busy.contains(caretaker.id),
-                assignedSows: sows.sows
-                    .where((s) => !s.archived && s.assignedTo == caretaker.id)
-                    .toList(),
-                activeTaskCount: _activeTaskCount(tasks, caretaker),
-                overdueTaskCount: _overdueTaskCount(tasks, caretaker),
-                completedTaskCount: _completedTaskCount(tasks, caretaker),
-                onRemove: () => _remove(c, caretaker),
+                farrowings: farrowingsOf(
+                  context.watch<BreedingController>().breedings,
+                  caretaker.id,
+                ),
+                tasks: [
+                  for (final t in tasks.caretakerManagementTasks)
+                    if (t.assignedTo == caretaker.id) t,
+                ],
+                penWork: _penWorkOf(caretaker),
+                onViewOverdue: () => _openDetail(caretaker, view: TaskStat.overdue),
+                onViewTile: (s) => _openDetail(caretaker, view: s),
                 onCreateTask: () =>
                     openCreateTaskForCaretakerSheet(context, caretaker),
                 onAssignTask: () =>
                     openAssignExistingTaskSheet(context, caretaker),
-                onAssignSows: () => openAssignSowsSheet(context, caretaker),
                 onViewDetails: () => _openDetail(caretaker),
                 onReviewLeaveRequest:
                     (caretaker.leaveRequest?.isPending ?? false)
                     ? () => openLeaveRequestReviewSheet(
                         context,
                         caretaker: caretaker,
-                        assignedSowCount: _assignedSowCount(sows, caretaker),
+                        farrowingCount: _farrowingCount(caretaker),
                         activeTaskCount: _activeTaskCount(tasks, caretaker),
                       )
                     : null,

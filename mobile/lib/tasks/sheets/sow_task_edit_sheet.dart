@@ -7,7 +7,6 @@ import '../../core/errors.dart';
 import '../../core/pregnancy_check.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
-import '../../models/caretaker.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/primary_button.dart';
@@ -18,6 +17,7 @@ import '../../state/caretaker_controller.dart';
 import '../../state/pregnancy_check_controller.dart';
 import '../../state/task_controller.dart';
 import '../widgets/auto_task_name.dart';
+import '../widgets/task_form_fields.dart';
 
 /// Edit a Heat Check / Health Assessment task — only what can change: who
 /// does it, when, a note and its name. The sow and the kind of task stay
@@ -36,6 +36,11 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
   late final _note = TextEditingController(text: widget.task.description);
   late String _dueDate = widget.task.dueDate;
   late String _dueTime = widget.task.dueTime.isEmpty ? heatCheckTimeOf(null) : widget.task.dueTime;
+
+  /// A changed date / time: not today at a time that has already passed.
+  bool get _pastTime =>
+      (_dueDate != widget.task.dueDate || _dueTime != (widget.task.dueTime.isEmpty ? heatCheckTimeOf(null) : widget.task.dueTime)) &&
+      isPastTimeToday(_dueDate, _dueTime);
   late String? _assignedTo = widget.task.assignedTo;
   bool _saving = false;
 
@@ -71,40 +76,13 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
     }
   }
 
-  Widget _who(String key, String? value, String label) {
-    final on = _assignedTo == value;
-    return Expanded(
-      child: InkWell(
-        key: Key(key),
-        onTap: _saving ? null : () => setState(() => _assignedTo = value),
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            color: on ? AppColors.emerald50 : AppColors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: on ? AppColors.emerald600 : AppColors.neutral200, width: 2),
-          ),
-          child: Text(label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: on ? AppColors.emerald800 : AppColors.neutral700,
-              )),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final taskC = context.watch<TaskController>();
     final sow = taskC.sowById(widget.task.sowId);
-    Caretaker? caretaker;
-    final ct = context.watch<CaretakerController>().byId(sow?.assignedTo);
-    if (ct != null && ct.status == CaretakerStatus.active) caretaker = ct;
+    final caretakers = context.watch<CaretakerController>().caretakers;
     final autoName = context.t(_heat ? 'heatCheckTaskDefaultTitle' : 'healthTaskDefaultTitle', {'sow': sow?.tagId ?? ''});
-    // Her caretaker or you — the Owner can do any sow's check or assessment.
+    // Me or any active caretaker (no sow assignment).
 
     // Heat Check: her check window, for the hint and the warning.
     ({int round, String from, String to})? window;
@@ -141,14 +119,12 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
         const SizedBox(height: 16),
         Text(context.t('heatWhoLabel'), style: label),
         const SizedBox(height: 6),
-        Row(
-          children: [
-            if (caretaker != null) _who('editWho-${caretaker.id}', caretaker.id, context.t('heatWhoHer', {'name': caretaker.name})),
-            if (caretaker != null) const SizedBox(width: 8),
-            _who('editWho-me', null, context.t('taskWhoMe')),
-          ],
+        CaretakerAssigneeDropdown(
+          caretakers: caretakers,
+          value: _assignedTo,
+          enabled: !_saving,
+          onChanged: (v) => setState(() => _assignedTo = v),
         ),
-        if (caretaker == null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(context.t('heatCheckNoCaretaker'), style: hint)),
         const SizedBox(height: 16),
         Text(context.t('heatWhenLabel'), style: label),
         const SizedBox(height: 6),
@@ -189,6 +165,15 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
               style: const TextStyle(fontSize: 12, color: AppColors.amber700),
             ),
           ),
+        if (_pastTime)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              context.t('pickLaterTime'),
+              key: const Key('taskPastTime'),
+              style: const TextStyle(fontSize: 12, color: AppColors.red600),
+            ),
+          ),
         const SizedBox(height: 16),
         TextFormField(
           controller: _note,
@@ -199,7 +184,11 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
         const SizedBox(height: 12),
         AutoTaskName(autoName: autoName, controller: _title, enabled: !_saving),
         const SizedBox(height: 20),
-        PrimaryButton(label: context.t('saveChanges'), loading: _saving, onPressed: () => _save(autoName)),
+        PrimaryButton(
+          label: context.t('saveChanges'),
+          loading: _saving,
+          onPressed: _pastTime ? null : () => _save(autoName),
+        ),
       ],
     );
   }

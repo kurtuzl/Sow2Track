@@ -13,6 +13,7 @@ import '../../../i18n/t.dart';
 import '../../../models/assessment_history.dart';
 import '../../../models/health_assessment.dart';
 import '../../../shared/widgets/snack.dart';
+import '../../../state/auth_controller.dart';
 import '../../../state/my_sow_condition_controller.dart';
 import '../../../sow_condition/widgets/assessment_common.dart';
 import '../../../sow_condition/action_taken.dart';
@@ -405,6 +406,19 @@ class _HistoryCard extends StatelessWidget {
 
   /// An undone assessment stays in History but is read-only.
   bool get readOnly => entry.undone;
+
+  /// Their own check, made today — the only one they can still edit.
+  bool _canEditCheck(BuildContext context) {
+    final uid = context.read<AuthController?>()?.uid;
+    return uid != null && assessment.submittedBy == uid && assessment.assessmentDate == todayString();
+  }
+
+  /// "What was done": theirs to write when empty, or to change their own.
+  bool _canEditAction(BuildContext context) {
+    if (assessment.actionTaken.trim().isEmpty) return true;
+    final uid = context.read<AuthController?>()?.uid;
+    return uid != null && assessment.actionTakenByUid == uid;
+  }
   final bool expanded;
   final bool editing;
   final AssessmentForm? editForm;
@@ -569,7 +583,7 @@ class _HistoryCard extends StatelessWidget {
           const SizedBox(height: 12),
           _actionTakenBlock(context),
           const SizedBox(height: 12),
-          if (!readOnly)
+          if (!readOnly && _canEditCheck(context))
           OutlinedButton.icon(
             onPressed: busy ? null : onStartEdit,
             icon: const LucideIcon(Lucide.pencil, size: 14),
@@ -617,7 +631,7 @@ class _HistoryCard extends StatelessWidget {
                   ),
                 ),
               ),
-              if (!actionEditing && !readOnly)
+              if (!actionEditing && !readOnly && _canEditAction(context))
                 TextButton.icon(
                   onPressed: onStartEditAction,
                   style: TextButton.styleFrom(

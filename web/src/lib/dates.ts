@@ -77,6 +77,30 @@ export function getManilaToday(): Date {
   return d
 }
 
+/** Now as `HH:mm` in Philippine time. */
+export function getNowTimeString(): string {
+  const d = getManilaNow()
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+/** Past due: an earlier day — or today, once its time has passed. */
+export function isPastDue(date: string, time?: string | null): boolean {
+  const today = getTodayString()
+  if (date < today) return true
+  return date === today && Boolean(time) && time! <= getNowTimeString()
+}
+
+/** Today, at a time that has already passed (forms can't plan for it). */
+export function isPastTimeToday(date: string, time?: string | null): boolean {
+  return date === getTodayString() && Boolean(time) && time! <= getNowTimeString()
+}
+
+/** The next full hour today (`HH:00`) — a time that hasn't passed yet. */
+export function nextFullHour(): string {
+  const h = getManilaNow().getHours() + 1
+  return h > 23 ? '23:59' : `${String(h).padStart(2, '0')}:00`
+}
+
 /** Today as a `YYYY-MM-DD` string in Philippine time (for date inputs). */
 export function getTodayString(): string {
   return toISODate(getManilaNow())

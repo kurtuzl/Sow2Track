@@ -17,6 +17,11 @@ import '../widgets/assessment_checklist.dart';
 import '../widgets/assessment_photo_field.dart';
 import '../../shared/widgets/lucide_icons.dart';
 
+import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
+
+import '../../state/auth_controller.dart';
+
 /// The Health Assessment v2 form, shared by the Owner and the Caretaker
 /// (they differ only in how it's saved and what the result shows): her
 /// stage-aware checklist, notes, photos and a live preview → "Submit
@@ -316,19 +321,57 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
                     color: riskStyle(previous.riskLevel).text,
                   ),
                 ),
-                if (previous.riskIndicators.isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    assessmentSigns(
-                      context,
-                      previous,
-                    ).map((s) => s.label).join(' · '),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.neutral600,
-                    ),
+                const SizedBox(height: 4),
+                Text(
+                  // Normal: say what that means, not just the word.
+                  previous.riskIndicators.isNotEmpty
+                      ? assessmentSigns(
+                          context,
+                          previous,
+                        ).map((s) => s.label).join(' · ')
+                      : context.t('prevNormalNoSigns'),
+                  key: previous.riskIndicators.isEmpty
+                      ? const Key('previousNormalLine')
+                      : null,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.neutral600,
                   ),
-                ],
+                ),
+                const SizedBox(height: 6),
+                // Who checked her, and when.
+                Row(
+                  key: const Key('previousAssessedBy'),
+                  children: [
+                    const LucideIcon(
+                      Lucide.user,
+                      size: 13,
+                      color: AppColors.neutral500,
+                    ),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        context.t('assessedByLine', {
+                          'name':
+                              previous.submittedBy ==
+                                  context.watch<AuthController?>()?.uid
+                              ? context.t('youLabel')
+                              : (previous.submittedByName.isEmpty
+                                    ? '—'
+                                    : previous.submittedByName),
+                          'when': previous.createdAt != null
+                              ? DateFormat('MMM d, yyyy, h:mm a')
+                                    .format(previous.createdAt!.toLocal())
+                              : formatDate(previous.assessmentDate),
+                        }),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.neutral500,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),

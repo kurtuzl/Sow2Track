@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { WhoPicker } from '../../tasks/WhoPicker'
 import { toast } from 'sonner'
 import { Lock } from 'lucide-react'
 import { Modal, ModalFooter } from '../../ui/Modal'
@@ -66,9 +67,10 @@ interface EditModeProps {
   /** An After Farrowing record during gestation: no date (set from the
    *  actual farrowing day), and it can't be recorded as done yet. */
   awaitingFarrowing?: boolean
-  /** Opened from my Tasks page: the sow (fixed) and "Who will do it?" — her
-   *  caretaker gets a task for this plan (it then leaves my list). */
-  owner?: { sowLabel: string; caretaker: Caretaker | null }
+  /** Opened from my Tasks page: the sow (fixed) and "Who will do it?" — the
+   *  caretaker picked (any active one) gets a task for this plan (it then
+   *  leaves my list). */
+  owner?: { sowLabel: string; caretakers: Caretaker[] }
 }
 
 type Props = (CreateModeProps | EditModeProps) & {
@@ -90,8 +92,10 @@ export function AddEditVaxRecordModal(props: Props) {
   const isEdit = props.mode === 'edit'
   const existing = isEdit ? props.record : null
   const owner = props.mode === 'edit' ? (props.owner ?? null) : null
-  // "Who will do it?" (Tasks page) — yours unless you give it to her caretaker.
-  const [who, setWho] = useState<'me' | 'caretaker'>('me')
+  // "Who will do it?" (Tasks page) — '' = yours, else the caretaker picked.
+  const [who, setWho] = useState('')
+  const ownerCaretakers = (owner?.caretakers ?? []).filter((c) => c.status === 'active')
+  const givenTo = ownerCaretakers.find((c) => c.id === who) ?? null
   // A real timeline slot (a true custom record passes no timingKey at
   // all) — its date is fixed by the column that was clicked, mirroring the
   // Figma prototype's AddTimelineModal exactly.
@@ -246,7 +250,7 @@ export function AddEditVaxRecordModal(props: Props) {
             : { scheduledDate: scheduledDate || null }),
         })
         // Given to her caretaker: a task for this plan, due on its date.
-        if (owner && who === 'caretaker' && owner.caretaker && !record.completed) {
+        if (owner && givenTo && !record.completed) {
           await taskApi.create({
             title: record.name,
             description: '',
@@ -254,7 +258,7 @@ export function AddEditVaxRecordModal(props: Props) {
             sowId: record.sowId,
             dueDate: record.scheduledDate ?? getTodayString(),
             dueTime: '09:00',
-            assignedTo: owner.caretaker.id,
+            assignedTo: givenTo.id,
             action: VACCINATION_RECORD_ACTION,
             vaccinationRecordId: record.id,
           })
@@ -312,36 +316,13 @@ export function AddEditVaxRecordModal(props: Props) {
             </div>
             {!existing.completed && (
               <div data-testid="plan-edit-who">
-                <p className="mb-2 text-sm font-medium text-neutral-700">{t('heatWhoLabel')}</p>
-                <div className="flex flex-wrap gap-2">
-                  {(owner.caretaker
-                    ? ([
-                        ['caretaker', t('heatWhoHer', { name: owner.caretaker.name })],
-                        ['me', t('taskWhoMe')],
-                      ] as const)
-                    : ([['me', t('taskWhoMe')]] as const)
-                  ).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => setWho(value)}
-                      aria-pressed={who === value}
-                      data-testid={`plan-edit-who-${value}`}
-                      className={`flex items-center gap-2 rounded-xl border-2 px-3.5 py-2.5 text-left text-sm font-medium ${
-                        who === value
-                          ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
-                          : 'border-neutral-200 text-neutral-700'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                {!owner.caretaker && <p className="mt-1.5 text-xs text-neutral-500">{t('heatNoCaretakerNote')}</p>}
-                {who === 'caretaker' && owner.caretaker && (
-                  <p className="mt-1.5 text-xs text-emerald-700">
-                    {t('planGiveNote', { name: owner.caretaker.name })}
-                  </p>
+                <WhoPicker
+                  caretakers={ownerCaretakers.map((c) => ({ id: c.id, name: c.name }))}
+                  value={who}
+                  onChange={setWho}
+                />
+                {givenTo && (
+                  <p className="mt-1.5 text-xs text-emerald-700">{t('planGiveNote', { name: givenTo.name })}</p>
                 )}
               </div>
             )}

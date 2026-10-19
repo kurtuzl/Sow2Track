@@ -9,14 +9,13 @@ export const HEAT_CHECK_CATEGORY: TaskCategory = 'heat-check'
 export const isHeatCheckTask = (task: Pick<Task, 'action'>): boolean => task.action === 'heat_check'
 
 /** Why a sow can't be a Heat Check task's sow (a translation key), or null:
- *  she must be waiting for her pregnancy check, and with a caretaker chosen,
- *  be that caretaker's sow. No caretaker = the Owner's own task. */
+ *  she must be waiting for her pregnancy check. Any caretaker can be given it
+ *  (no sow assignment any more); no caretaker = the Owner's own task. */
 export function heatCheckSowIneligibility(
   sow: Sow,
-  caretakerId: string | null | undefined,
+  _caretakerId: string | null | undefined,
   stage: SowStage | null,
-): 'sowNotThisCaretaker' | 'heatSowNotWaiting' | null {
+): 'heatSowNotWaiting' | null {
   if (sow.archived || stage !== 'awaiting') return 'heatSowNotWaiting'
-  if (caretakerId && sow.assignedTo !== caretakerId) return 'sowNotThisCaretaker'
   return null
 }

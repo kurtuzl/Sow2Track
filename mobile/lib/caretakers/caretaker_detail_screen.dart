@@ -7,7 +7,6 @@ import 'package:provider/provider.dart';
 import '../core/app_colors.dart';
 import '../core/date_utils.dart';
 import '../core/errors.dart';
-import '../core/task_categories.dart';
 import '../core/task_sow_eligibility.dart';
 import '../i18n/t.dart';
 import '../models/caretaker.dart';
@@ -21,16 +20,21 @@ import '../state/sow_controller.dart';
 import '../state/task_controller.dart';
 import '../tasks/sheets/edit_task_sheet.dart';
 import 'sheets/assign_existing_task_sheet.dart';
-import 'sheets/assign_sows_sheet.dart';
 import 'sheets/create_task_for_caretaker_sheet.dart';
-import '../tasks/widgets/vax_plan_task.dart';
 
 import 'package:go_router/go_router.dart';
 
 import '../models/notification.dart';
-import 'widgets/assigned_sows_tabs.dart';
+import 'widgets/caretaker_farrowings.dart';
 import '../shared/widgets/lucide_icons.dart';
-import '../shared/widgets/health_icon.dart';
+import '../core/owner_work.dart';
+import '../core/vaccination_timeline.dart';
+import '../models/breeding.dart';
+import '../pregnancy_check/heat_task_screen.dart';
+import '../state/vaccination_controller.dart';
+import '../tasks/widgets/task_card_parts.dart';
+import 'widgets/caretaker_summary.dart';
+import '../tasks/widgets/task_stat_cards.dart';
 
 /// Figma `Caretaker.tsx`'s "Caretaker Details" — pushed (not a modal, per
 /// Figma Mobile's own full-screen detail view): profile summary, a 3-stat
@@ -43,6 +47,7 @@ class CaretakerDetailScreen extends StatefulWidget {
     super.key,
     required this.caretakerId,
     this.focusTaskId,
+    this.initialView,
   });
 
   final String caretakerId;
@@ -51,6 +56,9 @@ class CaretakerDetailScreen extends StatefulWidget {
   /// Task History) is scrolled into view and briefly highlighted, the same
   /// way the Tasks screen does it; a task that's gone gets the usual message.
   final String? focusTaskId;
+
+  /// Opened from a card's stat (or its "N overdue" pill): that list.
+  final TaskStat? initialView;
 
   @override
   State<CaretakerDetailScreen> createState() => _CaretakerDetailScreenState();
@@ -61,6 +69,28 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
   final GlobalKey _highlightedTaskKey = GlobalKey();
   Timer? _highlightTimer;
   bool _focusApplied = false;
+
+  /// To do | Completed, the To do filter, and the whole history shown.
+  bool _showDone = false;
+  _TodoFilter _filter = _TodoFilter.all;
+  bool _allHistory = false;
+
+  @override
+  void initState() {
+    super.initState();
+    switch (widget.initialView) {
+      case TaskStat.completed:
+        _showDone = true;
+      case TaskStat.overdue:
+        _filter = _TodoFilter.overdue;
+      case TaskStat.dueToday:
+        _filter = _TodoFilter.dueToday;
+      case TaskStat.upcoming:
+        _filter = _TodoFilter.upcoming;
+      case null:
+        break;
+    }
+  }
 
   @override
   void dispose() {
@@ -84,7 +114,17 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
         );
         return;
       }
-      setState(() => _highlightedTaskId = id);
+      // A finished task lives on the Completed tab — show it there.
+      final done = caretakerTasks.where((t) => t.id == id && t.completed).isNotEmpty;
+      setState(() {
+        _highlightedTaskId = id;
+        if (done) {
+          _showDone = true;
+          _allHistory = true;
+        } else {
+          _filter = _TodoFilter.all;
+        }
+      });
       // A second frame — the key attaches once the highlight has rebuilt.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final targetContext = _highlightedTaskKey.currentContext;
@@ -146,224 +186,324 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
     if (breedingC != null && !breedingC.initialised && !breedingC.loading) {
       WidgetsBinding.instance.addPostFrameCallback((_) => breedingC.load());
     }
-    final breedings = breedingC != null && breedingC.initialised
-        ? breedingC.breedings
-        : null;
+    final breedings = breedingC != null && breedingC.initialised ? breedingC.breedings : null;
+    final plans = context.watch<VaccinationController?>();
+    if (plans != null && !plans.initialised) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => plans.ensureLoaded());
+    }
     final taskController = context.watch<TaskController>();
-    final tasks = taskController.caretakerManagementTasks;
+    final today = todayString();
+    final tasks = [
+      for (final t in taskController.caretakerManagementTasks)
+        if (t.assignedTo == caretaker.id) t,
+    ];
+    // Their pen cleaning / pen move — counted with their tasks, as on Web.
+    final pen = caretakerPenWork(
+      records: plans?.records ?? const [],
+      sows: sows,
+      breedings: breedings ?? const [],
+      caretakerId: caretaker.id,
+      today: today,
+    );
+    final counts = CaretakerCounts(tasks: tasks, pen: pen, today: today);
+    // The farrowings you gave them (no sow assignment any more).
+    final farrowings = farrowingsOf(breedings ?? const [], caretaker.id);
+    _maybeApplyFocus(taskController, tasks);
 
-    final assignedSows = sows
-        .where((s) => !s.archived && s.assignedTo == caretaker.id)
-        .toList();
-    final caretakerTasks = tasks
-        .where((t) => t.assignedTo == caretaker.id)
-        .toList();
-    final activeTasks = caretakerTasks.where((t) => !t.completed).toList();
-    final completedTasks = caretakerTasks.where((t) => t.completed).toList()
-      ..sort((a, b) => compareByCompletedAtDesc(a.completedAt, b.completedAt));
-    _maybeApplyFocus(taskController, caretakerTasks);
+    // To do: their open tasks and pen jobs, soonest first.
+    final todo = <_Item>[
+      for (final t in tasks)
+        if (!t.completed) _Item(date: t.dueDate, task: t),
+      for (final w in pen)
+        if (penIsOpen(w)) _Item(date: w.date, pen: w),
+    ]..sort((a, b) => a.date.compareTo(b.date));
+    _TodoFilter stateOf(_Item it) => it.date.compareTo(today) < 0
+        ? _TodoFilter.overdue
+        : it.date == today
+            ? _TodoFilter.dueToday
+            : _TodoFilter.upcoming;
+    final shownTodo = _filter == _TodoFilter.all ? todo : [for (final it in todo) if (stateOf(it) == _filter) it];
+    // Completed: newest first; the newest few, then "Show N older".
+    final done = <_Item>[
+      for (final t in tasks)
+        if (t.completed) _Item(date: t.completedAt ?? '', task: t),
+      for (final w in pen)
+        if (w.state == WorkState.completed) _Item(date: w.doneKey, pen: w),
+    ]..sort((a, b) => b.date.compareTo(a.date));
+    final shownDone = _allHistory ? done : done.take(_historyShown).toList();
 
     return Scaffold(
       backgroundColor: AppColors.neutral50,
-      appBar: AppBar(
-        title: Text(caretaker.name),
-        actions: [
-          IconButton(
-            onPressed: () => _remove(context, caretaker),
-            icon: const LucideIcon(
-              Lucide.userMinus,
-              color: AppColors.red600,
-            ),
-            tooltip: context.t('removeCaretaker'),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: Column(
         children: [
-          _ProfileCard(caretaker: caretaker),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: _StatCard(
-                  value: '${assignedSows.length}',
-                  label: context.t('assignedSowsLabel'),
-                  background: AppColors.neutral100,
-                  valueColor: AppColors.neutral900,
-                  labelColor: AppColors.neutral500,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _StatCard(
-                  value: '${activeTasks.length}',
-                  label: context.t('activeTasksLabel'),
-                  background: AppColors.amber50,
-                  valueColor: AppColors.amber700,
-                  labelColor: AppColors.amber600,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _StatCard(
-                  value: '${completedTasks.length}',
-                  label: context.t('completedTasksLabel'),
-                  background: AppColors.emerald50,
-                  valueColor: AppColors.emerald700,
-                  labelColor: AppColors.emerald600,
-                ),
-              ),
-            ],
+          _Header(
+            caretaker: caretaker,
+            counts: counts,
+            onRemove: () => _remove(context, caretaker, openTasks: tasks.where((t) => !t.completed).length, farrowings: farrowings.length),
           ),
-          const SizedBox(height: 20),
-
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                context.t('assignedSowsLabel'),
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.neutral700,
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+              children: [
+                // Their workload — the Tasks screen's cards, as on their card.
+                // Each opens its list below (tap again: all); the shown one
+                // has a ring.
+                TaskStatCards(
+                  padding: EdgeInsets.zero,
+                  dueToday: todo.where((it) => stateOf(it) == _TodoFilter.dueToday).length,
+                  overdue: todo.where((it) => stateOf(it) == _TodoFilter.overdue).length,
+                  upcoming: todo.where((it) => stateOf(it) == _TodoFilter.upcoming).length,
+                  completed: done.length,
+                  selected: _showDone
+                      ? TaskStat.completed
+                      : switch (_filter) {
+                          _TodoFilter.dueToday => TaskStat.dueToday,
+                          _TodoFilter.overdue => TaskStat.overdue,
+                          _TodoFilter.upcoming => TaskStat.upcoming,
+                          _TodoFilter.all => null,
+                        },
+                  onTap: (s) => setState(() {
+                    if (s == TaskStat.completed) {
+                      _showDone = !_showDone;
+                      _filter = _TodoFilter.all;
+                      return;
+                    }
+                    final f = switch (s) {
+                      TaskStat.dueToday => _TodoFilter.dueToday,
+                      TaskStat.overdue => _TodoFilter.overdue,
+                      _ => _TodoFilter.upcoming,
+                    };
+                    _filter = !_showDone && _filter == f ? _TodoFilter.all : f;
+                    _showDone = false;
+                  }),
                 ),
-              ),
-              TextButton.icon(
-                onPressed: () => openAssignSowsSheet(context, caretaker),
-                icon: const LucideIcon(Lucide.pencil, size: 14),
-                label: Text(context.t('assignSowButton')),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (assignedSows.isEmpty)
-            _EmptyBox(text: context.t('noSowsAssignedTitle'))
-          else
-            // In Gestation / Awaiting Check / After Farrowing / Open — same
-            // groups as Sows & Boars.
-            AssignedSowsTabs(sows: assignedSows),
-
-          const SizedBox(height: 20),
-          // Phase 3 (Caretaker Access redesign) — VIEW/ASSIGNED/PERMISSION/
-          // MANAGEMENT stay separate concepts: sow assignment (above) never
-          // implies Farrowing permission, and this section never
-          // assigns/unassigns a sow.
-          _ResponsibilitiesSection(caretaker: caretaker),
-
-          const SizedBox(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                context.t('activeTasksCountHeader', {'n': activeTasks.length}),
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.neutral700,
+                const SizedBox(height: 22),
+                // What they can do — read-only (no switches): caretakers
+                // record, you plan and decide. Same as Web.
+                _CanDoSection(caretaker: caretaker),
+                const SizedBox(height: 22),
+                // Their work: To do | Completed.
+                _WorkTabs(
+                  showDone: _showDone,
+                  openCount: todo.length,
+                  doneCount: done.length,
+                  onChanged: (v) => setState(() => _showDone = v),
                 ),
-              ),
-              Row(
-                children: [
-                  TextButton.icon(
-                    onPressed: () =>
-                        openAssignExistingTaskSheet(context, caretaker),
-                    icon: const LucideIcon(Lucide.clipboardList, size: 14),
-                    label: Text(context.t('assignTaskButton')),
-                  ),
-                  TextButton.icon(
-                    onPressed: () =>
-                        openCreateTaskForCaretakerSheet(context, caretaker),
-                    icon: const LucideIcon(Lucide.plus, size: 14),
-                    label: Text(context.t('newTaskButton')),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          if (activeTasks.isEmpty)
-            _EmptyBox(text: context.t('noActiveTasksMessage'))
-          else
-            for (final task in activeTasks) ...[
-              _focusable(
-                task,
-                _ActiveTaskTile(
-                  task: task,
-                  sows: sows,
-                  needsAssessment: taskNeedsAssessment(
-                    task,
-                    breedings,
-                    todayString(),
-                  ),
-                  needsHeatCheck: taskNeedsHeatCheck(task, breedings),
-                  // A Health Assessment task is completed by doing the
-                  // sow's assessment — never a tick (unless she can't be
-                  // assessed any more); a Heat Check task by recording the
-                  // check (Home → Awaiting Confirmation).
-                  onMarkDone:
-                      taskNeedsAssessment(task, breedings, todayString())
-                      ? () => context.push(
-                          '/sow-condition',
-                          extra: HealthTaskLaunch(
-                            sowId: task.sowId!,
-                            taskId: task.id,
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const Key('detailsGiveTask'),
+                        onPressed: () => openAssignExistingTaskSheet(context, caretaker),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: AppColors.neutral700,
+                          backgroundColor: AppColors.white,
+                          side: const BorderSide(color: AppColors.neutral200),
+                          minimumSize: const Size(0, 40),
+                          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        icon: const LucideIcon(Lucide.hand, size: 16, color: AppColors.emerald600),
+                        label: Text(context.t('assignTaskButton')),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton.icon(
+                        key: const Key('detailsNewTask'),
+                        onPressed: () => openCreateTaskForCaretakerSheet(context, caretaker),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.emerald600,
+                          minimumSize: const Size(0, 40),
+                          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        icon: const LucideIcon(Lucide.plus, size: 16, color: AppColors.white),
+                        label: Text(context.t('newTaskButton')),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (!_showDone) ...[
+                  if (todo.isNotEmpty) ...[
+                    // All / Due today / Overdue / Upcoming — like the Tasks page.
+                    SingleChildScrollView(
+                      key: const Key('detailsTodoFilters'),
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          for (final (f, labelKey) in [
+                            (_TodoFilter.all, 'filterAllTasks'),
+                            (_TodoFilter.dueToday, 'filterDueToday'),
+                            (_TodoFilter.overdue, 'taskStatOverdue'),
+                            (_TodoFilter.upcoming, 'filterUpcoming'),
+                          ]) ...[
+                            _FilterChip(
+                              key: Key('todoFilter-${f.name}'),
+                              label: context.t(labelKey),
+                              count: f == _TodoFilter.all ? todo.length : todo.where((it) => stateOf(it) == f).length,
+                              active: _filter == f,
+                              onTap: () => setState(() => _filter = f),
+                            ),
+                            const SizedBox(width: 6),
+                          ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  if (shownTodo.isEmpty)
+                    _EmptyBox(text: context.t('noActiveTasks'))
+                  else
+                    for (final it in shownTodo) ...[
+                      if (it.task != null)
+                        _focusable(
+                          it.task!,
+                          _OpenTaskCard(
+                            task: it.task!,
+                            sow: sows.where((s) => s.id == it.task!.sowId).firstOrNull,
+                            today: today,
+                            notYet: _notYetOf(context, it.task!, breedings, today),
+                            needsAssessment: taskNeedsAssessment(it.task!, breedings, today),
+                            needsHeatCheck: taskNeedsHeatCheck(it.task!, breedings),
+                            onDo: () => _doTask(context, it.task!, breedings, today),
+                            onOpenInCare: () => context.push(
+                              '/sow-condition',
+                              extra: HealthVaccinationLaunch(
+                                sowId: it.task!.sowId!,
+                                highlightRecordId: it.task!.vaccinationRecordId,
+                              ),
+                            ),
+                            onEdit: () => openEditTaskSheet(context, it.task!),
+                            onDelete: () => _deleteTask(context, it.task!.id),
                           ),
                         )
-                      : taskNeedsHeatCheck(task, breedings)
-                      ? () => context.go('/')
-                      : () => _toggleDone(context, task),
-                  onEdit: () => openEditTaskSheet(context, task),
-                  onDelete: () => _deleteTask(context, task.id),
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
-
-          const SizedBox(height: 12),
-          Text(
-            context.t('taskHistoryCountHeader', {'n': completedTasks.length}),
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: AppColors.neutral700,
+                      else
+                        _PenCard(work: it.pen!, today: today, onToggle: () => _togglePen(context, it.pen!)),
+                      const SizedBox(height: 8),
+                    ],
+                ] else ...[
+                  if (done.isEmpty)
+                    _EmptyBox(text: context.t('noCompletedTasks'))
+                  else ...[
+                    for (final it in shownDone) ...[
+                      if (it.task != null)
+                        _focusable(
+                          it.task!,
+                          _DoneTaskCard(
+                            task: it.task!,
+                            sow: sows.where((s) => s.id == it.task!.sowId).firstOrNull,
+                            onReopen: () => _toggleDone(context, it.task!),
+                            onDelete: () => _deleteTask(context, it.task!.id),
+                          ),
+                        )
+                      else
+                        _PenCard(work: it.pen!, today: today, onToggle: () => _togglePen(context, it.pen!)),
+                      const SizedBox(height: 8),
+                    ],
+                    if (done.length > _historyShown)
+                      TextButton(
+                        key: const Key('detailsHistoryToggle'),
+                        onPressed: () => setState(() => _allHistory = !_allHistory),
+                        style: TextButton.styleFrom(foregroundColor: AppColors.emerald700),
+                        child: Text(
+                          _allHistory
+                              ? context.t('showLess')
+                              : context.t('ctShowOlder', {'n': done.length - _historyShown}),
+                        ),
+                      ),
+                  ],
+                ],
+              ],
             ),
           ),
-          const SizedBox(height: 8),
-          if (completedTasks.isEmpty)
-            _EmptyBox(text: context.t('noCompletedTasks'))
-          else
-            for (final task in completedTasks) ...[
-              _focusable(
-                task,
-                _CompletedTaskTile(
-                  task: task,
-                  sows: sows,
-                  onReopen: () => _toggleDone(context, task),
-                  onDelete: () => _deleteTask(context, task.id),
-                ),
-              ),
-              const SizedBox(height: 8),
-            ],
         ],
       ),
     );
   }
 
-  Future<void> _remove(BuildContext context, Caretaker caretaker) async {
-    final confirmed = await showConfirmDialog(
-      context,
-      icon: Lucide.userMinus,
-      iconColor: AppColors.red600,
-      iconBackground: AppColors.red100,
-      title: context.tRead('removeCaretakerTitle'),
-      message: context.tRead('removeCaretakerWarning', {
-        'email': caretaker.email,
-      }),
-      confirmLabel: context.tRead('removeCaretaker'),
-      confirmColor: AppColors.red600,
+  /// How many finished items show before "Show N older".
+  static const _historyShown = 5;
+
+  /// Not yet: the line that says from when it can be done — or null.
+  String? _notYetOf(BuildContext context, Task task, List<Breeding>? breedings, String today) {
+    if (task.isHeatCheck && task.sowId != null) {
+      return task.dueDate.compareTo(today) > 0
+          ? context.t('heatCalRecordFrom', {'date': context.fmtDate(task.dueDate)})
+          : null;
+    }
+    final plan = task.vaccinationRecord;
+    if (plan == null) return null;
+    // Her cycle's farrowing day (actual once she farrowed, else expected).
+    final hers = [
+      for (final b in breedings ?? const <Breeding>[])
+        if (b.sowId == task.sowId) b,
+    ]..sort((a, b) => b.breedingDate.compareTo(a.breedingDate));
+    final latest = hers.firstOrNull;
+    final ref = latest == null
+        ? null
+        : latest.completed && latest.farrowingDate != null
+            ? latest.farrowingDate
+            : latest.expectedFarrowingDate;
+    final from = completableFromOf(
+      type: plan.type,
+      timingKey: plan.timingKey,
+      scheduledDate: plan.scheduledDate,
+      refDate: ref,
+      name: plan.name,
     );
-    if (!confirmed || !context.mounted) return;
+    return from != null && from.compareTo(today) > 0
+        ? context.t('vaxCompletableFromLabel', {'date': context.fmtDate(from)})
+        : null;
+  }
+
+  /// Mark done — or, for a Health Assessment task, her assessment; for a
+  /// Heat Check task, her heat check. Both open over this screen, so ← comes
+  /// back here (to the caretaker).
+  Future<void> _doTask(BuildContext context, Task task, List<Breeding>? breedings, String today) async {
+    if (taskNeedsAssessment(task, breedings, today) && task.sowId != null) {
+      await context.push('/sow-condition', extra: HealthTaskLaunch(sowId: task.sowId!, taskId: task.id));
+      return;
+    }
+    if (taskNeedsHeatCheck(task, breedings) && task.sowId != null) {
+      final tasks = context.read<TaskController>();
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => HeatTaskScreen.forTask(task: task, caretaker: false)),
+      );
+      await tasks.loadCaretakerManagement(silent: true);
+      return;
+    }
+    await _toggleDone(context, task);
+  }
+
+  /// Mark a pen cleaning / pen move done — or undo it.
+  Future<void> _togglePen(BuildContext context, PlanWork work) async {
+    final plans = context.read<VaccinationController?>();
+    if (plans == null) return;
+    try {
+      if (work.record.completed) {
+        await plans.undo(work.record);
+      } else {
+        await plans.complete(work.record);
+      }
+      if (!context.mounted) return;
+      showSnack(context, context.tRead(work.record.completed ? 'recordUndone' : 'recordMarkedDone'));
+    } catch (error) {
+      if (!context.mounted) return;
+      showSnack(context, describeError(error), isError: true);
+    }
+  }
+
+  /// Remove — what happens, then type their name to confirm (same as Web).
+  Future<void> _remove(BuildContext context, Caretaker caretaker, {required int openTasks, required int farrowings}) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierColor: Colors.black.withValues(alpha: 0.6),
+      builder: (_) => _RemoveDialog(caretaker: caretaker, openTasks: openTasks, farrowings: farrowings),
+    );
+    if (confirmed != true || !context.mounted) return;
     try {
       await context.read<CaretakerController>().remove(caretaker.id);
       if (!context.mounted) return;
@@ -415,262 +555,28 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
   }
 }
 
-class _ProfileCard extends StatelessWidget {
-  const _ProfileCard({required this.caretaker});
+
+class _CanDoSection extends StatelessWidget {
+  const _CanDoSection({required this.caretaker});
 
   final Caretaker caretaker;
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.emerald50,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.emerald100),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: BoxDecoration(
-              color: AppColors.emerald100,
-              shape: BoxShape.circle,
-              border: Border.all(color: AppColors.emerald200, width: 2),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              caretaker.name.isNotEmpty ? caretaker.name[0].toUpperCase() : '?',
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: AppColors.emerald700,
-              ),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  caretaker.name,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.neutral900,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  caretaker.email,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.neutral600,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                // What they can do, at a glance (the switches below change it).
-                Text(
-                  [
-                    context.t('rulesChecksHealth'),
-                    context.t('rulesMarksCare'),
-                    context.t('rulesPlansCare', {
-                      'state': context.t(
-                        caretaker.canManageCare ? 'rulesOn' : 'rulesOff',
-                      ),
-                    }),
-                    context.t('rulesDecidesPregnancy', {
-                      'state': context.t(
-                        caretaker.canDecidePregnancy ? 'rulesOn' : 'rulesOff',
-                      ),
-                    }),
-                  ].join(' · '),
-                  key: const Key('caretakerRulesSummary'),
-                  style: const TextStyle(
-                    fontSize: 12,
-                    height: 1.4,
-                    color: AppColors.neutral500,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.emerald100,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        context.t('activeChip'),
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.emerald700,
-                        ),
-                      ),
-                    ),
-                    if (caretaker.joinedAt != null)
-                      Text(
-                        context.t('joinedOnLabel', {
-                          'date': DateFormat('MM/dd/yyyy')
-                              .format(caretaker.joinedAt!.toLocal()),
-                        }),
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.neutral500,
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatCard extends StatelessWidget {
-  const _StatCard({
-    required this.value,
-    required this.label,
-    required this.background,
-    required this.valueColor,
-    required this.labelColor,
-  });
-
-  final String value;
-  final String label;
-  final Color background;
-  final Color valueColor;
-  final Color labelColor;
+  static const _keys = [
+    'ctCanDoTasks',
+    'ctCanMarkCare',
+    'ctCanCheckHealth',
+    'ctCanRecordHeat',
+    'ctCanFarrow',
+  ];
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        children: [
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-              color: valueColor,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: TextStyle(fontSize: 11, color: labelColor),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EmptyBox extends StatelessWidget {
-  const _EmptyBox({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.neutral100,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        text,
-        style: const TextStyle(fontSize: 13, color: AppColors.neutral400),
-      ),
-    );
-  }
-}
-
-/// Responsibilities — read-only. Sow Assignment is the single rule:
-/// assigning a sow makes this caretaker responsible for monitoring its
-/// gestation and recording its farrowing (there is no separate Farrowing
-/// Permission toggle anymore). Tasks are assigned independently. Same
-/// content as Web's CaretakerDetailModal panel.
-class _ResponsibilitiesSection extends StatelessWidget {
-  const _ResponsibilitiesSection({required this.caretaker});
-
-  final Caretaker caretaker;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget row(String labelKey, String helpKey) => Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                context.t(labelKey),
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.neutral900,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                context.t(helpKey),
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.neutral500,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          decoration: BoxDecoration(
-            color: AppColors.emerald50,
-            borderRadius: BorderRadius.circular(999),
-          ),
-          child: Text(
-            context.t('assignedSowsScopeLabel'),
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: AppColors.emerald700,
-            ),
-          ),
-        ),
-      ],
-    );
-
     return Column(
+      key: const Key('caretakerCanDo'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          context.t('responsibilitiesLabel'),
+          context.t('ctCanTitle', {'name': caretaker.name}),
           style: const TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w700,
@@ -688,48 +594,33 @@ class _ResponsibilitiesSection extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                context.t('responsibilitiesIntro'),
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.neutral600,
+              for (final key in _keys)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 1),
+                        child: LucideIcon(Lucide.circleCheck, size: 16, color: AppColors.emerald600),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          context.t(key),
+                          style: const TextStyle(fontSize: 13, color: AppColors.neutral800),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 10),
-              row(
-                'gestationResponsibilityLabel',
-                'gestationResponsibilityHelpText',
-              ),
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Divider(height: 1, color: AppColors.neutral100),
-              ),
-              row(
-                'farrowingResponsibilityLabel',
-                'farrowingResponsibilityHelpText',
-              ),
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: Divider(height: 1, color: AppColors.neutral100),
-              ),
-              // Care Planning — the one Owner switch: lets this caretaker
-              // also plan, change and remove care for their sows (e.g.
-              // while the Owner is away).
-              _CarePlanningSwitch(caretaker: caretaker),
-              const SizedBox(height: 12),
-              // Decide Pregnancy — Confirm Pregnant / Unsuccessful on their
-              // own sows (off by default; they always record heat checks).
-              _DecidePregnancySwitch(caretaker: caretaker),
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: Divider(height: 1, color: AppColors.neutral100),
               ),
               Text(
-                context.t('tasksIndependentNote'),
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.neutral400,
-                ),
+                context.t('ctOnlyOwner'),
+                style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
               ),
             ],
           ),
@@ -739,591 +630,409 @@ class _ResponsibilitiesSection extends StatelessWidget {
   }
 }
 
-class _CarePlanningSwitch extends StatefulWidget {
-  const _CarePlanningSwitch({required this.caretaker});
+
+enum _TodoFilter { all, dueToday, overdue, upcoming }
+
+/// One row of To do / Completed: a task, or a pen job.
+class _Item {
+  const _Item({required this.date, this.task, this.pen});
+
+  final String date;
+  final Task? task;
+  final PlanWork? pen;
+}
+
+/// Who this is, always in view: ←, avatar, name + status pill, email ·
+/// joined, and Remove — on the soft green band (same as Web).
+class _Header extends StatelessWidget {
+  const _Header({required this.caretaker, required this.counts, required this.onRemove});
 
   final Caretaker caretaker;
-
-  @override
-  State<_CarePlanningSwitch> createState() => _CarePlanningSwitchState();
-}
-
-class _CarePlanningSwitchState extends State<_CarePlanningSwitch> {
-  /// Shown flipped while saving; otherwise the caretaker's saved value.
-  bool? _pending;
-
-  Future<void> _toggle(bool next) async {
-    setState(() => _pending = next);
-    try {
-      await context.read<CaretakerController>().setCarePermission(
-        widget.caretaker.id,
-        next,
-      );
-      if (!mounted) return;
-      showSnack(
-        context,
-        context.tRead(next ? 'carePlanningOnToast' : 'carePlanningOffToast', {
-          'name': widget.caretaker.name,
-        }),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      final message = describeError(error);
-      showSnack(
-        context,
-        message.isEmpty ? context.tRead('carePlanningSaveError') : message,
-        isError: true,
-      );
-    } finally {
-      if (mounted) setState(() => _pending = null);
-    }
-  }
+  final CaretakerCounts counts;
+  final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
-    final on = _pending ?? widget.caretaker.canManageCare;
-    final active = widget.caretaker.status == CaretakerStatus.active;
-    return Row(
-      key: const Key('carePlanningRow'),
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                context.t('carePlanningLabel'),
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.neutral900,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                context.t(on ? 'carePlanningOnHelp' : 'carePlanningOffHelp'),
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.neutral500,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        Switch(
-          key: const Key('carePlanningSwitch'),
-          value: on,
-          activeTrackColor: AppColors.emerald600,
-          onChanged: _pending != null || !active ? null : _toggle,
-        ),
-      ],
-    );
-  }
-}
-
-class _DecidePregnancySwitch extends StatefulWidget {
-  const _DecidePregnancySwitch({required this.caretaker});
-
-  final Caretaker caretaker;
-
-  @override
-  State<_DecidePregnancySwitch> createState() => _DecidePregnancySwitchState();
-}
-
-class _DecidePregnancySwitchState extends State<_DecidePregnancySwitch> {
-  /// Shown flipped while saving; otherwise the caretaker's saved value.
-  bool? _pending;
-
-  Future<void> _toggle(bool next) async {
-    setState(() => _pending = next);
-    try {
-      await context.read<CaretakerController>().setPregnancyPermission(
-        widget.caretaker.id,
-        next,
-      );
-      if (!mounted) return;
-      showSnack(
-        context,
-        context.tRead(
-          next ? 'decidePregnancyOnToast' : 'decidePregnancyOffToast',
-          {'name': widget.caretaker.name},
-        ),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      final message = describeError(error);
-      showSnack(
-        context,
-        message.isEmpty ? context.tRead('decidePregnancySaveError') : message,
-        isError: true,
-      );
-    } finally {
-      if (mounted) setState(() => _pending = null);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final on = _pending ?? widget.caretaker.canDecidePregnancy;
-    final active = widget.caretaker.status == CaretakerStatus.active;
-    return Row(
-      key: const Key('decidePregnancyRow'),
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                context.t('decidePregnancyLabel'),
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.neutral900,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                context.t(
-                  on ? 'decidePregnancyOnHelp' : 'decidePregnancyOffHelp',
-                ),
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.neutral500,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: 8),
-        Switch(
-          key: const Key('decidePregnancySwitch'),
-          value: on,
-          activeTrackColor: AppColors.emerald600,
-          onChanged: _pending != null || !active ? null : _toggle,
-        ),
-      ],
-    );
-  }
-}
-
-class _ActiveTaskTile extends StatelessWidget {
-  const _ActiveTaskTile({
-    required this.task,
-    required this.sows,
-    required this.onMarkDone,
-    required this.onEdit,
-    required this.onDelete,
-    this.needsAssessment = false,
-    this.needsHeatCheck = false,
-  });
-
-  final Task task;
-  final List<Sow> sows;
-  final VoidCallback onMarkDone;
-
-  /// A Heat Check task while her check is open: "Do Heat Check".
-  final bool needsHeatCheck;
-
-  /// A Health Assessment task whose sow can still be assessed: "Do
-  /// Assessment" instead of Mark Done.
-  final bool needsAssessment;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    Sow? relatedSow;
-    for (final s in sows) {
-      if (s.id == task.sowId) {
-        relatedSow = s;
-        break;
-      }
-    }
-    final due = DateTime.tryParse(task.dueDate);
-    final today = DateTime.now();
-    final overdue =
-        due != null &&
-        DateTime(
-          due.year,
-          due.month,
-          due.day,
-        ).isBefore(DateTime(today.year, today.month, today.day));
-    final cfg = categoryConfig(task.category);
-    final dueTimeSuffix = task.dueTime.isNotEmpty
-        ? context.t('atTime', {'time': formatTimeString12h(task.dueTime)})
-        : '';
-    final formattedDueDate = due != null
-        ? DateFormat('MM/dd/yyyy').format(due)
-        : task.dueDate;
-    final dueLine =
-        (overdue ? context.t('overduePrefix') : '') +
-        formattedDueDate +
-        dueTimeSuffix;
-
     return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: overdue ? AppColors.red50 : AppColors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: overdue ? AppColors.red200 : AppColors.neutral100,
-        ),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(colors: [Color(0xCCECFDF5), Color(0x4DECFDF5), AppColors.white]),
+        border: Border(bottom: BorderSide(color: Color(0x99D1FAE5))),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      child: SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(4, 8, 12, 12),
+          child: Row(
             children: [
-              const LucideIcon(
-                Lucide.circle,
-                size: 18,
-                color: AppColors.neutral300,
+              IconButton(
+                key: const Key('caretakerDetailsBack'),
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const LucideIcon(Lucide.arrowLeft, size: 20, color: AppColors.neutral600),
+                tooltip: context.t('back'),
               ),
+              CaretakerAvatar(name: caretaker.name, size: 44),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      task.title,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.neutral900,
-                      ),
+                      caretaker.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.neutral900),
                     ),
-                    // A task for a planned vaccine / medicine / practice.
-                    if (task.vaccinationRecord != null) ...[
-                      const SizedBox(height: 4),
-                      VaxPlanTaskChip(plan: task.vaccinationRecord!),
-                    ],
-                    if (task.description.trim().isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        task.description,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.neutral500,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: cfg.background,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: cfg.border),
-                          ),
-                          child: Text(
-                            context.t(cfg.labelKey),
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: cfg.foreground,
-                            ),
-                          ),
-                        ),
-                        if (relatedSow != null)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.pink50,
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(color: AppColors.pink100),
-                            ),
-                            child: Text(
-                              relatedSow.tagId,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.pink700,
-                              ),
-                            ),
-                          ),
-                        // Every task here is assigned to this caretaker; one
-                        // they created themselves (createdByRole, from
-                        // createdBy — never from assignedTo) says so.
-                        if (task.createdByCaretaker)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.blue50,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                            child: Text(
-                              context.t('createdByLabel', {
-                                'name':
-                                    task.createdByName ??
-                                    context.t('caretakerRoleWord'),
-                              }),
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.blue700,
-                              ),
-                            ),
-                          ),
-                        Text(
-                          dueLine,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: overdue
-                                ? FontWeight.w600
-                                : FontWeight.normal,
-                            color: overdue
-                                ? AppColors.red600
-                                : AppColors.neutral400,
-                          ),
-                        ),
-                      ],
+                    const SizedBox(height: 2),
+                    Text(
+                      [
+                        caretaker.email,
+                        if (caretaker.joinedAt != null)
+                          context.t('joinedLabel', {
+                            'date': DateFormat('MMM d, yyyy').format(caretaker.joinedAt!.toLocal()),
+                          }),
+                      ].join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          const Divider(height: 1, color: AppColors.neutral100),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              _CompactTaskActionButton(
-                onPressed: onMarkDone,
-                icon: needsAssessment
-                    ? healthGlyph
-                    : needsHeatCheck
-                    ? Lucide.clipboardCheck
-                    : Lucide.circleCheck,
-                label: context.t(
-                  needsAssessment
-                      ? 'doAssessmentButton'
-                      : needsHeatCheck
-                      ? 'doHeatCheckButton'
-                      : 'markDoneButton',
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                key: const Key('detailsRemove'),
+                onPressed: onRemove,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.red600,
+                  backgroundColor: AppColors.white,
+                  side: const BorderSide(color: AppColors.red200),
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 ),
-                color: AppColors.emerald700,
-                background: AppColors.emerald50,
-              ),
-              const SizedBox(width: 8),
-              _CompactTaskActionButton(
-                onPressed: onEdit,
-                icon: Lucide.pencil,
-                label: context.t('editButton'),
-                color: AppColors.blue700,
-                background: AppColors.blue50,
-              ),
-              const SizedBox(width: 8),
-              _CompactTaskActionButton(
-                onPressed: onDelete,
-                icon: Lucide.trash2,
-                label: context.t('delete'),
-                color: AppColors.red700,
-                background: AppColors.red50,
+                icon: const LucideIcon(Lucide.userMinus, size: 16, color: AppColors.red600),
+                label: Text(context.t('removeButton')),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// To do (n) | Completed (n) — the same switch as Web.
+class _WorkTabs extends StatelessWidget {
+  const _WorkTabs({required this.showDone, required this.openCount, required this.doneCount, required this.onChanged});
+
+  final bool showDone;
+  final int openCount;
+  final int doneCount;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget tab(bool done, String label, int count) {
+      final on = showDone == done;
+      return Expanded(
+        child: GestureDetector(
+          key: Key(done ? 'detailsTab-history' : 'detailsTab-open'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onChanged(done),
+          child: Container(
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            decoration: BoxDecoration(
+              color: on ? AppColors.white : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+              boxShadow: on ? const [BoxShadow(color: Color(0x14000000), blurRadius: 2, offset: Offset(0, 1))] : null,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: on ? AppColors.neutral900 : AppColors.neutral500,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: on ? AppColors.emerald50 : AppColors.neutral200,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$count',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: on ? AppColors.emerald700 : AppColors.neutral500,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(color: AppColors.neutral100, borderRadius: BorderRadius.circular(10)),
+      child: Row(
+        children: [
+          tab(false, context.t('ctTabToDo'), openCount),
+          tab(true, context.t('taskStatCompleted'), doneCount),
         ],
       ),
     );
   }
 }
 
-class _CompletedTaskTile extends StatelessWidget {
-  const _CompletedTaskTile({
+/// One To do filter chip (green when picked), with its count.
+class _FilterChip extends StatelessWidget {
+  const _FilterChip({super.key, required this.label, required this.count, required this.active, required this.onTap});
+
+  final String label;
+  final int count;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: active ? AppColors.emerald600 : AppColors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: active ? AppColors.emerald600 : AppColors.neutral200),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                color: active ? AppColors.white : AppColors.neutral600,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              '$count',
+              style: TextStyle(fontSize: 12, color: active ? AppColors.emerald100 : AppColors.neutral400),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyBox extends StatelessWidget {
+  const _EmptyBox({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral200),
+      ),
+      alignment: Alignment.center,
+      child: Text(text, style: const TextStyle(fontSize: 13, color: AppColors.neutral400)),
+    );
+  }
+}
+
+/// A small icon button on a task card (edit / delete).
+class _IconBtn extends StatelessWidget {
+  const _IconBtn({super.key, required this.icon, required this.color, required this.tooltip, required this.onTap});
+
+  final LucideGlyph icon;
+  final Color color;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(padding: const EdgeInsets.all(6), child: LucideIcon(icon, size: 15, color: color)),
+      ),
+    );
+  }
+}
+
+/// One open task — the Tasks page's pieces: title + status pill, edit /
+/// delete, kind + sow, "can be done from …", date · time, then one clear
+/// action (Mark done / Do Assessment / Do Heat Check) and "Open in Care".
+class _OpenTaskCard extends StatelessWidget {
+  const _OpenTaskCard({
     required this.task,
-    required this.sows,
-    required this.onReopen,
+    required this.sow,
+    required this.today,
+    required this.notYet,
+    required this.needsAssessment,
+    required this.needsHeatCheck,
+    required this.onDo,
+    required this.onOpenInCare,
+    required this.onEdit,
     required this.onDelete,
   });
 
   final Task task;
-  final List<Sow> sows;
-
-  /// Only called when [task] was completed by the Owner (`byOwner` below) —
-  /// this view never shows an Undo action for a Caretaker-completed task,
-  /// since the Owner is never the one who may reopen it.
-  final VoidCallback onReopen;
+  final Sow? sow;
+  final String today;
+  final String? notYet;
+  final bool needsAssessment;
+  final bool needsHeatCheck;
+  final VoidCallback onDo;
+  final VoidCallback onOpenInCare;
+  final VoidCallback onEdit;
   final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
-    Sow? relatedSow;
-    for (final s in sows) {
-      if (s.id == task.sowId) {
-        relatedSow = s;
-        break;
-      }
-    }
-    // Never infers the completer from ownerUid/assignedTo — completedByRole/
-    // completedByName are resolved server-side from the task's actual
-    // completedBy (or ownerId when null). Every task in this screen is, by
-    // definition, assigned to this caretaker, so completedByRole == 'owner'
-    // here always means the Owner completed a task that belongs to them —
-    // worth calling out explicitly rather than the generic "Completed by
-    // Owner" wording used elsewhere.
-    final byOwner = task.completedByRole == 'owner';
-    final label = byOwner
-        ? context.t('completedByYouCaretakerTaskLabel')
-        : (task.completedByName != null
-              ? context.t('completedByNameLabel', {
-                  'name': task.completedByName!,
-                })
-              : context.t('completedByCaretakerLabel'));
-
+    final late = task.dueDate.compareTo(today) < 0;
+    final status = late
+        ? CardStatus.overdue
+        : task.dueDate == today
+            ? CardStatus.dueToday
+            : CardStatus.upcoming;
+    final locked = notYet != null;
+    final dateColor = late ? AppColors.red600 : AppColors.neutral500;
     return Container(
+      key: Key('openTask-${task.id}'),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.neutral50,
+        color: AppColors.white,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.neutral100),
+        border: Border.all(color: late ? AppColors.red200 : AppColors.neutral200),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const LucideIcon(Lucide.circleCheck, size: 18, color: AppColors.emerald500),
+          InkWell(
+            onTap: locked ? null : onDo,
+            customBorder: const CircleBorder(),
+            child: Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: LucideIcon(
+                Lucide.circle,
+                size: 20,
+                color: locked ? AppColors.neutral200 : AppColors.neutral300,
+              ),
+            ),
+          ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  task.title,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.neutral500,
-                    decoration: TextDecoration.lineThrough,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        task.title,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.neutral900),
+                      ),
+                    ),
+                    StatusPill(status: status),
+                    _IconBtn(
+                      key: Key('taskEdit-${task.id}'),
+                      icon: Lucide.squarePen,
+                      color: AppColors.neutral500,
+                      tooltip: context.t('editButton'),
+                      onTap: onEdit,
+                    ),
+                    _IconBtn(
+                      key: Key('taskDelete-${task.id}'),
+                      icon: Lucide.trash2,
+                      color: AppColors.red500,
+                      tooltip: context.t('delete'),
+                      onTap: onDelete,
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 6),
                 Wrap(
                   spacing: 6,
                   runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (relatedSow != null)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.pink50,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: AppColors.pink100),
-                        ),
-                        child: Text(
-                          relatedSow.tagId,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.pink700,
-                          ),
-                        ),
-                      ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: byOwner ? AppColors.blue50 : AppColors.emerald50,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: byOwner
-                              ? AppColors.blue700
-                              : AppColors.emerald700,
-                        ),
-                      ),
-                    ),
-                    if (task.completedAt != null)
-                      Text(
-                        DateFormat('MM/dd/yyyy')
-                            .format(DateTime.parse(task.completedAt!)),
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.neutral400,
-                        ),
-                      ),
+                    KindChip(category: task.category),
+                    if (sow != null) SowTag(label: sow!.tagId),
                   ],
                 ),
-                if (task.completionNotes != null &&
-                    task.completionNotes!.trim().isNotEmpty) ...[
+                if (notYet != null) ...[
                   const SizedBox(height: 6),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.white,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          context.t('completionNotesLabel'),
-                          style: const TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.neutral500,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          task.completionNotes!,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.neutral700,
-                          ),
-                        ),
-                      ],
-                    ),
+                  Row(
+                    key: Key('notYet-${task.id}'),
+                    children: [
+                      const LucideIcon(Lucide.lock, size: 12, color: AppColors.neutral400),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(notYet!, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+                      ),
+                    ],
                   ),
                 ],
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    LucideIcon(Lucide.calendarDays, size: 14, color: dateColor),
+                    const SizedBox(width: 4),
+                    Text(context.fmtDate(task.dueDate), style: TextStyle(fontSize: 12, color: dateColor)),
+                    if (task.dueTime.isNotEmpty) ...[
+                      Text('  ·  ', style: TextStyle(fontSize: 12, color: dateColor)),
+                      LucideIcon(Lucide.clock, size: 14, color: dateColor),
+                      const SizedBox(width: 4),
+                      Text(formatTimeString12h(task.dueTime), style: TextStyle(fontSize: 12, color: dateColor)),
+                    ],
+                  ],
+                ),
+                CardFooter(
+                  action: FooterButton(
+                    key: Key('taskDo-${task.id}'),
+                    icon: needsAssessment
+                        ? Lucide.stethoscope
+                        : needsHeatCheck
+                            ? Lucide.clipboardCheck
+                            : Lucide.circleCheck,
+                    label: context.t(
+                      needsAssessment
+                          ? 'doAssessmentButton'
+                          : needsHeatCheck
+                              ? 'doHeatCheckButton'
+                              : 'markDone',
+                    ),
+                    onPressed: locked && !needsAssessment ? null : onDo,
+                  ),
+                  link: !needsAssessment && !needsHeatCheck && task.isVaccinationRecordTask && task.sowId != null
+                      ? FooterLink(label: context.t('openInVaxCare'), onTap: onOpenInCare)
+                      : null,
+                ),
               ],
             ),
-          ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (byOwner)
-                _CompactTaskActionButton(
-                  onPressed: onReopen,
-                  icon: Lucide.rotateCcw,
-                  label: context.t('reopenTaskButton'),
-                  color: AppColors.amber700,
-                  background: AppColors.amber50,
-                ),
-              _CompactTaskActionButton(
-                onPressed: onDelete,
-                icon: Lucide.trash2,
-                label: context.t('delete'),
-                color: AppColors.red700,
-                background: AppColors.red50,
-              ),
-            ],
           ),
         ],
       ),
@@ -1331,50 +1040,397 @@ class _CompletedTaskTile extends StatelessWidget {
   }
 }
 
-/// A per-task action (Done/Edit/Delete) as a compact icon+label pill rather
-/// than an icon-only button — clarity over saving a few pixels. Kept tight
-/// (small text, minimal padding, shrink-wrapped tap target) since these stack
-/// vertically beside a narrow task card and must not become full-width.
-class _CompactTaskActionButton extends StatelessWidget {
-  const _CompactTaskActionButton({
-    required this.onPressed,
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.background,
-  });
+/// One finished task — the To do card, faded: Completed pill, kind and sow,
+/// who did it (on a soft background) with the day and time; Undo (tasks you
+/// finished) and Delete.
+class _DoneTaskCard extends StatelessWidget {
+  const _DoneTaskCard({required this.task, required this.sow, required this.onReopen, required this.onDelete});
 
-  final VoidCallback onPressed;
-  final LucideGlyph icon;
-  final String label;
-  final Color color;
-  final Color background;
+  final Task task;
+  final Sow? sow;
+  final VoidCallback onReopen;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: background,
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              LucideIcon(icon, size: 14, color: color),
-              const SizedBox(width: 4),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: color,
+    // completedByRole is resolved by the server from who actually ticked it.
+    final byOwner = task.completedByRole == 'owner';
+    final who = byOwner
+        ? context.t('ctCompletedByYou', {'you': context.t('ctYouWord')})
+        : task.completedByName != null
+            ? context.t('completedByNameLabel', {'name': task.completedByName!})
+            : context.t('completedByCaretakerLabel');
+    final at = task.completedAt == null
+        ? null
+        : DateFormat('MMM d, h:mm a').format(DateTime.parse(task.completedAt!).toLocal());
+    return Container(
+      key: Key('doneTask-${task.id}'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.neutral50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral200),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 1),
+            child: LucideIcon(Lucide.circleCheck, size: 20, color: AppColors.emerald500),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        task.title,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.neutral500),
+                      ),
+                    ),
+                    const StatusPill(status: CardStatus.completed),
+                  ],
                 ),
+                const SizedBox(height: 6),
+                Opacity(
+                  opacity: 0.75,
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      KindChip(category: task.category),
+                      if (sow != null) SowTag(label: sow!.tagId),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Container(
+                        key: Key('doneBy-${task.id}'),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: byOwner ? AppColors.emerald50 : AppColors.blue50,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: byOwner ? AppColors.emerald200 : AppColors.blue200),
+                        ),
+                        child: Text(
+                          who,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: byOwner ? AppColors.emerald700 : AppColors.blue700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (at != null) ...[
+                      const SizedBox(width: 6),
+                      const LucideIcon(Lucide.clock, size: 12, color: AppColors.neutral400),
+                      const SizedBox(width: 3),
+                      Text(at, style: const TextStyle(fontSize: 12, color: AppColors.neutral400)),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (byOwner) ...[
+                      _SmallTextButton(
+                        key: Key('historyUndo-${task.id}'),
+                        icon: Lucide.rotateCcw,
+                        label: context.t('reopenTaskButton'),
+                        color: AppColors.blue700,
+                        border: AppColors.blue200,
+                        background: AppColors.blue50,
+                        onTap: onReopen,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    _SmallTextButton(
+                      key: Key('historyDelete-${task.id}'),
+                      icon: Lucide.trash2,
+                      label: context.t('delete'),
+                      color: AppColors.red600,
+                      border: AppColors.red200,
+                      background: AppColors.white,
+                      onTap: onDelete,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Undo (blue) / Delete (red) — small, with a word, like Web.
+class _SmallTextButton extends StatelessWidget {
+  const _SmallTextButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.border,
+    required this.background,
+    required this.onTap,
+  });
+
+  final LucideGlyph icon;
+  final String label;
+  final Color color;
+  final Color border;
+  final Color background;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            LucideIcon(icon, size: 12, color: color),
+            const SizedBox(width: 4),
+            Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A pen cleaning / pen move of a sow they farrow: her tag, its day, and
+/// Mark as cleaned / moved (Undo once done).
+class _PenCard extends StatelessWidget {
+  const _PenCard({required this.work, required this.today, required this.onToggle});
+
+  final PlanWork work;
+  final String today;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = work.record;
+    final done = work.state == WorkState.completed;
+    final cleaning = isPenCleaning(type: r.type, timingKey: r.timingKey, name: r.name);
+    final late = work.state == WorkState.overdue;
+    final status = switch (work.state) {
+      WorkState.overdue => CardStatus.overdue,
+      WorkState.dueToday => CardStatus.dueToday,
+      WorkState.completed => CardStatus.completed,
+      _ => CardStatus.upcoming,
+    };
+    final locked = !done && work.notBefore != null;
+    return Container(
+      key: Key('penWork-${r.id}'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: done ? AppColors.neutral50 : AppColors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: late ? AppColors.red200 : AppColors.neutral200),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LucideIcon(
+            done ? Lucide.circleCheck : (cleaning ? Lucide.droplets : Lucide.fence),
+            size: 20,
+            color: done ? AppColors.emerald500 : AppColors.blue500,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        r.name,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: done ? AppColors.neutral500 : AppColors.neutral900,
+                        ),
+                      ),
+                    ),
+                    StatusPill(status: status),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                SowTag(label: work.sow.tagId),
+                if (locked) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      const LucideIcon(Lucide.lock, size: 12, color: AppColors.neutral400),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          context.t('vaxCompletableFromLabel', {'date': context.fmtDate(work.notBefore)}),
+                          style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    LucideIcon(Lucide.calendarDays, size: 14, color: late ? AppColors.red600 : AppColors.neutral500),
+                    const SizedBox(width: 4),
+                    Text(
+                      context.fmtDate(work.date),
+                      style: TextStyle(fontSize: 12, color: late ? AppColors.red600 : AppColors.neutral500),
+                    ),
+                  ],
+                ),
+                CardFooter(
+                  action: done
+                      ? _SmallTextButton(
+                          icon: Lucide.rotateCcw,
+                          label: context.t('reopenTaskButton'),
+                          color: AppColors.blue700,
+                          border: AppColors.blue200,
+                          background: AppColors.blue50,
+                          onTap: onToggle,
+                        )
+                      : FooterButton(
+                          icon: Lucide.circleCheck,
+                          label: context.t(cleaning ? 'penCleanMark' : 'penTransferMarkMoved'),
+                          onPressed: locked ? null : onToggle,
+                        ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Remove {name}? — what happens (access ends, their open tasks and the
+/// farrowings you gave them come back to you, can't be undone), then type
+/// their name to confirm. Same as Web.
+class _RemoveDialog extends StatefulWidget {
+  const _RemoveDialog({required this.caretaker, required this.openTasks, required this.farrowings});
+
+  final Caretaker caretaker;
+  final int openTasks;
+  final int farrowings;
+
+  @override
+  State<_RemoveDialog> createState() => _RemoveDialogState();
+}
+
+class _RemoveDialogState extends State<_RemoveDialog> {
+  String _typed = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final name = widget.caretaker.name;
+    final ok = _typed.trim().toLowerCase() == name.trim().toLowerCase();
+    Widget point(LucideGlyph icon, String text) => Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 1),
+                child: LucideIcon(icon, size: 15, color: AppColors.neutral500),
               ),
+              const SizedBox(width: 8),
+              Expanded(child: Text(text, style: const TextStyle(fontSize: 13, color: AppColors.neutral700))),
             ],
           ),
+        );
+    return Dialog(
+      backgroundColor: AppColors.white,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          key: const Key('removeCaretakerDialog'),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              alignment: Alignment.center,
+              decoration: const BoxDecoration(color: AppColors.red100, shape: BoxShape.circle),
+              child: const LucideIcon(Lucide.userMinus, size: 20, color: AppColors.red600),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              context.t('ctRemoveTitle', {'name': name}),
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.neutral900),
+            ),
+            const SizedBox(height: 12),
+            point(Lucide.lock, context.t('ctRemoveAccess')),
+            point(Lucide.clipboardList, context.t('ctRemoveTasksBack', {'n': widget.openTasks})),
+            point(Lucide.baby, context.t('ctRemoveSowsFree', {'n': widget.farrowings})),
+            const SizedBox(height: 4),
+            Text(
+              context.t('ctRemoveCantUndo'),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.red700),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              context.t('ctRemoveTypeName', {'name': name}),
+              style: const TextStyle(fontSize: 13, color: AppColors.neutral700),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              key: const Key('removeCaretakerName'),
+              autofocus: true,
+              onChanged: (v) => setState(() => _typed = v),
+              decoration: InputDecoration(isDense: true, hintText: name),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    child: Text(context.t('cancel')),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton(
+                    key: const Key('removeCaretakerConfirm'),
+                    onPressed: ok ? () => Navigator.of(context).pop(true) : null,
+                    style: FilledButton.styleFrom(backgroundColor: AppColors.red600),
+                    child: Text(context.t('ctRemoveCaretaker')),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );

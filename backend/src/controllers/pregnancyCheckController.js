@@ -155,31 +155,9 @@ const recordCheck = async (req, res) => {
     const { check, error } = checkFromBody(req.body, breeding, today);
     if (error) return res.status(400).json({ success: false, message: error });
     const saved = await insertCheck(breeding, check, { uid: req.user.uid, role: "Owner", name: nameOf(req, "Owner") });
-    // The sow's caretaker hears what the Owner saw (same "heatCheckRecorded",
-    // sent to them with `byOwner`).
-    try {
-      await pool.query(
-        `INSERT INTO notifications (type, farm_id, caretaker_id, sow_id, breeding_id, data)
-         SELECT 'heatCheckRecorded', $1, s.assigned_to, s.id, $3, $4
-         FROM sows s JOIN caretakers c ON c.id = s.assigned_to AND c.status = 'active'
-         WHERE s.id = $2`,
-        [
-          breeding.farm_id,
-          breeding.sow_id,
-          breeding.id,
-          JSON.stringify({
-            byOwner: true,
-            ownerName: nameOf(req, "Owner"),
-            sowNumber: breeding.sow_number,
-            method: check.method,
-            result: check.result,
-            day: dayOf(breeding.breeding_date, check.checkDate),
-          }),
-        ]
-      );
-    } catch (notifyError) {
-      console.error(notifyError);
-    }
+    // (No "sow's caretaker" any more — caretakers work on the whole farm and
+    // see her checks on her card; whoever holds her Heat Check task is told
+    // by that task.)
     await respondSaved(res, breeding, saved, today);
   } catch (error) {
     console.error(error);
@@ -204,7 +182,8 @@ const deleteCheck = async (req, res) => {
   }
 };
 
-// GET /api/breedings/mine/pregnancy-checks — checks on the caretaker's sows.
+// GET /api/breedings/mine/pregnancy-checks — checks on the farm's sows (a
+// caretaker works on the whole farm), and every open Heat Check task.
 const listMyChecks = async (req, res) => {
   try {
     const caretaker = await findMyActiveCaretaker(req.user.uid);
@@ -213,11 +192,11 @@ const listMyChecks = async (req, res) => {
     }
     const { rows } = await pool.query(
       `SELECT ${CHECK_COLUMNS} FROM pregnancy_checks
-       WHERE farm_id = $1 AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived)
+       WHERE farm_id = $1 AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND NOT archived)
        ORDER BY check_date, created_at`,
-      [caretaker.farm_id, caretaker.id]
+      [caretaker.farm_id]
     );
-    const openTasks = await listOpenHeatCheckTasks(caretaker.farm_id, caretaker.id);
+    const openTasks = await listOpenHeatCheckTasks(caretaker.farm_id);
     res.json({ success: true, checks: rows.map(serializeCheck), openTasks });
   } catch (error) {
     console.error(error);
@@ -226,7 +205,7 @@ const listMyChecks = async (req, res) => {
 };
 
 // POST /api/breedings/mine/:id/pregnancy-checks — a caretaker records what
-// they saw on their own sow; the Owner is told and decides.
+// they saw on a sow of their farm; the Owner is told and decides.
 const recordMyCheck = async (req, res) => {
   try {
     const caretaker = await findMyActiveCaretaker(req.user.uid);
@@ -234,10 +213,13 @@ const recordMyCheck = async (req, res) => {
     if (!caretaker || !breeding || breeding.farm_id !== caretaker.farm_id) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
-    const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [breeding.sow_id]);
+    const { rows: sowRows } = await pool.query(`SELECT farm_id, archived FROM sows WHERE id = $1`, [breeding.sow_id]);
     if (!isAssignedSow(sowRows[0] ?? null, caretaker)) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
+    // A heat check is an observation: any caretaker may record it, even one
+    // given to someone else (heat shows only briefly). Giving it decides who
+    // is reminded; recording it completes that task, whoever had it.
     const today = manilaToday();
     const { check, error } = checkFromBody(req.body, breeding, today);
     if (error) return res.status(400).json({ success: false, message: error });

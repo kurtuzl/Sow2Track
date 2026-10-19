@@ -6,12 +6,13 @@ import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { AutoTaskName } from './AutoTaskName'
 import { useLanguage } from '../../hooks/useLanguage'
-import { formatReadableDate, getTodayString } from '../../lib/dates'
+import { formatReadableDate, getTodayString, isPastTimeToday } from '../../lib/dates'
 import { taskApi } from '../../lib/api/tasks'
 import { breedingApi } from '../../lib/api/breedings'
 import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
 import { attemptChecks, dayOf, nextCheckWindow } from '../../lib/pregnancyCheck'
 import type { Caretaker, Sow, Task } from '../../lib/types'
+import { WhoPicker } from './WhoPicker'
 
 interface SowTaskEditModalProps {
   task: Task
@@ -28,7 +29,11 @@ export function SowTaskEditModal({ task, sows, caretakers, onClose, onUpdated }:
   const { t, language } = useLanguage()
   const heat = task.action === 'heat_check'
   const sow = sows.find((s) => s.id === task.sowId)
-  const caretaker = caretakers.find((c) => c.id === sow?.assignedTo && c.status === 'active') ?? null
+  // Any active caretaker can do it (no sow assignment any more) — and the
+  // current one stays listed even if they're no longer active.
+  const options = caretakers
+    .filter((c) => c.status === 'active' || c.id === task.assignedTo)
+    .map((c) => ({ id: c.id, name: c.name }))
   const autoName = t(heat ? 'heatCheckTaskDefaultTitle' : 'healthAssessmentTaskDefaultTitle', { sow: sow?.tagId ?? '' })
   const today = getTodayString()
 
@@ -36,6 +41,9 @@ export function SowTaskEditModal({ task, sows, caretakers, onClose, onUpdated }:
   const [description, setDescription] = useState(task.description)
   const [dueDate, setDueDate] = useState(task.dueDate)
   const [dueTime, setDueTime] = useState(task.dueTime || '06:00')
+  // A changed date / time: not today at a time that has already passed.
+  const pastTime =
+    (dueDate !== task.dueDate || dueTime !== (task.dueTime || '06:00')) && isPastTimeToday(dueDate, dueTime)
   const [assignedTo, setAssignedTo] = useState(task.assignedTo ?? '')
   const [saving, setSaving] = useState(false)
   const [checkWindow, setCheckWindow] = useState<{ from: string; to: string; day: number } | null>(null)
@@ -59,7 +67,6 @@ export function SowTaskEditModal({ task, sows, caretakers, onClose, onUpdated }:
 
   const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
   const outside = checkWindow !== null && (dueDate < checkWindow.from || dueDate > checkWindow.to)
-  // Her caretaker or you — the Owner can do any sow's check or assessment.
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -83,21 +90,6 @@ export function SowTaskEditModal({ task, sows, caretakers, onClose, onUpdated }:
     }
   }
 
-  const who = (value: string, label: string) => (
-    <button
-      key={value || 'me'}
-      type="button"
-      onClick={() => setAssignedTo(value)}
-      aria-pressed={assignedTo === value}
-      data-testid={`edit-who-${value || 'me'}`}
-      className={`flex items-center gap-2 rounded-xl border-2 px-3.5 py-2.5 text-left text-sm font-medium ${
-        assignedTo === value ? 'border-emerald-600 bg-emerald-50 text-emerald-800' : 'border-neutral-200 text-neutral-700'
-      }`}
-    >
-      {label}
-    </button>
-  )
-
   return (
     <Modal open onClose={onClose} title={t(heat ? 'editHeatTaskTitle' : 'editHealthTaskTitle')}>
       <form onSubmit={handleSubmit} className="space-y-5 p-6" noValidate data-testid="sow-task-edit">
@@ -110,13 +102,8 @@ export function SowTaskEditModal({ task, sows, caretakers, onClose, onUpdated }:
           <p className="mt-0.5 text-xs text-neutral-500">{t('taskSowLockedNote')}</p>
         </div>
 
-        <div>
-          <p className="mb-2 text-sm font-medium text-neutral-700">{t('heatWhoLabel')}</p>
-          <div className="flex flex-wrap gap-2">
-            {caretaker && who(caretaker.id, t('heatWhoHer', { name: caretaker.name }))}
-            {who('', t('taskWhoMe'))}
-          </div>
-          {!caretaker && <p className="mt-1.5 text-xs text-neutral-500">{t('heatCheckNoCaretaker')}</p>}
+        <div data-testid="sow-task-who">
+          <WhoPicker caretakers={options} value={assignedTo} onChange={setAssignedTo} />
         </div>
 
         <div>
@@ -136,6 +123,11 @@ export function SowTaskEditModal({ task, sows, caretakers, onClose, onUpdated }:
               className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
+          {pastTime && (
+            <p data-testid="task-past-time" role="alert" className="mt-1.5 text-xs text-red-600">
+              {t('pickLaterTime')}
+            </p>
+          )}
           {checkWindow && (
             <p className="mt-1.5 text-xs text-neutral-500">
               {t('heatWindowShort', { from: short(checkWindow.from), to: short(checkWindow.to) })}
@@ -159,7 +151,7 @@ export function SowTaskEditModal({ task, sows, caretakers, onClose, onUpdated }:
         <AutoTaskName autoName={autoName} value={title} onChange={setTitle} />
 
         <ModalFooter>
-          <Button type="submit" fullWidth size="lg" loading={saving}>
+          <Button type="submit" fullWidth size="lg" loading={saving} disabled={pastTime}>
             {t('saveChanges')}
           </Button>
         </ModalFooter>

@@ -11,6 +11,7 @@ import '../../models/breeding.dart';
 import '../../models/health_assessment.dart';
 import '../../state/health_assessment_controller.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../../shared/widgets/who_box.dart';
 
 /// One sow card on the Sow Condition screen — Figma Make `SowCondition.tsx`.
 /// Sow info + gestation progress, an optional risk-indicators strip, and the
@@ -31,7 +32,7 @@ class ConditionSowCard extends StatelessWidget {
 
   /// Her open Health Assessment task (mine or her caretaker's) as
   /// "Oct 23 · Kurtaker" — assessing here completes it. Null: not planned.
-  final ({String text, bool late})? nextCheck;
+  final ({String text, bool late, bool given, String who})? nextCheck;
 
   /// "Plan check" (none yet) / "Change" — when, and who checks her.
   final VoidCallback? onPlanCheck;
@@ -256,54 +257,32 @@ class ConditionSowCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Next check: "Oct 23 · Kurtaker [Change]" / "Not planned yet
-                // [Plan check]".
-                Container(
+                // Next check — the shared box: white = yours, green = given to
+                // a caretaker; green "Plan check" when nothing is planned,
+                // calm grey "Change" once it is.
+                WhoBox(
                   key: Key('sowNextCheck-${row.sowId}'),
-                  padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
-                  decoration: BoxDecoration(
-                    color: AppColors.neutral50,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    children: [
-                      const LucideIcon(Lucide.calendar, size: 14, color: AppColors.neutral400),
-                      const SizedBox(width: 6),
-                      Text(
-                        '${context.t('nextCheckLabel')}: ',
-                        style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-                      ),
-                      Expanded(
-                        child: Text(
-                          nextCheck?.text ?? context.t('nextCheckNotPlanned'),
-                          key: Key('sowNextCheckValue-${row.sowId}'),
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: nextCheck == null ? FontWeight.w400 : FontWeight.w600,
-                            color: nextCheck == null
-                                ? AppColors.neutral500
-                                : nextCheck!.late
-                                    ? AppColors.red600
-                                    : AppColors.neutral800,
-                          ),
-                        ),
-                      ),
-                      if (onPlanCheck != null)
-                        OutlinedButton(
-                          key: Key('planCheck-${row.sowId}'),
+                  title: context.t('nextCheckLabel'),
+                  titleIcon: Lucide.calendar,
+                  given: nextCheck?.given ?? false,
+                  late: nextCheck?.late ?? false,
+                  muted: nextCheck == null,
+                  valueKey: Key('sowNextCheckValue-${row.sowId}'),
+                  value: nextCheck?.text ?? context.t('nextCheckNotPlanned'),
+                  // Not planned: a note too, so every card is the same height.
+                  note: nextCheck == null
+                      ? context.t('nextCheckPlanNote')
+                      : nextCheck!.given
+                          ? context.t('heatGivenNote', {'name': nextCheck!.who})
+                          : context.t('heatMineNote'),
+                  button: onPlanCheck == null
+                      ? null
+                      : WhoBoxButton(
+                          buttonKey: Key('planCheck-${row.sowId}'),
+                          give: nextCheck == null,
+                          label: context.t(nextCheck == null ? 'planCheckButton' : 'changeLink'),
                           onPressed: onPlanCheck,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.emerald700,
-                            backgroundColor: AppColors.white,
-                            side: const BorderSide(color: AppColors.emerald200),
-                            visualDensity: VisualDensity.compact,
-                            minimumSize: const Size(0, 32),
-                            textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                          ),
-                          child: Text(context.t(nextCheck == null ? 'planCheckButton' : 'changeLink')),
                         ),
-                    ],
-                  ),
                 ),
                 const SizedBox(height: 8),
                 _PrimaryButton(

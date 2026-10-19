@@ -4,8 +4,7 @@ import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
 import { getMyProfile } from '../../lib/api/users'
 import { AssignHeatCheckModal } from '../../components/gestation/AssignHeatCheckModal'
 import type { OpenHeatTask, PregnancyCheck, PregnancyCheckInput } from '../../lib/pregnancyCheck'
-import { AlertTriangle, ArrowLeft, CalendarClock, HeartCrack, Info, PiggyBank, Plus, Trash2 } from 'lucide-react'
-import { SowHeadIcon, SowWithPigletIcon } from '../../components/icons/PigIcons'
+import { ArrowLeft, HeartCrack, Info, PiggyBank, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
 import { BreedingFormModal } from '../../components/gestation/BreedingFormModal'
@@ -44,6 +43,7 @@ import { taskApi } from '../../lib/api/tasks'
 import { EditTaskModal } from '../../components/tasks/EditTaskModal'
 import { DeleteSummary, DeleteWithCodeModal } from '../../components/ui/DeleteWithCodeModal'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
+import { caretakerReturnPath, type BackToCaretaker } from '../../lib/backToCaretaker'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { ViewAllSowsButton } from '../../components/ui/ViewAllSowsButton'
 
@@ -84,6 +84,8 @@ export function GestationPage() {
 
   const [createOpen, setCreateOpen] = useState(false)
   const location = useLocation()
+  // Opened from a caretaker's details: back reopens them on that task.
+  const backToCaretaker = (location.state as { backToCaretaker?: BackToCaretaker } | null)?.backToCaretaker ?? null
   const navigate = useNavigate()
   // One list at a time: In Gestation / Awaiting Check / Needs Rebreeding
   // (a heat check notification opens Awaiting Check).
@@ -318,15 +320,16 @@ export function GestationPage() {
     }
   }
 
-  // Who looks after her and who records this farrowing (confirmed cards).
+  // Who records this farrowing — you, or any caretaker you give it to
+  // (confirmed cards; only when the farm has caretakers).
   const farrowingLineFor = (breeding: Breeding) => {
     const sow = sows.find((x) => x.id === breeding.sowId)
-    if (!sow || (!sow.assignedTo && !caretakers.some((c) => c.status === 'active'))) return null
+    if (!sow || (!breeding.farrowingCaretakerId && !caretakers.some((c) => c.status === 'active'))) return null
     return (
       <FarrowingHandlerLine
         breeding={breeding}
-        assignedTo={sow.assignedTo ?? null}
         caretakers={caretakers}
+        breedings={breedings}
         onChanged={() => {
           void loadData()
           loadPregnancyChecks()
@@ -621,11 +624,15 @@ export function GestationPage() {
             <button
               type="button"
               data-testid="heat-task-back"
-              onClick={() => navigate('/tasks', { state: { highlightId: heatTask.id ?? heatTask.workId } })}
+              onClick={() =>
+                backToCaretaker
+                  ? navigate(caretakerReturnPath(backToCaretaker))
+                  : navigate('/tasks', { state: { highlightId: heatTask.id ?? heatTask.workId } })
+              }
               className="flex items-center gap-1.5 text-sm font-medium text-emerald-700 hover:text-emerald-900"
             >
               <ArrowLeft className="size-4" />
-              {t('backToTasks')}
+              {backToCaretaker ? t('ctBackToName', { name: backToCaretaker.name }) : t('backToTasks')}
             </button>
             <ViewAllSowsButton
               testId="heat-task-view-all"
@@ -715,13 +722,13 @@ export function GestationPage() {
         <div data-testid="gestation-stats" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           {(
             [
-              ['all', counts.inGestation, 'inGestation', 'border-emerald-200 bg-emerald-50 text-emerald-700', 'ring-emerald-500', 'bg-emerald-100 text-emerald-600', SowHeadIcon],
-              ['near', counts.near, 'nearFarrowing', 'border-amber-200 bg-amber-50 text-amber-700', 'ring-amber-500', 'bg-amber-100 text-amber-600', CalendarClock],
-              ['overdue', counts.overdue, 'overdue', 'border-red-200 bg-red-50 text-red-700', 'ring-red-500', 'bg-red-100 text-red-600', AlertTriangle],
+              ['all', counts.inGestation, 'inGestation', 'border-emerald-200 bg-emerald-50 text-emerald-700', 'ring-emerald-500'],
+              ['near', counts.near, 'nearFarrowing', 'border-amber-200 bg-amber-50 text-amber-700', 'ring-amber-500'],
+              ['overdue', counts.overdue, 'overdue', 'border-red-200 bg-red-50 text-red-700', 'ring-red-500'],
               // After Farrowing: opens its tab.
-              ['after', afterFarrowing.length, 'afterFarrowingPhase', 'border-pink-200 bg-pink-50 text-pink-700', 'ring-pink-500', 'bg-pink-100 text-pink-600', SowWithPigletIcon],
+              ['after', afterFarrowing.length, 'afterFarrowingPhase', 'border-pink-200 bg-pink-50 text-pink-700', 'ring-pink-500'],
             ] as const
-          ).map(([key, n, labelKey, tone, ring, iconTone, Icon]) => {
+          ).map(([key, n, labelKey, tone, ring]) => {
             const active =
               key === 'after' ? shownView === 'after' : key !== 'all' && shownView === 'gestation' && dueFilter === key
             return (
@@ -742,13 +749,7 @@ export function GestationPage() {
                   active ? `ring-2 ring-offset-2 ${ring}` : ''
                 }`}
               >
-                {/* Same icon corner as the Sows & Boars cards. */}
-                <div className="flex items-start justify-between gap-2">
-                  <div className="text-2xl font-bold">{n}</div>
-                  <span className={`flex size-8 flex-shrink-0 items-center justify-center rounded-full ${iconTone}`}>
-                    <Icon className={key === 'all' || key === 'after' ? 'size-5' : 'size-4'} aria-hidden="true" />
-                  </span>
-                </div>
+                <div className="text-2xl font-bold">{n}</div>
                 <div className="mt-1 text-xs font-medium opacity-80">{t(labelKey)}</div>
               </button>
             )
@@ -833,8 +834,12 @@ export function GestationPage() {
                         breeding={breeding}
                         sowTag={sow.tagId}
                         breed={sow.breed}
+                        // Who farrowed her: the caretaker who recorded it (any may, once
+                        // she was close), else the one picked; you otherwise.
                         caretakerName={
-                          caretakers.find((c) => c.status === 'active' && c.id === sow.assignedTo)?.name ?? null
+                          (breeding.farrowedBy?.role === 'Caretaker' ? breeding.farrowedBy.name : null) ??
+                          caretakers.find((c) => c.id === breeding.farrowingCaretakerId)?.name ??
+                          null
                         }
                         records={vaccinationRecords}
                         breedings={breedings}
@@ -865,13 +870,7 @@ export function GestationPage() {
                       >
                         {shownAwaiting.map((breeding) => (
                           <PendingBreedingCard
-                            caretakerName={
-                              caretakers.find(
-                                (c) =>
-                                  c.status === 'active' &&
-                                  c.id === sows.find((x) => x.id === breeding.sowId)?.assignedTo,
-                              )?.name ?? null
-                            }
+                            caretakerName={null}
                             key={breeding.id}
                             breeding={breeding}
                             busy={busyId === breeding.id}
@@ -885,11 +884,7 @@ export function GestationPage() {
                             remindersOn={heatRemindersOn}
                             reminderHour={heatReminderHour}
                             onAssignCheck={() => setAssigningCheck(breeding)}
-                            hasCaretaker={caretakers.some(
-                              (c) =>
-                                c.status === 'active' &&
-                                c.id === sows.find((x) => x.id === breeding.sowId)?.assignedTo,
-                            )}
+                            hasCaretaker={caretakers.some((c) => c.status === 'active')}
                             openHeatTask={openHeatTasks.find((o) => o.sowId === breeding.sowId) ?? null}
                             onChangeHeatTask={() => {
                               const open = openHeatTasks.find((o) => o.sowId === breeding.sowId)

@@ -101,7 +101,7 @@ Future<_TaskApi> _open(WidgetTester tester, {Caretaker? caretaker, Task? task, S
             onPressed: () => openPlanHealthCheckSheet(
               context,
               sow: _sow,
-              caretaker: caretaker,
+              caretakers: [?caretaker],
               task: task,
               riskLevel: risk,
               tasks: tasks,
@@ -127,17 +127,17 @@ Future<void> _tap(WidgetTester tester, Key key) async {
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
-  testWidgets('Plan check: her caretaker by default; Me makes it mine', (tester) async {
+  testWidgets('Plan check: Me by default; any caretaker can be picked', (tester) async {
     final api = await _open(tester, caretaker: _caretaker, risk: 'high');
     expect(find.byKey(const Key('planCheckForm')), findsOneWidget);
     expect(find.text('Kurtaker'), findsOneWidget);
-    await _tap(tester, const Key('planCheckWho-me'));
+    await _tap(tester, const Key('who-c1'));
     await _tap(tester, const Key('planCheckSave'));
     expect(api.created, {
       'title': 'Health Assessment - AYUN',
       'category': 'health-monitoring',
       'sowId': 's1',
-      'assignedTo': null,
+      'assignedTo': 'c1',
       'action': 'health_assessment',
       // Needs Attention: tomorrow.
       'dueDate': addCheckDays(todayString(), 1),
@@ -145,16 +145,16 @@ void main() {
     expect(find.byKey(const Key('planCheckForm')), findsNothing); // closed
   });
 
-  testWidgets('no caretaker: only Me', (tester) async {
+  testWidgets('no caretakers on the farm: only Me', (tester) async {
     await _open(tester);
-    expect(find.byKey(const Key('planCheckWho-caretaker')), findsNothing);
-    expect(find.byKey(const Key('planCheckWho-me')), findsOneWidget);
-    expect(find.text("This sow has no caretaker, so you'll do the recheck."), findsOneWidget);
+    expect(find.byKey(const Key('who-c1')), findsNothing);
+    expect(find.byKey(const Key('who-me')), findsOneWidget);
+    expect(find.text("No caretakers on the farm yet, so you'll do the check."), findsOneWidget);
   });
 
-  testWidgets('Change: moves my check to her caretaker', (tester) async {
+  testWidgets('Change: moves my check to a caretaker', (tester) async {
     final api = await _open(tester, caretaker: _caretaker, task: _task({}));
-    await _tap(tester, const Key('planCheckWho-caretaker'));
+    await _tap(tester, const Key('who-c1'));
     await _tap(tester, const Key('planCheckSave'));
     expect(api.created, isNull);
     expect(api.updated, {'id': 'mine', 'dueDate': '2099-01-05', 'dueTime': '08:00', 'assignedTo': 'c1'});

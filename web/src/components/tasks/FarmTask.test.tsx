@@ -100,18 +100,14 @@ describe('Farm Task: one kind for every everyday job', () => {
 })
 
 describe("Caretaker's Create Task: which sow", () => {
-  it("her sows first, then the others; picking another's sow says they can still do it", () => {
+  it('any sow of the farm, in one plain list — no "their sows" split or warning', () => {
     withLang(<CreateCaretakerTaskModal caretaker={KURTAKER} sows={[AYUN, BELLA]} onClose={vi.fn()} onCreated={vi.fn()} />)
     const select = screen.getByLabelText(/Which sow/) as HTMLSelectElement
-    const groups = Array.from(select.querySelectorAll('optgroup')).map((g) => g.label)
-    expect(groups).toEqual(["Kurtaker's sows", "Other sows (not Kurtaker's)"])
-    expect(screen.queryByTestId('task-not-their-sow')).toBeNull()
-
+    expect(select.querySelectorAll('optgroup').length).toBe(0)
+    const values = Array.from(select.options).map((o) => o.value)
+    expect(values).toContain('s1')
+    expect(values).toContain('s2')
     fireEvent.change(select, { target: { value: 's2' } })
-    expect(screen.getByTestId('task-not-their-sow').textContent).toBe(
-      "BELLA isn't Kurtaker's sow — they can still do this task",
-    )
-    fireEvent.change(select, { target: { value: 's1' } })
     expect(screen.queryByTestId('task-not-their-sow')).toBeNull()
   })
 })

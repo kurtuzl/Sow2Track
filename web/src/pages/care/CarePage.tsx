@@ -9,6 +9,7 @@ import { useLanguage } from '../../hooks/useLanguage'
 import type { Breeding, Sow } from '../../lib/types'
 import { flashElement } from '../../lib/flash'
 import { ViewAllSowsButton } from '../../components/ui/ViewAllSowsButton'
+import { caretakerReturnPath, type BackToCaretaker } from '../../lib/backToCaretaker'
 
 /** Vaccination & Care — its own sidebar page (it used to be a tab on
  *  Health): each sow's vaccination, medication & practice schedule, other
@@ -25,10 +26,14 @@ export function CarePage() {
     /** Opened from a Sows in Gestation card: just her, with the way back. */
     focusSow?: boolean
     backView?: string
+    /** Opened from a caretaker's details: back reopens them on that task. */
+    backToCaretaker?: BackToCaretaker
   } | null
   // Just her — from a Sows in Gestation card, or Tasks → Open in
   // Vaccination & Care (back goes to the task).
-  const focused = Boolean((navState?.focusSow || navState?.backToWorkId) && navState?.vaxSowId)
+  const focused = Boolean(
+    (navState?.focusSow || navState?.backToWorkId || navState?.backToCaretaker) && navState?.vaxSowId,
+  )
 
   const [sows, setSows] = useState<Sow[]>([])
   const [breedings, setBreedings] = useState<Breeding[]>([])
@@ -97,7 +102,17 @@ export function CarePage() {
         <div className="px-8 py-6">
           {focused && (
             <div data-testid="care-focus-bar" className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              {navState?.backToWorkId ? (
+              {navState?.backToCaretaker ? (
+                <button
+                  type="button"
+                  data-testid="care-back-to-caretaker"
+                  onClick={() => navigate(caretakerReturnPath(navState.backToCaretaker!))}
+                  className="flex items-center gap-2 text-sm font-medium text-emerald-700 hover:text-emerald-900"
+                >
+                  <ArrowLeft className="size-4" />
+                  {t('ctBackToName', { name: navState.backToCaretaker.name })}
+                </button>
+              ) : navState?.backToWorkId ? (
                 <button
                   type="button"
                   data-testid="care-back-to-tasks"

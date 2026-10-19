@@ -10,6 +10,8 @@ import '../shared/widgets/confirm_dialog.dart';
 import 'heat_check_sheet.dart';
 import '../core/gestation.dart';
 import '../shared/widgets/lucide_icons.dart';
+import '../shared/widgets/already_checked_dialog.dart';
+import '../shared/widgets/who_box.dart';
 
 typedef HeatCheckInput = ({String method, String result, String checkDate, String notes});
 
@@ -88,6 +90,19 @@ class PregnancyCheckPanel extends StatelessWidget {
   final bool busy;
 
   Future<void> _openSheet(BuildContext context) async {
+    // Someone already checked her today: ask before a second one.
+    final today = todayString();
+    final todays = checks.where((c) => c.breedingId == breeding.id && c.checkDate == today).lastOrNull;
+    if (todays != null) {
+      final ok = await confirmAlreadyCheckedToday(
+        context,
+        sow: breeding.sowNumber,
+        byName: todays.checkedByName,
+        byMe: currentUid != null && todays.checkedByUid == currentUid,
+        heat: true,
+      );
+      if (!ok || !context.mounted) return;
+    }
     final input = await showAppBottomSheet<HeatCheckInput>(
       context,
       title: '${context.tRead('recordHeatCheck')} · ${breeding.sowNumber}',
@@ -333,106 +348,47 @@ class PregnancyCheckPanel extends StatelessWidget {
             ],
           ),
           if (onAssign != null && !decided)
-            // Owner: who checks her — you, unless you give it to her caretaker.
-            // White = yours; green = given to her caretaker.
-            Container(
-              key: const Key('heatWho'),
-              margin: const EdgeInsets.only(top: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: givenToCaretaker ? AppColors.emerald50 : AppColors.white,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: givenToCaretaker ? AppColors.emerald300 : AppColors.neutral200),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    context.t('heatWhoTitle'),
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: givenToCaretaker ? AppColors.emerald800 : AppColors.neutral600,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      if (givenToCaretaker) ...[
-                        const LucideIcon(Lucide.user, size: 18, color: AppColors.emerald700),
-                        const SizedBox(width: 6),
-                      ],
-                      Expanded(
-                        child: Text(
-                          openTask != null
-                              ? whoLine(openTask!.assignedTo != null
-                                  ? (openTask!.assigneeName ?? '—')
-                                  : context.t('heatTaskYou'))
-                              : hasCaretaker
-                                  ? context.t('heatWhoNobody')
-                                  : '${context.t('heatWhoNobody')} · ${context.t('heatNoCaretakerNote')}',
-                          key: const Key('heatOpenTask'),
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: lateDays > 0
-                                ? AppColors.red700
-                                : givenToCaretaker
-                                    ? AppColors.emerald800
-                                    : AppColors.neutral900,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      if (openTask != null && onChangeTask != null)
-                        // Calm grey: not something you need to do.
-                        OutlinedButton.icon(
-                          key: const Key('changeHeatTask'),
-                          onPressed: busy ? null : onChangeTask,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.neutral700,
-                            backgroundColor: AppColors.white,
-                            side: const BorderSide(color: AppColors.neutral300),
-                            minimumSize: const Size(0, 36),
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                          ),
-                          icon: const LucideIcon(Lucide.pencil, size: 16),
-                          label: Text(context.t('changeLink')),
-                        )
-                      else if (openTask == null && hasCaretaker)
-                        FilledButton.icon(
-                          key: const Key('assignHeatCheck'),
-                          onPressed: busy ? null : onAssign,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.emerald600,
-                            foregroundColor: AppColors.white,
-                            minimumSize: const Size(0, 36),
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                          ),
-                          icon: const LucideIcon(Lucide.userPlus, size: 16),
-                          label: Text(caretakerName != null
-                              ? context.t('farrowingGiveTo', {'name': caretakerName!})
-                              : context.t('heatWhoChoose')),
-                        ),
-                    ],
-                  ),
-                  // Always one note line — so every card's box is the same height.
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      givenToCaretaker
-                          ? context.t('heatGivenNote', {'name': openTask!.assigneeName ?? '—'})
-                          : context.t('heatMineNote'),
-                      key: const Key('heatWhoNote'),
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: givenToCaretaker ? AppColors.emerald700 : AppColors.neutral500,
-                      ),
-                    ),
-                  ),
-                ],
+            // Owner: who checks her — the shared box: white = yours, green =
+            // given to a caretaker. By WHO, not whether there's a task: You →
+            // green "Give to caretaker" (your own task moves to them — no
+            // second task); a caretaker → calm grey "Change". Same as "Next
+            // check" and "Farrows her".
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: WhoBox(
+                key: const Key('heatWho'),
+                title: context.t('heatWhoTitle'),
+                given: givenToCaretaker,
+                late: lateDays > 0,
+                valueKey: const Key('heatOpenTask'),
+                value: openTask != null
+                    ? whoLine(openTask!.assignedTo != null
+                        ? (openTask!.assigneeName ?? '—')
+                        : context.t('heatTaskYou'))
+                    : hasCaretaker
+                        ? context.t('heatWhoNobody')
+                        : '${context.t('heatWhoNobody')} · ${context.t('heatNoCaretakerNote')}',
+                noteKey: const Key('heatWhoNote'),
+                // Giving it decides who is reminded; any caretaker can still record it.
+                note: givenToCaretaker
+                    ? context.t('heatGivenNoteAny', {'name': openTask!.assigneeName ?? '—'})
+                    : context.t('heatMineNoteAny'),
+                button: openTask != null && onChangeTask != null && (givenToCaretaker || !hasCaretaker)
+                    ? WhoBoxButton(
+                        buttonKey: const Key('changeHeatTask'),
+                        label: context.t('changeLink'),
+                        onPressed: busy ? null : onChangeTask,
+                      )
+                    : hasCaretaker && (openTask == null || onChangeTask != null)
+                        ? WhoBoxButton(
+                            buttonKey: const Key('assignHeatCheck'),
+                            give: true,
+                            label: caretakerName != null
+                                ? context.t('farrowingGiveTo', {'name': caretakerName!})
+                                : context.t('heatWhoChoose'),
+                            onPressed: busy ? null : (openTask != null ? onChangeTask : onAssign),
+                          )
+                        : null,
               ),
             )
           else if (caretakerView && !decided && openTaskKnown)

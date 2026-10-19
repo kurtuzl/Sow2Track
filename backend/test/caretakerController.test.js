@@ -179,10 +179,11 @@ test("buildOwnerNotification — invitationDeclined", () => {
   assert.deepEqual(result.data, { caretakerName: "Maria Santos", caretakerId: null });
 });
 
-test("buildOwnerNotification — caretakerLeaveRequested carries the sow/task counts", () => {
+test("buildOwnerNotification — caretakerLeaveRequested carries the farrowing/task counts", () => {
   const result = buildOwnerNotification("caretakerLeaveRequested", {
     caretakerName: "Maria Santos",
     assignedSowCount: 3,
+    farrowingCount: 1,
     activeTaskCount: 2,
   });
   assert.equal(result.type, "caretakerLeaveRequested");
@@ -190,13 +191,14 @@ test("buildOwnerNotification — caretakerLeaveRequested carries the sow/task co
     caretakerName: "Maria Santos",
     caretakerId: null,
     assignedSowCount: 3,
+    farrowingCount: 1,
     activeTaskCount: 2,
   });
 });
 
 test("buildOwnerNotification — caretakerLeaveRequested defaults missing counts to 0", () => {
   const result = buildOwnerNotification("caretakerLeaveRequested", { caretakerName: "Maria" });
-  assert.deepEqual(result.data, { caretakerName: "Maria", caretakerId: null, assignedSowCount: 0, activeTaskCount: 0 });
+  assert.deepEqual(result.data, { caretakerName: "Maria", caretakerId: null, assignedSowCount: 0, farrowingCount: 0, activeTaskCount: 0 });
 });
 
 test("buildOwnerNotification — caretaker events carry the caretakerId so the Owner can open that caretaker", () => {
@@ -611,12 +613,12 @@ test("requestLeaveFarm — 409 when not currently active", async () => {
   assert.equal(res.statusCode, 409);
 });
 
-test("requestLeaveFarm — 200 sets the pending request and notifies the Owner with sow/task counts", async () => {
+test("requestLeaveFarm — 200 sets the pending request and notifies the Owner with farrowing/task counts", async () => {
   const calls = queuePool([
     { rows: [{ ...CARETAKER_ROW, status: "active" }] },
     { rows: [{ ...CARETAKER_ROW, status: "active", leave_request_status: "pending", leave_request_at: new Date() }] },
-    { rows: [{ count: 3 }] },
-    { rows: [{ count: 2 }] },
+    { rows: [{ count: 3 }] }, // pregnancies they were picked to farrow
+    { rows: [{ count: 2 }] }, // open tasks
     {}, // notifyOwner's INSERT INTO notifications
     { rows: [{ display_name: "Kurt", email: "owner@farm.com" }] }, // serializeCaretakerForSelf's owner lookup
     { rows: [] }, // serializeCaretakerForSelf's farm_name lookup
@@ -631,7 +633,8 @@ test("requestLeaveFarm — 200 sets the pending request and notifies the Owner w
   assert.deepEqual(JSON.parse(notifyCall.params[7]), {
     caretakerName: "Maria",
     caretakerId: "c1",
-    assignedSowCount: 3,
+    assignedSowCount: 0, // no sow assignment any more
+    farrowingCount: 3,
     activeTaskCount: 2,
   });
 });

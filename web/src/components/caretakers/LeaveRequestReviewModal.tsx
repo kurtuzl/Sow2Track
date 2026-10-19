@@ -11,7 +11,7 @@ type Step = 'review' | 'confirm_approve' | 'confirm_decline'
 
 interface Props {
   caretaker: Caretaker
-  assignedSowCount: number
+  farrowingCount: number
   activeTaskCount: number
   onClose: () => void
   /** Approving removes the whole relationship (reuses `caretakerApi.remove`,
@@ -31,7 +31,7 @@ interface Props {
  *  Figma shows them without a header/close button. */
 export function LeaveRequestReviewModal({
   caretaker,
-  assignedSowCount,
+  farrowingCount,
   activeTaskCount,
   onClose,
   onApproved,
@@ -40,7 +40,7 @@ export function LeaveRequestReviewModal({
   const { t } = useLanguage()
   const [step, setStep] = useState<Step>('review')
   const [submitting, setSubmitting] = useState(false)
-  const hasRisk = assignedSowCount > 0 || activeTaskCount > 0
+  const hasRisk = farrowingCount > 0 || activeTaskCount > 0
 
   async function handleApprove() {
     setSubmitting(true)
@@ -114,17 +114,17 @@ export function LeaveRequestReviewModal({
 
         <div className="grid grid-cols-2 gap-3">
           <div
-            className={`rounded-2xl p-4 ${assignedSowCount > 0 ? 'border border-red-200 bg-red-50' : 'bg-neutral-50'}`}
+            className={`rounded-2xl p-4 ${farrowingCount > 0 ? 'border border-red-200 bg-red-50' : 'bg-neutral-50'}`}
           >
             <div
-              className={`text-2xl font-bold ${assignedSowCount > 0 ? 'text-red-700' : 'text-neutral-900'}`}
+              className={`text-2xl font-bold ${farrowingCount > 0 ? 'text-red-700' : 'text-neutral-900'}`}
             >
-              {assignedSowCount}
+              {farrowingCount}
             </div>
             <div
-              className={`mt-1 text-sm ${assignedSowCount > 0 ? 'font-semibold text-red-600' : 'text-neutral-600'}`}
+              className={`mt-1 text-sm ${farrowingCount > 0 ? 'font-semibold text-red-600' : 'text-neutral-600'}`}
             >
-              {t('assignedSowsLabel')}
+              {t('ctFarrowingsLabel')}
             </div>
           </div>
           <div
@@ -150,7 +150,7 @@ export function LeaveRequestReviewModal({
               <span className="font-semibold">{t('warningLabel')}</span>{' '}
               {t('leaveRequestAssignmentsWarning', {
                 name: caretaker.name,
-                sows: assignedSowCount,
+                farrowings: farrowingCount,
                 tasks: activeTaskCount,
               })}
             </p>

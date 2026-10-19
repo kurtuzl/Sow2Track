@@ -140,10 +140,10 @@ void main() {
     expect(find.byKey(const Key('scheduleRecheck')), findsNothing);
   });
 
-  testWidgets('no caretaker: disabled, with the reason', (tester) async {
+  testWidgets('blocked (an older server): disabled, with the reason', (tester) async {
     await _pump(tester, _a(), const AssessmentRecheckState(canSchedule: false, reason: 'noCaretaker', today: '2026-10-12'));
     expect(find.byKey(const Key('scheduleRecheckBlocked')), findsOneWidget);
-    expect(find.text('Assign a caretaker to this sow first.'), findsOneWidget);
+    expect(find.text('No caretakers on the farm yet.'), findsOneWidget);
   });
 
   testWidgets('older assessment: nothing shown', (tester) async {

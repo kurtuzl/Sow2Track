@@ -5,7 +5,7 @@
 // other categories keep the free selection.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import { CreateTaskModal } from './CreateTaskModal'
 import { LanguageContext } from '../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
@@ -78,20 +78,14 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('CreateTaskModal — Related Sows sections', () => {
-  it('lists Assigned Sows and Not Assigned Sows, each sow with its assignment status', () => {
+  it('lists every sow in one "All" section — no assigned / not assigned split', () => {
     renderModal()
     openSows()
-    const assigned = screen.getByTestId('sow-section-assigned')
-    const notAssigned = screen.getByTestId('sow-section-not-assigned')
-    expect(assigned.textContent).toBe(`${en.assignedSowsLabel} (3)`)
-    expect(notAssigned.textContent).toBe(`${en.notAssignedSowsLabel} (1)`)
-
-    expect(within(option('s1')).getByText('Assigned to Maria Santos')).toBeTruthy()
-    expect(within(option('s2')).getByText('Assigned to Juan Cruz')).toBeTruthy()
-    expect(within(option('s3')).getByText(en.sowNotAssignedBadge)).toBeTruthy()
-    // Order: both assigned sows come before the not-assigned section.
-    expect(assigned.compareDocumentPosition(option('s2')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(notAssigned.compareDocumentPosition(option('s3')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByTestId('sow-section-all').textContent).toBe(`${en.ctSowTabAll} (4)`)
+    expect(screen.queryByTestId('sow-section-assigned')).toBeNull()
+    expect(screen.queryByTestId('sow-section-not-assigned')).toBeNull()
+    expect(screen.queryByText('Assigned to Maria Santos')).toBeNull()
+    expect(screen.queryByText(en.sowNotAssignedBadge)).toBeNull()
   })
 
   it('a plain task keeps the free selection — any sow, assigned or not', () => {

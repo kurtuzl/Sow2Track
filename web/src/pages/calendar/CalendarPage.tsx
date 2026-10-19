@@ -1347,13 +1347,9 @@ export function CalendarPage() {
               footer={
                 <>
                   {closeBtn}
-                  {/* You check her unless you give it to her caretaker. */}
+                  {/* You check her unless you give it to a caretaker. */}
                   {open &&
-                    caretakers.some(
-                      (c) =>
-                        c.status === 'active' &&
-                        c.id === sows.find((x) => x.id === selHeatBreeding?.sowId)?.assignedTo,
-                    ) && (
+                    caretakers.some((c) => c.status === 'active') && (
                     <button
                       type="button"
                       data-testid="cal-heat-assign"

@@ -140,12 +140,12 @@ void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
   group('Care Planning off', () {
-    testWidgets("the Owner's plan: do it, but not change or remove it", (tester) async {
+    testWidgets("the Owner's plan (not given to them): no Mark done — the Owner does it", (tester) async {
       await _pumpCard(tester, _record());
-      expect(find.byKey(const Key('vaxMarkDone')), findsOneWidget);
+      expect(find.byKey(const Key('vaxMarkDone')), findsNothing);
       expect(findLucide(Lucide.pencil), findsNothing);
       expect(findLucide(Lucide.trash2), findsNothing);
-      expect(find.text(_en('vaxOwnerPlanLockedNote')), findsOneWidget);
+      expect(find.text(_en('vaxOwnerDoesPlan')), findsOneWidget);
       // Says who planned it.
       expect(find.text(_en('careAddedByOwner')), findsOneWidget);
     });

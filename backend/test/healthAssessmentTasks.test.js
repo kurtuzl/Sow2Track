@@ -72,6 +72,9 @@ function makeRes() {
 const OWNER_REQ = { farmId: "farm-1", user: { uid: "owner-1" }, userProfile: { displayName: "Kurt", role: "Owner" } };
 const MARIA = (uid = "ct-uid-1") => ({ user: { uid }, userProfile: { displayName: "Maria Santos", role: "Caretaker" } });
 const CARETAKER_ROW = { id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active" };
+// Today in Philippine time — a caretaker edits only their own check, today.
+const MANILA_TODAY = new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10);
+
 
 const TASK_CREATED_AT = new Date("2026-10-08T05:00:00.000Z"); // 1:00 PM Manila
 const HA_TASK = {
@@ -156,7 +159,7 @@ const assignedRoutes = (extra = []) => [
   ...extra,
   [/FROM caretakers WHERE caretaker_uid/, { rows: [CARETAKER_ROW] }],
   [/FROM breedings WHERE id = \$1/, { rows: [BREEDING_ROW] }],
-  [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+  [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
 ];
 
 // ── 1–3. Owner creates; caretaker sees it ────────────────────────────────
@@ -165,7 +168,7 @@ test("1. Owner creates a Health Assessment task — explicit action, assigned to
   const calls = stubDb([
     [/SELECT farm_id, owner_id FROM sows/, { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }],
     [/SELECT farm_id, owner_id, status FROM caretakers/, { rows: [{ farm_id: "farm-1", owner_id: "owner-1", status: "active" }] }],
-    [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+    [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
     [/INSERT INTO tasks/, (sql, params) => ({ rows: [{ ...HA_TASK, action: params[10] }] })],
   ]);
   const res = makeRes();
@@ -196,31 +199,19 @@ test("1. Owner creates a Health Assessment task — explicit action, assigned to
   assert.equal(touches(calls, /health_assessment_requests/), false);
 });
 
-test("1b. a Health Assessment task must be Health Monitoring, have a sow, and go to that sow's caretaker", async () => {
-  assert.match(validateHealthAssessmentTask({ category: "cleaning", sowId: "s1", assignedTo: "c1", sowAssignedTo: "c1" }), /Health Monitoring/);
-  assert.match(validateHealthAssessmentTask({ category: "health-monitoring", sowId: null, assignedTo: "c1", sowAssignedTo: null }), /sow/);
-  assert.match(validateHealthAssessmentTask({ category: "health-monitoring", sowId: "s1", assignedTo: null, sowAssignedTo: "c1" }), /assigned/);
-  assert.match(validateHealthAssessmentTask({ category: "health-monitoring", sowId: "s1", assignedTo: "c2", sowAssignedTo: "c1" }), /responsible/);
-  assert.equal(validateHealthAssessmentTask({ category: "health-monitoring", sowId: "s1", assignedTo: "c1", sowAssignedTo: "c1" }), null);
-
-  const calls = stubDb([
-    [/SELECT farm_id, owner_id FROM sows/, { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }],
-    [/SELECT farm_id, owner_id, status FROM caretakers/, { rows: [{ farm_id: "farm-1", owner_id: "owner-1", status: "active" }] }],
-    [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c9" }] }],
-  ]);
-  const res = makeRes();
-  await createTask(
-    { ...OWNER_REQ, body: { title: "x", category: "health-monitoring", sowId: "s1", assignedTo: "c1", dueDate: "2026-10-08", action: "health_assessment" } },
-    res
-  );
-  assert.equal(res.statusCode, 400);
-  assert.equal(touches(calls, /INSERT INTO tasks/), false);
+test("1b. a Health Assessment task must be Health Monitoring, have a sow, and go to a caretaker (any of the farm)", async () => {
+  assert.match(validateHealthAssessmentTask({ category: "cleaning", sowId: "s1", assignedTo: "c1" }), /Health Monitoring/);
+  assert.match(validateHealthAssessmentTask({ category: "health-monitoring", sowId: null, assignedTo: "c1" }), /sow/);
+  assert.match(validateHealthAssessmentTask({ category: "health-monitoring", sowId: "s1", assignedTo: null }), /assigned/);
+  // No sow assignment any more: any caretaker the Owner picks.
+  assert.equal(validateHealthAssessmentTask({ category: "health-monitoring", sowId: "s1", assignedTo: "c2" }), null);
+  assert.equal(validateHealthAssessmentTask({ category: "health-monitoring", sowId: "s1", assignedTo: "c1" }), null);
 });
 
 test("1e. the Owner may keep a Health Assessment task for themselves — even for a caretaker's sow", async () => {
   const calls = stubDb([
     [/SELECT farm_id, owner_id FROM sows/, { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }],
-    [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+    [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
     [/INSERT INTO tasks/, (sql, params) => ({ rows: [{ ...HA_TASK, assigned_to: null, action: params[10] }] })],
   ]);
   const res = makeRes();
@@ -349,11 +340,11 @@ test("4. the task's own sow only — a task for another sow can't be completed w
   assert.equal(touches(calls, /INSERT|UPDATE/), false);
 });
 
-test("20. sow reassigned before completion: the old caretaker can't complete it through the task (404)", async () => {
+test("20. another farm's sow: a caretaker can't complete anything through it (404)", async () => {
   const calls = stubDb([
     [/FROM caretakers WHERE caretaker_uid/, { rows: [CARETAKER_ROW] }],
     [/FROM breedings WHERE id = \$1/, { rows: [BREEDING_ROW] }],
-    [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c2" }] }],
+    [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-2", archived: false }] }],
   ]);
   const res = makeRes();
   await createMyAssessment({ ...MARIA(), body: { breedingId: "b1", taskId: "t1", ...VALID_FORM, actionTaken: ACTION } }, res);
@@ -435,10 +426,9 @@ test("10. the Owner sees the completed assessment (current list) and its task in
 
 // ── 12–17. Undo / re-completion / edit ───────────────────────────────────
 
-const undoRoutes = (sowOwner = "c1", completedTask = { ...HA_TASK, completed: true, completed_by: "ct-uid-1", completed_at: ASSESSMENT_ROW.created_at }) => [
+const undoRoutes = (_unused = null, completedTask = { ...HA_TASK, completed: true, completed_by: "ct-uid-1", completed_at: ASSESSMENT_ROW.created_at }) => [
   [/FROM caretakers WHERE caretaker_uid/, { rows: [CARETAKER_ROW] }],
   [/SELECT [\s\S]* FROM tasks WHERE id = \$1/, { rows: [completedTask] }],
-  [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: sowOwner }] }],
   [/FROM health_assessments\s+WHERE task_id = \$1/, { rows: [ASSESSMENT_ROW] }],
   [/UPDATE tasks SET completed = false/, { rows: [{ ...HA_TASK, completed: false }] }],
 ];
@@ -473,12 +463,12 @@ test("12–14. Undo on the task: task → pending, assessment → undone (never 
   assert.equal(notes[0].params[0], "taskReopened");
 });
 
-test("Undo is blocked once the sow is no longer assigned to this caretaker (403, nothing changed)", async () => {
-  const calls = stubDb(undoRoutes("c2"));
+test("Undo of their own Health Assessment task: no sow check any more (whole farm) — it reopens", async () => {
+  stubDb(undoRoutes());
   const res = makeRes();
   await reopenMyTask({ ...MARIA(), params: { id: "t1" } }, res);
-  assert.equal(res.statusCode, 403);
-  assert.equal(touches(calls, /UPDATE/), false);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.task.completed, false);
 });
 
 test("current state after Undo: current assessment lists exclude undone assessments", async () => {
@@ -505,8 +495,8 @@ test("15. re-completion after Undo: the same (pending again) task is completed b
 test("16. editing a completed assessment does NOT reopen its task; an 'updated' entry is recorded", async () => {
   const calls = stubDb([
     [/FROM caretakers WHERE caretaker_uid/, { rows: [CARETAKER_ROW] }],
-    [/FROM health_assessments WHERE id = \$1/, { rows: [ASSESSMENT_ROW] }],
-    [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+    [/FROM health_assessments WHERE id = \$1/, { rows: [{ ...ASSESSMENT_ROW, assessment_date: MANILA_TODAY }] }],
+    [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
     [/UPDATE health_assessments SET/, { rows: [{ ...ASSESSMENT_ROW, movement: "difficulty-walking", risk_level: "medium" }] }],
   ]);
   const res = makeRes();
@@ -522,7 +512,7 @@ test("an UNDONE assessment can't be edited (409)", async () => {
   const calls = stubDb([
     [/FROM caretakers WHERE caretaker_uid/, { rows: [CARETAKER_ROW] }],
     [/FROM health_assessments WHERE id = \$1/, { rows: [{ ...ASSESSMENT_ROW, undone_at: new Date() }] }],
-    [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+    [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
   ]);
   const res = makeRes();
   await updateMyAssessment({ ...MARIA(), params: { id: "a1" }, body: { movement: "difficulty-walking" } }, res);
@@ -544,7 +534,7 @@ test("17. History keeps the full sequence: completed → undone (flagged, still 
   const calls = stubDb([
     [/FROM caretakers WHERE caretaker_uid/, { rows: [CARETAKER_ROW] }],
     [/FROM breedings WHERE id = \$1/, { rows: [BREEDING_ROW] }],
-    [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+    [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
     [/LEFT JOIN tasks t/, { rows: [redoneRow, undoneRow] }],
     [/FROM health_assessment_activities/, {
       rows: [
@@ -568,11 +558,11 @@ test("17. History keeps the full sequence: completed → undone (flagged, still 
   assert.doesNotMatch(find(calls, /LEFT JOIN tasks t/).sql, /undone_at IS NULL/);
 });
 
-test("History is assignment-scoped for caretakers (404 for an unassigned sow)", async () => {
+test("History is farm-scoped for caretakers (404 for another farm's sow)", async () => {
   stubDb([
     [/FROM caretakers WHERE caretaker_uid/, { rows: [CARETAKER_ROW] }],
     [/FROM breedings WHERE id = \$1/, { rows: [BREEDING_ROW] }],
-    [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c2" }] }],
+    [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-2", archived: false }] }],
   ]);
   const res = makeRes();
   await getMyAssessmentHistory({ ...MARIA(), query: { breedingId: "b1" } }, res);
@@ -591,7 +581,7 @@ test("20. a Health Assessment task can't be ticked complete (409); it completes 
   const calls = stubDb([
     [/FROM caretakers WHERE caretaker_uid/, { rows: [CARETAKER_ROW] }],
     [/SELECT [\s\S]* FROM tasks WHERE id = \$1/, { rows: [HA_TASK] }],
-    [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+    [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
   ]);
   const res = makeRes();
   await completeMyTask({ ...MARIA(), params: { id: "t1" }, body: {} }, res);
@@ -604,7 +594,7 @@ test("20. normal tasks: tick completes with taskCompleted; undo reopens without 
   let calls = stubDb([
     [/FROM caretakers WHERE caretaker_uid/, { rows: [CARETAKER_ROW] }],
     [/SELECT [\s\S]* FROM tasks WHERE id = \$1/, { rows: [NORMAL_TASK] }],
-    [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+    [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
     [/UPDATE tasks SET completed = true/, { rows: [{ ...NORMAL_TASK, completed: true, completed_by: "ct-uid-1" }] }],
   ]);
   let res = makeRes();
@@ -616,7 +606,7 @@ test("20. normal tasks: tick completes with taskCompleted; undo reopens without 
   calls = stubDb([
     [/FROM caretakers WHERE caretaker_uid/, { rows: [CARETAKER_ROW] }],
     [/SELECT [\s\S]* FROM tasks WHERE id = \$1/, { rows: [{ ...NORMAL_TASK, completed: true, completed_by: "ct-uid-1" }] }],
-    [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+    [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
     [/UPDATE tasks SET completed = false/, { rows: [NORMAL_TASK] }],
   ]);
   res = makeRes();
@@ -675,7 +665,7 @@ test("old assessments saved without Action Taken stay valid and viewable (not re
 const editRoutes = (row = ASSESSMENT_ROW, updated = row) => [
   [/FROM caretakers WHERE caretaker_uid/, { rows: [CARETAKER_ROW] }],
   [/FROM health_assessments WHERE id = \$1/, { rows: [row] }],
-  [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+  [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
   [/UPDATE health_assessments SET/, { rows: [updated] }],
 ];
 
@@ -699,7 +689,12 @@ test("adding Action Taken later (from View Assessment): saved + timestamped; tas
 });
 
 test("editing Action Taken: updated text + new time, task stays completed", async () => {
-  const before = { ...ASSESSMENT_ROW, action_taken: "Checked temperature.", action_taken_at: new Date() };
+  const before = {
+    ...ASSESSMENT_ROW,
+    action_taken: "Checked temperature.",
+    action_taken_at: new Date(),
+    action_taken_by_uid: "ct-uid-1",
+  };
   const after = { ...before, action_taken: "Checked temperature and informed the Owner." };
   const calls = stubDb(editRoutes(before, after));
   const res = makeRes();
@@ -714,7 +709,7 @@ test("editing Action Taken: updated text + new time, task stays completed", asyn
 });
 
 test("re-saving the same Action Taken keeps its time (no new stamp, no history entry)", async () => {
-  const before = { ...ASSESSMENT_ROW, action_taken: ACTION, action_taken_at: new Date() };
+  const before = { ...ASSESSMENT_ROW, action_taken: ACTION, action_taken_at: new Date(), action_taken_by_uid: "ct-uid-1" };
   const calls = stubDb(editRoutes(before));
   await updateMyAssessment({ ...MARIA(), params: { id: "a1" }, body: { actionTaken: ACTION } }, makeRes());
   assert.doesNotMatch(find(calls, /UPDATE health_assessments SET/).sql.split("RETURNING")[0], /action_taken_at/);
@@ -722,7 +717,7 @@ test("re-saving the same Action Taken keeps its time (no new stamp, no history e
 });
 
 test("an edit that changes the checklist too is still a 'Health Assessment Updated' entry", async () => {
-  const calls = stubDb(editRoutes({ ...ASSESSMENT_ROW, action_taken: "" }));
+  const calls = stubDb(editRoutes({ ...ASSESSMENT_ROW, action_taken: "", assessment_date: MANILA_TODAY }));
   await updateMyAssessment(
     { ...MARIA(), params: { id: "a1" }, body: { movement: "difficulty-walking", actionTaken: ACTION } },
     makeRes()
@@ -789,7 +784,7 @@ test("Owner: doing the assessment from the task completes it in ONE transaction;
     [/FROM tasks WHERE id = \$1/, { rows: [HA_TASK] }],
     [/INSERT INTO health_assessments/, (sql, params) => ({ rows: [{ ...ASSESSMENT_ROW, submitted_by: "owner-1", task_id: params[22] }] })],
     [/UPDATE tasks SET completed = true/, { rowCount: 1 }],
-    [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+    [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
   ]);
   const res = makeRes();
   await ownerCreateAssessment({ ...OWNER_REQ, body: { breedingId: "b1", taskId: "t1", ...VALID_FORM } }, res);
@@ -901,7 +896,7 @@ test("After Farrowing: a caretaker can assess her during lactation (until weanin
     stubDb([
       [/FROM caretakers WHERE caretaker_uid/, { rows: [CARETAKER_ROW] }],
       [/FROM breedings WHERE id = \$1/, { rows: [{ ...BREEDING_ROW, completed: true }] }],
-      [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+      [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
       [/INSERT INTO health_assessments/, { rows: [{ ...ASSESSMENT_ROW, task_id: null }] }],
     ]);
     const res = makeRes();
@@ -915,7 +910,7 @@ test("After weaning: no more assessments for that cycle (409)", async () => {
     const calls = stubDb([
       [/FROM caretakers WHERE caretaker_uid/, { rows: [CARETAKER_ROW] }],
       [/FROM breedings WHERE id = \$1/, { rows: [{ ...BREEDING_ROW, completed: true }] }],
-      [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+      [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
     ]);
     const res = makeRes();
     await createMyAssessment({ ...MARIA(), body: { breedingId: "b1", ...VALID_FORM } }, res);
@@ -931,7 +926,7 @@ test("Health Assessment task: any stage now — but an archived sow is refused (
       [/SELECT archived FROM sows/, { rows: [{ archived: true }] }],
       [/SELECT farm_id, owner_id FROM sows/, { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }],
       [/SELECT farm_id, owner_id, status FROM caretakers/, { rows: [{ farm_id: "farm-1", owner_id: "owner-1", status: "active" }] }],
-      [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+      [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
     ]);
     const res = makeRes();
     await createTask(
@@ -959,7 +954,7 @@ test("Health Assessment task for an Open sow (weaned): allowed", async () => {
     const calls = stubDb([
       [/SELECT farm_id, owner_id FROM sows/, { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] }],
       [/SELECT farm_id, owner_id, status FROM caretakers/, { rows: [{ farm_id: "farm-1", owner_id: "owner-1", status: "active" }] }],
-      [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+      [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
       [/INSERT INTO tasks/, { rows: [{ ...HA_TASK }] }],
     ]);
     const res = makeRes();

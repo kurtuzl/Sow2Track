@@ -142,23 +142,14 @@ void main() {
     });
   });
 
-  group('CaretakerSowDetailScreen — assignment status', () {
-    testWidgets('own sow shows "Assigned to You"', (tester) async {
-      await _pump(tester, sow: _sow(assignmentStatus: Sow.assignmentMine));
-      expect(find.text('Assigned to You'), findsOneWidget);
-    });
-
-    testWidgets('another caretaker\'s sow is read-only and labeled accordingly', (tester) async {
-      await _pump(
-        tester,
-        sow: _sow(assignmentStatus: Sow.assignmentOther, assignedToName: 'Maria'),
-      );
-      expect(find.text('Assigned to Maria'), findsOneWidget);
-    });
-
-    testWidgets('unassigned sow is read-only', (tester) async {
-      await _pump(tester, sow: _sow(assignmentStatus: Sow.assignmentUnassigned));
-      expect(find.text('Not Assigned'), findsOneWidget);
+  group('CaretakerSowDetailScreen — no assignment badge', () {
+    testWidgets('every sow of the farm looks the same — no Assigned / Not Assigned label', (tester) async {
+      for (final status in [Sow.assignmentMine, Sow.assignmentOther, Sow.assignmentUnassigned]) {
+        await _pump(tester, sow: _sow(assignmentStatus: status, assignedToName: 'Maria'));
+        expect(find.text('Assigned to You'), findsNothing);
+        expect(find.text('Assigned to Maria'), findsNothing);
+        expect(find.text('Not Assigned'), findsNothing);
+      }
     });
   });
 

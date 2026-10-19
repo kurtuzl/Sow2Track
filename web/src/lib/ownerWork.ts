@@ -103,12 +103,16 @@ const dateState = (date: string, today: string): WorkState =>
   date < today ? 'overdue' : date === today ? 'due-today' : 'upcoming'
 
 /** Planned vaccines / medications / practices that aren't anyone's task:
- *  open ones of her current cycle, and done ones. */
+ *  open ones of her current cycle, and done ones. Her pen cleaning / pen
+ *  move belongs to whoever farrows her: with `caretakerId`, only those of
+ *  the sows that caretaker farrows (their work — as on their phone);
+ *  without, the Owner's — not those of a sow a caretaker farrows. */
 export function ownerPlanWork(
   records: VaccinationRecord[],
   sows: Sow[],
   breedings: Breeding[],
   today: string,
+  caretakerId?: string,
 ): PlanWork[] {
   const out: PlanWork[] = []
   for (const record of records) {
@@ -117,7 +121,8 @@ export function ownerPlanWork(
     if (record.task || !record.scheduledDate) continue
     // Her pen cleaning / pen move when a caretaker farrows her: theirs.
     const cycle = breedings.find((b) => b.id === record.breedingId)
-    if (isPenPrep(record) && cycle?.farrowingCaretakerId && !cycle.completed) continue
+    const handedTo = cycle && !cycle.completed ? (cycle.farrowingCaretakerId ?? null) : null
+    if (caretakerId ? !isPenPrep(record) || handedTo !== caretakerId : isPenPrep(record) && handedTo) continue
     const sow = sows.find((s) => s.id === record.sowId)
     if (!sow) continue
     if (isMissedBeforeFarrowing(record, breedings.find((b) => b.id === record.breedingId))) continue

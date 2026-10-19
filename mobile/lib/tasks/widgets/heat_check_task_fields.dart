@@ -5,10 +5,11 @@ import '../../core/pregnancy_check.dart';
 import '../../i18n/t.dart';
 import '../../models/caretaker.dart';
 import '../../models/sow.dart';
+import 'task_form_fields.dart';
 
 /// Heat Check task: the sow first (only sows waiting for their check; one
-/// with an open Heat Check task can't be picked), then who will do it — her
-/// caretaker (or each sow's) or Me (Owner). Same as Web.
+/// with an open Heat Check task can't be picked), then who will do it — Me
+/// (Owner) or any active caretaker (no sow assignment). Same as Web.
 class HeatCheckTaskFields extends StatelessWidget {
   const HeatCheckTaskFields({
     super.key,
@@ -32,22 +33,13 @@ class HeatCheckTaskFields extends StatelessWidget {
   final List<String> selectedIds;
   final ValueChanged<List<String>> onChanged;
 
-  /// 'caretaker' | 'me'
-  final String who;
-  final ValueChanged<String> onWho;
+  /// The caretaker picked, or null = Me (Owner).
+  final String? who;
+  final ValueChanged<String?> onWho;
   final ({int round, String from, String to})? windowHint;
   final int? Function(String sowId) dayOf;
   final String? error;
   final bool enabled;
-
-  Caretaker? _caretakerOf(Sow sow) {
-    for (final c in caretakers) {
-      if (c.id == sow.assignedTo && c.status == CaretakerStatus.active) {
-        return c;
-      }
-    }
-    return null;
-  }
 
   OpenHeatTask? _openFor(String sowId) {
     for (final t in openTasks) {
@@ -59,53 +51,12 @@ class HeatCheckTaskFields extends StatelessWidget {
   static String _short(BuildContext context, String date) =>
       context.fmtDate(date).replaceFirst(RegExp(r',? \d{4}$'), '');
 
-  Widget _who(
-    BuildContext context,
-    String value,
-    String label, {
-    bool disabled = false,
-  }) => Expanded(
-    child: InkWell(
-      key: Key('heatWho-$value'),
-      onTap: disabled || !enabled ? null : () => onWho(value),
-      borderRadius: BorderRadius.circular(12),
-      child: Opacity(
-        opacity: disabled ? 0.5 : 1,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            color: who == value ? AppColors.emerald50 : AppColors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: who == value ? AppColors.emerald600 : AppColors.neutral200,
-              width: 2,
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: who == value ? AppColors.emerald800 : AppColors.neutral700,
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     final selected = [
       for (final s in sows)
         if (selectedIds.contains(s.id)) s,
     ];
-    final withCaretaker = [
-      for (final s in selected)
-        if (_caretakerOf(s) != null) s,
-    ];
-    final single = selected.length == 1 ? selected.first : null;
-    final singleCaretaker = single == null ? null : _caretakerOf(single);
 
     return Column(
       key: const Key('heatCheckTaskFields'),
@@ -153,7 +104,6 @@ class HeatCheckTaskFields extends StatelessWidget {
                     builder: (context) {
                       final open = _openFor(sow.id);
                       final checked = selectedIds.contains(sow.id);
-                      final caretaker = _caretakerOf(sow);
                       final day = dayOf(sow.id);
                       final line = open != null
                           ? context.t('heatCheckTaskExists', {
@@ -162,16 +112,9 @@ class HeatCheckTaskFields extends StatelessWidget {
                                   : context.t('heatTaskYou'),
                               'date': _short(context, open.dueDate),
                             })
-                          : [
-                              if (day != null)
-                                context.t('heatCheckDayLine', {'day': day}),
-                              caretaker?.name ??
-                                  context.t(
-                                    who == 'caretaker'
-                                        ? 'heatNoCaretakerYou'
-                                        : 'sowNotAssignedBadge',
-                                  ),
-                            ].join(' · ');
+                          : day != null
+                          ? context.t('heatCheckDayLine', {'day': day})
+                          : '';
                       return CheckboxListTile(
                         key: Key('heatSow-${sow.id}'),
                         dense: true,
@@ -191,15 +134,17 @@ class HeatCheckTaskFields extends StatelessWidget {
                           sow.tagId,
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
-                        subtitle: Text(
-                          line,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: open != null
-                                ? AppColors.amber700
-                                : AppColors.neutral500,
-                          ),
-                        ),
+                        subtitle: line.isEmpty
+                            ? null
+                            : Text(
+                                line,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: open != null
+                                      ? AppColors.amber700
+                                      : AppColors.neutral500,
+                                ),
+                              ),
                       );
                     },
                   ),
@@ -240,31 +185,12 @@ class HeatCheckTaskFields extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Row(
-            children: [
-              _who(
-                context,
-                'caretaker',
-                singleCaretaker != null
-                    ? context.t('heatWhoHer', {'name': singleCaretaker.name})
-                    : context.t('heatWhoEach'),
-                disabled: selected.isNotEmpty && withCaretaker.isEmpty,
-              ),
-              const SizedBox(width: 8),
-              _who(context, 'me', context.t('taskWhoMe')),
-            ],
+          CaretakerAssigneeDropdown(
+            caretakers: caretakers,
+            value: who,
+            enabled: enabled,
+            onChanged: onWho,
           ),
-          if (who == 'caretaker' && selected.length > withCaretaker.length)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Text(
-                context.t('heatWhoNoCaretakerNote'),
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.neutral500,
-                ),
-              ),
-            ),
         ],
       ],
     );

@@ -54,6 +54,11 @@ class _EditMyTaskFormState extends State<_EditMyTaskForm> {
       widget.task.dueTime.isEmpty ? '09:00' : widget.task.dueTime;
   bool _saving = false;
 
+  /// A changed date / time: not today at a time that has already passed.
+  bool get _pastTime =>
+      (_dueDate != widget.task.dueDate || _dueTime != (widget.task.dueTime.isEmpty ? '09:00' : widget.task.dueTime)) &&
+      isPastTimeToday(_dueDate, _dueTime);
+
   @override
   void dispose() {
     _title.dispose();
@@ -156,11 +161,19 @@ class _EditMyTaskFormState extends State<_EditMyTaskForm> {
             const SizedBox(height: 8),
             FieldNote(key: const Key('taskPastDue'), tone: NoteTone.error, text: context.t('dueDateFromToday')),
           ],
+          if (_pastTime) ...[
+            const SizedBox(height: 8),
+            FieldNote(key: const Key('taskPastTime'), tone: NoteTone.error, text: context.t('pickLaterTime')),
+          ],
           StillNeeded(items: [if (_title.text.trim().isEmpty) context.t('taskTitleLabel')]),
           PrimaryButton(
             label: context.t('updateTask'),
             loading: _saving,
-            onPressed: _title.text.trim().isEmpty || (_dueDate != widget.task.dueDate && _dueDate.compareTo(todayString()) < 0) ? null : _submit,
+            onPressed: _title.text.trim().isEmpty ||
+                    (_dueDate != widget.task.dueDate && _dueDate.compareTo(todayString()) < 0) ||
+                    _pastTime
+                ? null
+                : _submit,
           ),
         ],
       ),

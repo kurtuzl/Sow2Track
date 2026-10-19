@@ -107,6 +107,8 @@ export function ActionPicksAndNote({
 export function SavedActionText({ text, compact = false }: { text: string; compact?: boolean }) {
   const { t } = useLanguage()
   const { picks, note } = splitAction(text, ACTION_QUICK_PICKS.map((k) => t(k)))
+  // "Nothing yet" is a to-do, not a done thing: amber, no check.
+  const nothingYet = t(NOTHING_YET_KEY)
   return (
     <div className="space-y-1.5" data-testid="saved-action">
       {picks.length > 0 && (
@@ -114,11 +116,13 @@ export function SavedActionText({ text, compact = false }: { text: string; compa
           {picks.map((p) => (
             <span
               key={p}
-              className={`inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-medium text-emerald-700 ${
-                compact ? 'text-[11px]' : 'text-xs'
-              }`}
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-medium ${
+                p === nothingYet
+                  ? 'border-amber-200 bg-amber-50 text-amber-700'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+              } ${compact ? 'text-[11px]' : 'text-xs'}`}
             >
-              <Check className="size-3" />
+              {p === nothingYet ? <Hourglass className="size-3" /> : <Check className="size-3" />}
               {p}
             </span>
           ))}

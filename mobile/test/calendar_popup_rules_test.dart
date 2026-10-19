@@ -30,11 +30,11 @@ void main() {
     expect(dots.length, kinds.length);
   });
 
-  test("a Health Assessment task: the Owner may keep it (no caretaker) for any sow; a caretaker only their own", () {
+  test("a Health Assessment task: any active sow, for the Owner or any caretaker (no sow assignment)", () {
     final sow = Sow.fromJson({'id': 's1', 'tagId': 'AYUN', 'breed': 'L', 'status': 'In Gestation', 'assignedTo': 'c1'});
     expect(healthAssessmentTaskError([sow], ['s1'], null), isNull);
     expect(healthAssessmentTaskError([sow], ['s1'], 'c1'), isNull);
-    expect(healthAssessmentTaskError([sow], ['s1'], 'c2')?.key, 'healthTaskWrongCaretaker');
+    expect(healthAssessmentTaskError([sow], ['s1'], 'c2'), isNull);
     expect(healthAssessmentTaskError([sow], const [], null)?.key, 'healthTaskNeedsSow');
   });
 

@@ -127,14 +127,15 @@ const TASK_ROW = {
 
 // ── Pure rules ───────────────────────────────────────────────────────────
 
-test("validateVaccinationRecordTask — its own category, the plan's sow, its caretaker, an open dated plan with no task", () => {
-  const ok = { category: "vaccination", sowId: "s1", assignedTo: "c1", sowAssignedTo: "c1", record: RECORD };
+test("validateVaccinationRecordTask — its own category, the plan's sow, a caretaker, an open dated plan with no task", () => {
+  const ok = { category: "vaccination", sowId: "s1", assignedTo: "c1", record: RECORD };
   assert.equal(validateVaccinationRecordTask(ok), null);
   assert.match(validateVaccinationRecordTask({ ...ok, category: "feeding" }), /Vaccination, Medication & Practice category/);
   assert.match(validateVaccinationRecordTask({ ...ok, record: null }), /not found/);
   assert.match(validateVaccinationRecordTask({ ...ok, sowId: "s2" }), /related sow/);
   assert.match(validateVaccinationRecordTask({ ...ok, assignedTo: null }), /assigned to a caretaker/);
-  assert.match(validateVaccinationRecordTask({ ...ok, sowAssignedTo: "c2" }), /responsible for that sow/);
+  // No sow assignment any more: any caretaker the Owner picks.
+  assert.equal(validateVaccinationRecordTask({ ...ok, assignedTo: "c2" }), null);
   assert.match(validateVaccinationRecordTask({ ...ok, record: { ...RECORD, completed: true } }), /already done/);
   assert.match(
     validateVaccinationRecordTask({ ...ok, record: { ...RECORD, scheduled_date: null } }),
@@ -148,15 +149,15 @@ test("validateVaccinationRecordTask — its own category, the plan's sow, its ca
   assert.equal(validateVaccinationRecordTask({ ...ok, record: { ...RECORD, linked_task_id: "t9" }, taskId: "t9" }), null);
 });
 
-test("vaccinationRecordTaskEditError — sow, category and due date come from the plan; reassign only to the sow's caretaker", () => {
-  assert.equal(vaccinationRecordTaskEditError({ title: "New", dueDate: TODAY, sowId: "s1" }, TASK_ROW, "c1"), null);
-  assert.match(vaccinationRecordTaskEditError({ dueDate: addDays(TODAY, 1) }, TASK_ROW, "c1"), /follows the plan/);
-  assert.match(vaccinationRecordTaskEditError({ sowId: "s2" }, TASK_ROW, "c1"), /stays on its plan's sow/);
-  assert.match(vaccinationRecordTaskEditError({ category: "feeding" }, TASK_ROW, "c1"), /Vaccination, Medication & Practice category/);
-  assert.match(vaccinationRecordTaskEditError({ action: null }, TASK_ROW, "c1"), /create a new task/);
-  assert.match(vaccinationRecordTaskEditError({ vaccinationRecordId: "v2" }, TASK_ROW, "c1"), /can't be changed/);
-  assert.match(vaccinationRecordTaskEditError({ assignedTo: "c2" }, TASK_ROW, "c1"), /responsible for that sow/);
-  assert.match(vaccinationRecordTaskEditError({ assignedTo: null }, TASK_ROW, "c1"), /assigned to a caretaker/);
+test("vaccinationRecordTaskEditError — sow, category and due date come from the plan; give it to any caretaker", () => {
+  assert.equal(vaccinationRecordTaskEditError({ title: "New", dueDate: TODAY, sowId: "s1" }, TASK_ROW), null);
+  assert.match(vaccinationRecordTaskEditError({ dueDate: addDays(TODAY, 1) }, TASK_ROW), /follows the plan/);
+  assert.match(vaccinationRecordTaskEditError({ sowId: "s2" }, TASK_ROW), /stays on its plan's sow/);
+  assert.match(vaccinationRecordTaskEditError({ category: "feeding" }, TASK_ROW), /Vaccination, Medication & Practice category/);
+  assert.match(vaccinationRecordTaskEditError({ action: null }, TASK_ROW), /create a new task/);
+  assert.match(vaccinationRecordTaskEditError({ vaccinationRecordId: "v2" }, TASK_ROW), /can't be changed/);
+  assert.equal(vaccinationRecordTaskEditError({ assignedTo: "c2" }, TASK_ROW), null);
+  assert.match(vaccinationRecordTaskEditError({ assignedTo: null }, TASK_ROW), /assigned to a caretaker/);
 });
 
 // ── createTask ───────────────────────────────────────────────────────────
@@ -175,7 +176,6 @@ test("createTask — a plan's task takes the plan's sow and date, and is linked 
   const calls = queuePool([
     ACTIVE_CARETAKER, // assertCaretakerInFarm
     { rows: [RECORD] }, // the plan
-    { rows: [{ assigned_to: "c1" }] }, // the sow's caretaker
     { rows: [TASK_ROW] }, // INSERT
     {}, // taskAssigned notification
     { rows: [RECORD] }, // plan summary for the response
@@ -202,14 +202,13 @@ test("createTask — a plan's task takes the plan's sow and date, and is linked 
   });
 });
 
-test("createTask — refuses a plan that's done, another caretaker's sow, or another farm's plan", async () => {
+test("createTask — refuses a plan that's done, or another farm's plan", async () => {
   gestating(14);
-  for (const [record, sowCaretaker, message] of [
-    [{ ...RECORD, completed: true }, "c1", /already done/],
-    [RECORD, "c2", /responsible for that sow/],
-    [{ ...RECORD, farm_id: "farm-2" }, "c1", /not found/],
+  for (const [record, message] of [
+    [{ ...RECORD, completed: true }, /already done/],
+    [{ ...RECORD, farm_id: "farm-2" }, /not found/],
   ]) {
-    const calls = queuePool([ACTIVE_CARETAKER, { rows: [record] }, { rows: [{ assigned_to: sowCaretaker }] }]);
+    const calls = queuePool([ACTIVE_CARETAKER, { rows: [record] }]);
     const res = makeRes();
     await createTask({ ...REQ, body: PLAN_BODY }, res);
     assert.equal(res.statusCode, 400);
@@ -220,7 +219,7 @@ test("createTask — refuses a plan that's done, another caretaker's sow, or ano
 
 test("createTask — refuses a plan from a cycle that isn't her current one", async () => {
   vax.lifecycle.loadSowBreedings = async () => []; // not in gestation / lactation
-  const calls = queuePool([ACTIVE_CARETAKER, { rows: [RECORD] }, { rows: [{ assigned_to: "c1" }] }]);
+  const calls = queuePool([ACTIVE_CARETAKER, { rows: [RECORD] }]);
   const res = makeRes();
   await createTask({ ...REQ, body: PLAN_BODY }, res);
   assert.equal(res.statusCode, 409);
@@ -230,7 +229,7 @@ test("createTask — refuses a plan from a cycle that isn't her current one", as
 test("createTask — a second task for the same plan gets 409", async () => {
   gestating(14);
   const duplicate = Object.assign(new Error("duplicate key"), { code: "23505" });
-  queuePool([ACTIVE_CARETAKER, { rows: [RECORD] }, { rows: [{ assigned_to: "c1" }] }, duplicate]);
+  queuePool([ACTIVE_CARETAKER, { rows: [RECORD] }, duplicate]);
   const res = makeRes();
   await createTask({ ...REQ, body: PLAN_BODY }, res);
   assert.equal(res.statusCode, 409);
@@ -240,7 +239,7 @@ test("createTask — a second task for the same plan gets 409", async () => {
 // ── updateTask ───────────────────────────────────────────────────────────
 
 test("updateTask — a plan's task keeps the plan's due date", async () => {
-  const calls = queuePool([{ rows: [TASK_ROW] }, { rows: [{ assigned_to: "c1" }] }]);
+  const calls = queuePool([{ rows: [TASK_ROW] }]);
   const res = makeRes();
   await updateTask({ ...REQ, params: { id: "t1" }, body: { dueDate: addDays(TODAY, 3) } }, res);
   assert.equal(res.statusCode, 400);
@@ -259,8 +258,6 @@ const CARETAKER_REQ = {
 const caretakerLookups = (taskRow) => [
   { rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active" }] }, // findMyActiveCaretaker
   { rows: [taskRow] }, // the task
-  { rows: [{ assigned_to: "c1" }] }, // sowIsMine
-  { rows: [{ assigned_to: "c1" }] }, // still her caretaker
 ];
 const RECORD_FULL = { ...RECORD, notes: "", completed_by: null, completion_notes: null, is_ad_hoc: false, linked_task: null };
 
@@ -424,29 +421,20 @@ test("createTask — that category needs a plan", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("createTask — no assignee chosen: the task goes to the sow's own caretaker", async () => {
+test("createTask — no caretaker chosen: refused (the Owner picks who does it)", async () => {
   gestating(14);
-  const calls = queuePool([
-    { rows: [RECORD] }, // the plan
-    { rows: [{ assigned_to: "c1" }] }, // the sow's caretaker
-    ACTIVE_CARETAKER, // she's an active caretaker of this farm
-    { rows: [TASK_ROW] }, // INSERT
-    {}, // notification
-    { rows: [RECORD] },
-  ]);
+  const calls = queuePool([{ rows: [RECORD] }]);
   const res = makeRes();
   const { assignedTo: _ignored, ...body } = PLAN_BODY;
   await createTask({ ...REQ, body: { ...body, action: undefined } }, res);
-  assert.equal(res.statusCode, 201);
-  const insert = calls.find((c) => /INSERT INTO tasks/.test(c.sql));
-  assert.equal(insert.params[3], "c1");
-  assert.equal(insert.params[7], "vaccination");
-  assert.equal(insert.params[10], "vaccination_record");
+  assert.equal(res.statusCode, 400);
+  assert.match(res.body.message, /assigned to a caretaker/);
+  assert.equal(calls.some((c) => /INSERT INTO tasks/.test(c.sql)), false);
 });
 
 test("createTask — a plan task in another category is refused", async () => {
   gestating(14);
-  queuePool([ACTIVE_CARETAKER, { rows: [RECORD] }, { rows: [{ assigned_to: "c1" }] }]);
+  queuePool([ACTIVE_CARETAKER, { rows: [RECORD] }]);
   const res = makeRes();
   await createTask({ ...REQ, body: { ...PLAN_BODY, category: "health-monitoring" } }, res);
   assert.equal(res.statusCode, 400);
@@ -519,7 +507,7 @@ test("listLinkableRecords — plans waiting for farrowing are listed too (shown 
 
 test("createTask — a plan still waiting for farrowing can't be given yet", async () => {
   gestating(40);
-  queuePool([ACTIVE_CARETAKER, { rows: [{ ...RECORD, scheduled_date: null }] }, { rows: [{ assigned_to: "c1" }] }]);
+  queuePool([ACTIVE_CARETAKER, { rows: [{ ...RECORD, scheduled_date: null }] }]);
   const res = makeRes();
   await createTask({ ...REQ, body: PLAN_BODY }, res);
   assert.equal(res.statusCode, 400);

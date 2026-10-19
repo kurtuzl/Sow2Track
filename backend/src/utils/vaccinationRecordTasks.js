@@ -23,12 +23,11 @@ const isVaccinationRecordTask = (row) => Boolean(row) && row.action === VACCINAT
  *  (the task already linked to it, if any); `taskId` is the task being
  *  edited (null when creating). Cycle checks (current gestation/lactation
  *  only) are the caller's. */
-const validateVaccinationRecordTask = ({ category, sowId, assignedTo, sowAssignedTo, record, taskId = null }) => {
+const validateVaccinationRecordTask = ({ category, sowId, assignedTo, record, taskId = null }) => {
   if (category !== VACCINATION_CATEGORY) return CATEGORY_MESSAGE;
   if (!record) return "Planned record not found.";
   if (!sowId || sowId !== record.sow_id) return "The plan must be for the task's related sow.";
   if (!assignedTo) return "A vaccination, medication or practice task must be assigned to a caretaker.";
-  if (sowAssignedTo !== assignedTo) return "Assign the task to the caretaker responsible for that sow.";
   if (record.completed) return "This plan is already done.";
   if (!record.scheduled_date) return "This plan has no date yet — it gets one when the sow farrows.";
   if (record.linked_task_id && record.linked_task_id !== taskId) return "This plan already has a task.";
@@ -37,9 +36,9 @@ const validateVaccinationRecordTask = ({ category, sowId, assignedTo, sowAssigne
 
 /** Pure: why an edit to a plan's task isn't allowed, or null. The plan fixes
  *  its sow, category and due date (change the plan's date on the Health page
- *  instead); it can only be reassigned to that sow's own caretaker, and it
- *  can't be turned into another kind of task. */
-const vaccinationRecordTaskEditError = (body, current, sowCaretaker) => {
+ *  instead); it can be given to any caretaker of the farm (the controller
+ *  checks that), and it can't be turned into another kind of task. */
+const vaccinationRecordTaskEditError = (body, current) => {
   if (body.action !== undefined && body.action !== VACCINATION_RECORD_ACTION) {
     return "This task is for a planned vaccine, medication or practice — delete it and create a new task instead.";
   }
@@ -55,7 +54,6 @@ const vaccinationRecordTaskEditError = (body, current, sowCaretaker) => {
   }
   if (body.assignedTo !== undefined && body.assignedTo !== current.assigned_to) {
     if (!body.assignedTo) return "A vaccination, medication or practice task must be assigned to a caretaker.";
-    if (body.assignedTo !== sowCaretaker) return "Assign the task to the caretaker responsible for that sow.";
   }
   return null;
 };

@@ -406,7 +406,7 @@ void main() {
     expect(breedingApi.confirmCalls, 1);
   });
 
-  testWidgets('her open task (even one given to yourself) has "Change" instead of Assign', (tester) async {
+  testWidgets('your own task: "You · by …" with green Give to caretaker — it moves your task', (tester) async {
     final bred = _plusDays(-20);
     var changed = 0;
     await tester.pumpWidget(
@@ -430,8 +430,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.textContaining('You · by '), findsOneWidget);
-    expect(find.byKey(const Key('assignHeatCheck')), findsNothing);
-    await tester.tap(find.byKey(const Key('changeHeatTask')));
+    // Same button as when she has no task: it's You either way.
+    expect(find.byKey(const Key('changeHeatTask')), findsNothing);
+    await tester.tap(find.byKey(const Key('assignHeatCheck')));
     expect(changed, 1);
   });
 

@@ -210,15 +210,13 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
         ? statusOfChecks(b.breedingDate, thisAttempt, todayString()).suggestion
         : null;
 
-    // Her active caretaker (null: none) — "Give to Kurtaker".
-    final caretakerName = () {
-      final id = c.sows
-          .where((s) => s.id == b.sowId)
-          .map((s) => s.assignedTo)
-          .firstOrNull;
-      final ct = context.watch<CaretakerController?>()?.byId(id);
-      return ct != null && ct.status == CaretakerStatus.active ? ct.name : null;
-    }();
+    // Any active caretaker on the farm can be given her check ("Give to
+    // caretaker" — no sow assignment).
+    final hasCaretaker =
+        context.watch<CaretakerController?>()?.caretakers.any(
+          (ct) => ct.status == CaretakerStatus.active,
+        ) ??
+        false;
 
     // Same look as the Sows & Boars card: a strip in her stage's colour
     // (amber waiting, red unsuccessful).
@@ -395,17 +393,12 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                     remindersOn: checks.remindersOn,
                     reminderHour: checks.reminderHour,
                     openTask: checks.openTaskFor(b.sowId),
-                    hasCaretaker: caretakerName != null,
-                    caretakerName: caretakerName,
-                    // "Give to caretaker": a Heat Check task for her caretaker.
+                    hasCaretaker: hasCaretaker,
+                    // "Give to caretaker": a Heat Check task for the caretaker picked.
                     onAssign: () async {
                       await openAssignHeatCheckSheet(
                         context,
                         breeding: b,
-                        sowCaretakerId: c.sows
-                            .where((s) => s.id == b.sowId)
-                            .map((s) => s.assignedTo)
-                            .firstOrNull,
                         checks: checks.forBreeding(b.id),
                       );
                       // Shows her new task instead of Assign.

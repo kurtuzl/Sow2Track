@@ -446,8 +446,8 @@ export interface Caretaker {
   invitedAt: string | null
   joinedAt: string | null
   createdAt: string | null
-  // No farrowing-permission flag: assigning a sow (Sow.assignedTo) is what
-  // makes a caretaker responsible for its gestation monitoring and farrowing.
+  // No sow assignment: every caretaker sees the whole farm. A farrowing is
+  // theirs only when the Owner gives it to them (Breeding.farrowingCaretakerId).
   /** Care Planning (Responsibilities): may also plan, change and remove
    *  vaccination / medication / practice care for assigned sows. */
   canManageCare?: boolean
@@ -826,6 +826,8 @@ export interface AppNotification {
      *  so the notification can open that caretaker. Absent on older rows. */
     caretakerId?: string | null
     assignedSowCount?: number
+    /** Leave request: the pregnancies they were given to farrow. */
+    farrowingCount?: number
     activeTaskCount?: number
     bornAlive?: number
     totalBorn?: number

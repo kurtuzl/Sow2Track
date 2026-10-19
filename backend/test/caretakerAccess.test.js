@@ -1,15 +1,13 @@
-// Shared Caretaker access/authorization module (Phase 1 of the Caretaker
-// Access redesign) — pure-function tests only. findMyActiveCaretaker is a
-// single-query PostgreSQL read, already exercised indirectly through every
-// controller test file that mocks pool.query (sowController.test.js,
-// breedingController.test.js, healthAssessmentController.test.js,
-// taskController.test.js, notificationController.test.js), so it is not
-// re-tested here in isolation.
+// Shared Caretaker access/authorization module — pure-function tests only.
+// No sow assignment any more (2026-10-18): every active caretaker works on
+// the whole farm; the Owner gives work per job. findMyActiveCaretaker is a
+// single-query read exercised through the controller tests.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const {
+  isFarmSow,
   canViewSow,
   isAssignedSow,
   canSubmitHealthAssessment,
@@ -18,114 +16,80 @@ const {
 } = require("../src/utils/caretakerAccess");
 
 const CARETAKER = { id: "c1", farm_id: "farm-1" };
+const SOW = { farm_id: "farm-1", archived: false };
+const TODAY = "2026-10-18";
 
-// ── canViewSow (VIEW) ────────────────────────────────────────────────────
+// ── FARM: any non-archived sow of their farm ─────────────────────────────
 
-test("canViewSow — true only for a non-archived sow in the caretaker's own farm that is ASSIGNED to them", () => {
-  assert.equal(canViewSow({ farm_id: "farm-1", archived: false, assigned_to: "c1" }, CARETAKER), true);
+test("isFarmSow / canViewSow — any non-archived sow of the caretaker's farm (assigned or not)", () => {
+  assert.equal(isFarmSow(SOW, CARETAKER), true);
+  assert.equal(canViewSow({ ...SOW, assigned_to: null }, CARETAKER), true);
+  assert.equal(canViewSow({ ...SOW, assigned_to: "someone-else" }, CARETAKER), true);
 });
 
-test("canViewSow — false for an unassigned sow, or one assigned to another caretaker", () => {
-  assert.equal(canViewSow({ farm_id: "farm-1", archived: false, assigned_to: null }, CARETAKER), false);
-  assert.equal(canViewSow({ farm_id: "farm-1", archived: false, assigned_to: "someone-else" }, CARETAKER), false);
-});
-
-test("canViewSow — false for another farm's sow", () => {
-  assert.equal(canViewSow({ farm_id: "farm-2", archived: false, assigned_to: "c1" }, CARETAKER), false);
-});
-
-test("canViewSow — false for an archived sow", () => {
-  assert.equal(canViewSow({ farm_id: "farm-1", archived: true, assigned_to: "c1" }, CARETAKER), false);
-});
-
-test("canViewSow — false for a missing sow or caretaker", () => {
+test("canViewSow — false for another farm's sow, an archived sow, or a missing row", () => {
+  assert.equal(canViewSow({ farm_id: "farm-2", archived: false }, CARETAKER), false);
+  assert.equal(canViewSow({ farm_id: "farm-1", archived: true }, CARETAKER), false);
   assert.equal(canViewSow(null, CARETAKER), false);
-  assert.equal(canViewSow({ farm_id: "farm-1", archived: false }, null), false);
+  assert.equal(canViewSow(SOW, null), false);
+  // A row without farm_id never passes (callers must select it).
+  assert.equal(canViewSow({ assigned_to: "c1" }, CARETAKER), false);
 });
 
-// ── isAssignedSow (ASSIGNED) ─────────────────────────────────────────────
-
-test("isAssignedSow — true only when assigned_to matches the caretaker's own id", () => {
-  assert.equal(isAssignedSow({ assigned_to: "c1" }, CARETAKER), true);
-  assert.equal(isAssignedSow({ assigned_to: "c2" }, CARETAKER), false);
-  assert.equal(isAssignedSow({ assigned_to: null }, CARETAKER), false);
-  assert.equal(isAssignedSow(null, CARETAKER), false);
+test("isAssignedSow / canSubmitHealthAssessment — same rule as the farm (kept names)", () => {
+  assert.equal(isAssignedSow(SOW, CARETAKER), true);
+  assert.equal(canSubmitHealthAssessment(SOW, CARETAKER), true);
+  assert.equal(canSubmitHealthAssessment({ farm_id: "farm-2", archived: false }, CARETAKER), false);
 });
 
-// ── canSubmitHealthAssessment (ASSIGNED only — unchanged by this redesign) ─
+// ── FARROWING: the picked caretaker — or anyone once she's close ─────────
 
-test("canSubmitHealthAssessment — assignment alone is sufficient, no permission flag needed", () => {
-  assert.equal(canSubmitHealthAssessment({ assigned_to: "c1" }, CARETAKER), true);
-  assert.equal(
-    canSubmitHealthAssessment({ assigned_to: "c1" }, { id: "c1", can_record_farrowing: false }),
-    true
-  );
-  assert.equal(canSubmitHealthAssessment({ assigned_to: "c2" }, CARETAKER), false);
+const breeding = (over) => ({
+  completed: false,
+  pregnancy_status: "confirmed",
+  expected_farrowing_date: "2026-12-01",
+  farrowing_caretaker_id: null,
+  ...over,
 });
 
-// ── canRecordFarrowing (ASSIGNED + ACTION PERMISSION) ───────────────────
-
-test("canRecordFarrowing — her caretaker AND the Owner handed this farrowing to them", () => {
-  assert.equal(canRecordFarrowing({ assigned_to: "c1" }, CARETAKER, { farrowing_caretaker_id: "c1" }), true);
+test("canRecordFarrowing — the caretaker the Owner picked to farrow her", () => {
+  assert.equal(canRecordFarrowing(SOW, CARETAKER, breeding({ farrowing_caretaker_id: "c1" }), TODAY), true);
 });
 
-test("canRecordFarrowing — assigned alone is not enough (the Owner records it)", () => {
-  assert.equal(canRecordFarrowing({ assigned_to: "c1" }, CARETAKER, { farrowing_caretaker_id: null }), false);
-  assert.equal(canRecordFarrowing({ assigned_to: "c1" }, CARETAKER, { farrowing_caretaker_id: "c2" }), false);
-  assert.equal(canRecordFarrowing({ assigned_to: "c1" }, CARETAKER, null), false);
+test("canRecordFarrowing — not picked and not yet close: the Owner (or the picked one) records it", () => {
+  assert.equal(canRecordFarrowing(SOW, CARETAKER, breeding({ farrowing_caretaker_id: null }), TODAY), false);
+  assert.equal(canRecordFarrowing(SOW, CARETAKER, breeding({ farrowing_caretaker_id: "c2" }), TODAY), false);
+  assert.equal(canRecordFarrowing(SOW, CARETAKER, null, TODAY), false);
 });
 
-test("canRecordFarrowing — false when the sow is NOT assigned to this caretaker", () => {
-  assert.equal(canRecordFarrowing({ assigned_to: "someone-else" }, CARETAKER), false);
-  assert.equal(canRecordFarrowing({ assigned_to: null }, CARETAKER), false);
+test("canRecordFarrowing — only the one given it: never 'open to all', even close to her date or late", () => {
+  const close = breeding({ expected_farrowing_date: "2026-10-20", farrowing_caretaker_id: "c2" });
+  const late = breeding({ expected_farrowing_date: "2026-10-10" });
+  assert.equal(canRecordFarrowing(SOW, CARETAKER, close, TODAY), false);
+  assert.equal(canRecordFarrowing(SOW, CARETAKER, late, TODAY), false);
+  assert.equal(canRecordFarrowing(SOW, CARETAKER, { ...close, farrowing_caretaker_id: "c1" }, TODAY), true);
 });
 
-test("canRecordFarrowing — always re-derived from the passed-in rows, never a cached/client flag", () => {
-  // Simulates a stale client that still believes it can farrow a sow it was
-  // just unassigned from — the fresh `sow` row it must be re-fetched with
-  // reflects the new assignee, so the check still correctly fails.
-  const staleSow = { assigned_to: "someone-else" };
-  assert.equal(canRecordFarrowing(staleSow, CARETAKER), false);
+test("canRecordFarrowing — never on another farm or an archived sow", () => {
+  const mine = breeding({ farrowing_caretaker_id: "c1" });
+  assert.equal(canRecordFarrowing({ farm_id: "farm-2", archived: false }, CARETAKER, mine, TODAY), false);
+  assert.equal(canRecordFarrowing({ farm_id: "farm-1", archived: true }, CARETAKER, mine, TODAY), false);
 });
 
-// ── isTaskVisibleToCaretaker (the OR-bug fix) ────────────────────────────
+// ── TASKS: the ones given to them ────────────────────────────────────────
 
-test("isTaskVisibleToCaretaker — visible when explicitly assigned to this caretaker (snake_case row)", () => {
-  assert.equal(isTaskVisibleToCaretaker({ assigned_to: "c1", sow_id: null }, CARETAKER, false), true);
+test("isTaskVisibleToCaretaker — visible when given to this caretaker (snake_case row or camelCase object)", () => {
+  assert.equal(isTaskVisibleToCaretaker({ assigned_to: "c1", sow_id: null }, CARETAKER), true);
+  assert.equal(isTaskVisibleToCaretaker({ assignedTo: "c1", sowId: null }, CARETAKER), true);
 });
 
-test("isTaskVisibleToCaretaker — visible when explicitly assigned to this caretaker (camelCase object)", () => {
-  assert.equal(isTaskVisibleToCaretaker({ assignedTo: "c1", sowId: null }, CARETAKER, false), true);
-});
-
-test("isTaskVisibleToCaretaker — visible when a caretaker made it unassigned AND the linked sow is theirs", () => {
-  assert.equal(
-    isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1", created_by: "ct-uid", owner_id: "o1" }, CARETAKER, true),
-    true,
-  );
-});
-
-test("isTaskVisibleToCaretaker — the Owner's own (\"Me\") task never shows to the sow's caretaker", () => {
-  // "Who will do it? Me" saves no assignee — it stays the Owner's.
-  assert.equal(
-    isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1", created_by: "o1", owner_id: "o1" }, CARETAKER, true),
-    false,
-  );
-  assert.equal(
-    isTaskVisibleToCaretaker({ assignedTo: null, sowId: "s1", createdBy: "o1", ownerId: "o1" }, CARETAKER, true),
-    false,
-  );
-});
-
-test("isTaskVisibleToCaretaker — not visible when unassigned and the sow is NOT theirs", () => {
-  assert.equal(isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1" }, CARETAKER, false), false);
-});
-
-test("isTaskVisibleToCaretaker — THE FIX: a task explicitly assigned to a DIFFERENT caretaker is never visible merely because its sow belongs to this caretaker", () => {
+test("isTaskVisibleToCaretaker — another caretaker's task, or an unassigned (the Owner's) one, is never visible", () => {
   assert.equal(isTaskVisibleToCaretaker({ assigned_to: "someone-else", sow_id: "s1" }, CARETAKER, true), false);
+  assert.equal(isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1", created_by: "o1", owner_id: "o1" }, CARETAKER, true), false);
+  assert.equal(isTaskVisibleToCaretaker({ assignedTo: null, sowId: "s1" }, CARETAKER, true), false);
 });
 
 test("isTaskVisibleToCaretaker — false for a missing task or caretaker", () => {
-  assert.equal(isTaskVisibleToCaretaker(null, CARETAKER, true), false);
-  assert.equal(isTaskVisibleToCaretaker({ assigned_to: "c1" }, null, true), false);
+  assert.equal(isTaskVisibleToCaretaker(null, CARETAKER), false);
+  assert.equal(isTaskVisibleToCaretaker({ assigned_to: "c1" }, null), false);
 });

@@ -226,8 +226,8 @@ test("Owner assesses an Open (never-bred) sow: v2 row, no cycle, Needs Attention
   assert.equal(a.temperatureC, null);
   const insert = calls.find((c) => /INSERT INTO health_assessments/.test(c.sql));
   assert.equal(insert.params[22], "open");
-  // The sow's caretaker is told.
-  assert.ok(calls.some((c) => /INSERT INTO notifications/.test(c.sql) && c.params[0] === "healthAssessmentCreatedByOwner"));
+  // No "sow's caretaker" any more — nobody else is told.
+  assert.ok(!calls.some((c) => /INSERT INTO notifications/.test(c.sql) && c.params[0] === "healthAssessmentCreatedByOwner"));
 });
 
 test("a pregnancy sign can't be sent for an Open sow (400)", async () => {
@@ -268,7 +268,7 @@ test("not improving: her check from the last 14 days had the same sign", async (
   assert.equal(res.body.assessment.advice.tips[0], "tip.notImproving");
 });
 
-test("Caretaker assesses their own sow after farrowing (udder section); someone else's sow is not found", async () => {
+test("Caretaker assesses any sow of their farm after farrowing (udder section); another farm's sow is not found", async () => {
   stageLoader.loadSowBreedings = async () => [b("b1", { completed: true, farrowing_date: "2026-10-10" })];
   stubDb([
     [/FROM caretakers WHERE caretaker_uid/, { rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active" }] }],
@@ -285,7 +285,7 @@ test("Caretaker assesses their own sow after farrowing (udder section); someone 
 
   stubDb([
     [/FROM caretakers WHERE caretaker_uid/, { rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active" }] }],
-    [/FROM sows WHERE id = \$1/, { rows: [{ ...SOW, assigned_to: "c2" }] }],
+    [/FROM sows WHERE id = \$1/, { rows: [{ ...SOW, farm_id: "farm-2" }] }],
   ]);
   res = makeRes();
   await createMyAssessment(req({ formVersion: 2, sowId: "s1", ...NORMAL }), res);

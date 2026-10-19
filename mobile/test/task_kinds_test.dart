@@ -147,16 +147,16 @@ void main() {
     expect(api.creates.single['category'], 'general');
   });
 
-  testWidgets("which sow: Kurtaker's sows, then the others; another's sow says they can still do it", (tester) async {
+  testWidgets('which sow: any sow of the farm, one plain list — no "their sows" note', (tester) async {
     await _open(tester);
     await tester.ensureVisible(find.text('No specific sow'));
     await tester.tap(find.text('No specific sow'));
     await tester.pumpAndSettle();
-    expect(find.text("Kurtaker's sows"), findsOneWidget);
-    expect(find.text("Other sows (not Kurtaker's)"), findsOneWidget);
+    expect(find.text("Kurtaker's sows"), findsNothing);
+    expect(find.text("Other sows (not Kurtaker's)"), findsNothing);
     await tester.tap(find.textContaining('BELLA').last);
     await tester.pumpAndSettle();
-    expect(find.text("BELLA isn't Kurtaker's sow — they can still do this task"), findsOneWidget);
+    expect(find.byKey(const Key('taskNotTheirSow')), findsNothing);
   });
 
   test('kind of work: Farm tasks takes General, Cleaning and the old kinds', () {

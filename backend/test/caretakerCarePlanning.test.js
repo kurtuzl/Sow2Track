@@ -62,7 +62,7 @@ function makeRes() {
 const ME = "care-uid";
 const CARETAKER = (canManage) => ({ rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active", can_manage_care: canManage }] });
 const BREEDING = { rows: [{ id: "b1", sow_id: "s1", farm_id: "farm-1", owner_id: "owner-1" }] };
-const MY_SOW = { rows: [{ id: "s1", assigned_to: "c1" }] };
+const MY_SOW = { rows: [{ id: "s1", farm_id: "farm-1", archived: false }] };
 const ROW = {
   id: "v1",
   farm_id: "farm-1",

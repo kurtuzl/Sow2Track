@@ -269,6 +269,9 @@ class AppNotification {
   /// Owner-notify-on-Caretaker-action types.
   String? get caretakerName => data['caretakerName'] as String?;
   int get assignedSowCount => (data['assignedSowCount'] as num?)?.toInt() ?? 0;
+
+  /// Leave request: the farrowings the Owner gave them (no sow assignment).
+  int get farrowingCount => (data['farrowingCount'] as num?)?.toInt() ?? 0;
   int get activeTaskCount => (data['activeTaskCount'] as num?)?.toInt() ?? 0;
   int get bornAlive => (data['bornAlive'] as num?)?.toInt() ?? 0;
   int get totalBorn => (data['totalBorn'] as num?)?.toInt() ?? 0;

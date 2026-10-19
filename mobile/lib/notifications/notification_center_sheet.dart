@@ -538,14 +538,14 @@ class _NotificationRow extends StatelessWidget {
           'name': notification.caretakerName ?? '',
         });
       case AppNotificationType.caretakerLeaveRequested:
-        // "Still assigned to them: 8 sows, 7 tasks." — plain counts.
-        final sows = notification.assignedSowCount;
+        // "Still theirs: 2 farrowings, 7 tasks." — plain counts.
+        final farrowings = notification.farrowingCount;
         final tasks = notification.activeTaskCount;
         final what = [
-          if (sows > 0)
-            sows == 1
-                ? context.t('notifCountSowOne')
-                : context.t('notifCountSows', {'n': sows}),
+          if (farrowings > 0)
+            farrowings == 1
+                ? context.t('notifCountFarrowingOne')
+                : context.t('notifCountFarrowings', {'n': farrowings}),
           if (tasks > 0)
             tasks == 1
                 ? context.t('notifCountTaskOne')

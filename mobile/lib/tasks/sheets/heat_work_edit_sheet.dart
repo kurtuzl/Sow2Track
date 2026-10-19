@@ -13,30 +13,32 @@ import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/snack.dart';
 import '../../shared/widgets/time_field.dart';
 import '../../state/task_controller.dart';
+import '../widgets/task_form_fields.dart';
 
 /// ✏️ on my own heat check (Tasks screen) — the same layout as Edit Health
 /// Assessment Task: the sow (fixed), who will do it, when. Its window is
-/// fixed by her cycle; "Me" keeps it here, her caretaker gets a Heat Check
-/// task due on the day you pick. Same as Web's `HeatWorkEditModal`.
+/// fixed by her cycle; "Me" keeps it here, the caretaker you pick (any
+/// active one — no sow assignment) gets a Heat Check task due on the day you
+/// pick. Same as Web's `HeatWorkEditModal`.
 Future<void> openHeatWorkEditSheet(
   BuildContext context, {
   required HeatWork work,
-  required Caretaker? caretaker,
+  required List<Caretaker> caretakers,
   required TaskController tasks,
 }) {
   final round = context.tRead(work.heat.round == 1 ? 'heatRowFirst' : 'heatRowSecond');
   return showAppBottomSheet<void>(
     context,
     title: context.tRead('editItemTitle', {'name': round}),
-    child: _HeatWorkEdit(work: work, caretaker: caretaker, tasks: tasks),
+    child: _HeatWorkEdit(work: work, caretakers: caretakers, tasks: tasks),
   );
 }
 
 class _HeatWorkEdit extends StatefulWidget {
-  const _HeatWorkEdit({required this.work, required this.caretaker, required this.tasks});
+  const _HeatWorkEdit({required this.work, required this.caretakers, required this.tasks});
 
   final HeatWork work;
-  final Caretaker? caretaker;
+  final List<Caretaker> caretakers;
   final TaskController tasks;
 
   @override
@@ -45,9 +47,13 @@ class _HeatWorkEdit extends StatefulWidget {
 
 class _HeatWorkEditState extends State<_HeatWorkEdit> {
   final String _today = todayString();
-  String _who = 'me';
+  // The caretaker picked, or null = Me.
+  String? _who;
   late String _dueDate;
   String _dueTime = heatCheckTimeOf(null);
+
+  /// Giving it, for today at a time that has already passed: not allowed.
+  bool get _pastTime => _picked != null && isPastTimeToday(_dueDate, _dueTime);
   bool _saving = false;
 
   @override
@@ -55,12 +61,13 @@ class _HeatWorkEditState extends State<_HeatWorkEdit> {
     super.initState();
     final from = widget.work.heat.from;
     _dueDate = from.compareTo(_today) > 0 ? from : _today;
+    if (isPastTimeToday(_dueDate, _dueTime)) _dueTime = nextFullHour();
   }
 
   Future<void> _save() async {
-    final caretaker = widget.caretaker;
+    final caretaker = _picked;
     // "Me": it's already yours — nothing to save.
-    if (_who == 'me' || caretaker == null) {
+    if (caretaker == null) {
       Navigator.of(context).pop();
       return;
     }
@@ -88,34 +95,19 @@ class _HeatWorkEditState extends State<_HeatWorkEdit> {
     }
   }
 
-  Widget _choice(String value, String label) {
-    final on = _who == value;
-    return InkWell(
-      key: Key('heatWorkWho-$value'),
-      onTap: _saving ? null : () => setState(() => _who = value),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: on ? AppColors.emerald50 : AppColors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: on ? AppColors.emerald600 : AppColors.neutral200, width: 2),
-        ),
-        child: Text(label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: on ? AppColors.emerald800 : AppColors.neutral700,
-            )),
-      ),
-    );
+  Caretaker? get _picked {
+    for (final c in widget.caretakers) {
+      if (c.id == _who && c.status == CaretakerStatus.active) return c;
+    }
+    return null;
   }
 
   @override
   Widget build(BuildContext context) {
     const label = TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.neutral700);
     final heat = widget.work.heat;
-    final caretaker = widget.caretaker;
+    final caretaker = _picked;
+    final anyCaretaker = widget.caretakers.any((c) => c.status == CaretakerStatus.active);
     String short(String d) => context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
     return Column(
       key: const Key('heatWorkEdit'),
@@ -130,15 +122,13 @@ class _HeatWorkEditState extends State<_HeatWorkEdit> {
         const SizedBox(height: 16),
         Text(context.t('heatWhoLabel'), style: label),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            if (caretaker != null) _choice('caretaker', context.t('heatWhoHer', {'name': caretaker.name})),
-            _choice('me', context.t('taskWhoMe')),
-          ],
+        CaretakerAssigneeDropdown(
+          caretakers: widget.caretakers,
+          value: _who,
+          enabled: !_saving,
+          onChanged: (v) => setState(() => _who = v),
         ),
-        if (caretaker == null) ...[
+        if (!anyCaretaker) ...[
           const SizedBox(height: 6),
           Text(context.t('heatNoCaretakerNote'), style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
         ],
@@ -152,7 +142,7 @@ class _HeatWorkEditState extends State<_HeatWorkEdit> {
         ),
         const SizedBox(height: 2),
         Text(context.t('heatWindowFixedNote'), style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
-        if (_who == 'caretaker' && caretaker != null) ...[
+        if (caretaker != null) ...[
           const SizedBox(height: 12),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -177,11 +167,20 @@ class _HeatWorkEditState extends State<_HeatWorkEdit> {
               ),
             ],
           ),
+          if (_pastTime)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                context.t('pickLaterTime'),
+                key: const Key('taskPastTime'),
+                style: const TextStyle(fontSize: 12, color: AppColors.red600),
+              ),
+            ),
         ],
         const SizedBox(height: 24),
         FilledButton(
           key: const Key('heatWorkSave'),
-          onPressed: _saving ? null : _save,
+          onPressed: _saving || _pastTime ? null : _save,
           style: FilledButton.styleFrom(
             backgroundColor: AppColors.emerald600,
             minimumSize: const Size.fromHeight(48),

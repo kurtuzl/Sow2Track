@@ -5,7 +5,7 @@ import type { Caretaker } from '../../lib/types'
 
 interface Props {
   caretaker: Caretaker
-  assignedSowCount: number
+  farrowingCount: number
   activeTaskCount: number
   onView: () => void
 }
@@ -13,9 +13,9 @@ interface Props {
 /** Figma `Caretaker.tsx`'s Leave Requests card — avatar initial, "Pending"
  *  chip, a red-tinted stat pair when the caretaker still has assignments,
  *  and a "View Request" button opening the full review modal. */
-export function LeaveRequestCard({ caretaker, assignedSowCount, activeTaskCount, onView }: Props) {
+export function LeaveRequestCard({ caretaker, farrowingCount, activeTaskCount, onView }: Props) {
   const { t } = useLanguage()
-  const hasRisk = assignedSowCount > 0 || activeTaskCount > 0
+  const hasRisk = farrowingCount > 0 || activeTaskCount > 0
   const requestedAt = caretaker.leaveRequest?.requestedAt ?? null
 
   return (
@@ -42,11 +42,11 @@ export function LeaveRequestCard({ caretaker, assignedSowCount, activeTaskCount,
       <div className="mb-3 grid grid-cols-3 gap-2">
         <div className="rounded-xl bg-neutral-50 p-2.5 text-center">
           <div
-            className={`text-lg font-bold ${assignedSowCount > 0 ? 'text-red-600' : 'text-neutral-900'}`}
+            className={`text-lg font-bold ${farrowingCount > 0 ? 'text-red-600' : 'text-neutral-900'}`}
           >
-            {assignedSowCount}
+            {farrowingCount}
           </div>
-          <div className="text-[10px] leading-tight text-neutral-500">{t('assignedSowsLabel')}</div>
+          <div className="text-[10px] leading-tight text-neutral-500">{t('ctFarrowingsLabel')}</div>
         </div>
         <div className="rounded-xl bg-neutral-50 p-2.5 text-center">
           <div

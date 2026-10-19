@@ -141,16 +141,15 @@ Finder _row(String id) => find.byKey(Key('sowOption-$id'));
 bool _disabled(WidgetTester tester, String id) =>
     find.ancestor(of: _row(id), matching: find.byType(Opacity)).evaluate().isNotEmpty ||
     find.descendant(of: _row(id), matching: find.byType(Opacity)).evaluate().isNotEmpty;
-Finder _inRow(String id, String text) => find.descendant(of: _row(id), matching: find.text(text));
 
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
-  test('eligibility rule (same as Web): their sows, any stage; an archived sow is not available', () {
+  test('eligibility rule (same as Web): any sow, any caretaker, any stage; an archived sow is not available', () {
     expect(taskSowIneligibility(_sows[0], true, 'c1'), isNull);
     expect(taskSowIneligibility(_sows[3], true, 'c1'), isNull); // Open — can be assessed now
-    expect(taskSowIneligibility(_sows[1], true, 'c1'), 'sowNotThisCaretaker');
-    expect(taskSowIneligibility(_sows[2], true, 'c1'), 'sowNotThisCaretaker');
+    expect(taskSowIneligibility(_sows[1], true, 'c1'), isNull); // any caretaker, any sow
+    expect(taskSowIneligibility(_sows[2], true, 'c1'), isNull);
     expect(taskSowIneligibility(_sows[2], true, null), isNull);
     expect(taskSowIneligibility(_sows[3], true, null), isNull);
     final archived = Sow.fromJson({..._sowJson('s9', 'OLD', 'c1'), 'archived': true});
@@ -192,11 +191,10 @@ void main() {
     await _open(tester);
     await _openPicker(tester);
 
-    expect(find.text('ASSIGNED SOWS (3)'), findsOneWidget);
-    expect(find.text('NOT ASSIGNED SOWS (1)'), findsOneWidget);
-    expect(_inRow('s1', 'Assigned to Maria Santos'), findsOneWidget);
-    expect(_inRow('s2', 'Assigned to Juan Cruz'), findsOneWidget);
-    expect(_inRow('s3', 'Not assigned'), findsOneWidget);
+    // One plain list — no Assigned / Not Assigned split or badges.
+    expect(find.text('ALL (4)'), findsOneWidget);
+    expect(find.textContaining('Assigned to'), findsNothing);
+    expect(find.text('Not assigned'), findsNothing);
     expect(find.byKey(const Key('healthSowRestriction')), findsNothing);
     for (final id in ['s1', 's2', 's3', 's4']) {
       expect(_disabled(tester, id), isFalse, reason: id);

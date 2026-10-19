@@ -28,9 +28,9 @@ String? planTimingLabel(String type, String? timingKey) {
 }
 
 /// The "Vaccination, Medication & Practice" task: pick a sow that has open
-/// planned care, then one or more of her plans (one task per plan). Only sows with plans (and a
-/// caretaker — that caretaker, on the Caretaker card) are offered; the task
-/// goes to the sow's caretaker and its due date is the plan's date.
+/// planned care, then one or more of her plans (one task per plan). Any sow
+/// with plans is offered (no sow assignment); the task goes to the caretaker
+/// it's made for and its due date is the plan's date.
 class VaxPlanTaskFields extends StatefulWidget {
   const VaxPlanTaskFields({
     super.key,
@@ -41,6 +41,7 @@ class VaxPlanTaskFields extends StatefulWidget {
     required this.onSowChange,
     required this.onPlansChange,
     this.fixedCaretakerId,
+    this.whoSlot,
     this.lockedPlan,
     this.error,
     this.enabled = true,
@@ -60,8 +61,12 @@ class VaxPlanTaskFields extends StatefulWidget {
   final ValueChanged<String?> onSowChange;
   final ValueChanged<List<VaccinationRecord>> onPlansChange;
 
-  /// Caretaker card: only that caretaker's sows.
+  /// Caretaker card: the caretaker who gets the task.
   final String? fixedCaretakerId;
+
+  /// Shown where "Assigned to" goes, instead of the locked box — e.g. the
+  /// "Who will do it?" list when the caretaker is picked here.
+  final Widget? whoSlot;
 
   /// Opened from a plan: its sow and the plan are fixed.
   final VaccinationRecord? lockedPlan;
@@ -101,28 +106,21 @@ class _VaxPlanTaskFieldsState extends State<VaxPlanTaskFields> {
             : (_plans ?? const <VaccinationRecord>[])) {
       (bySow[p.sowId] ??= []).add(p);
     }
-    // Every sow with planned care is listed (on the Caretaker card: that
-    // caretaker's sows). One can be picked only when she has a caretaker and
-    // at least one plan with a date; otherwise she's greyed out with why.
+    // Every sow with planned care is listed. One can be picked only when she
+    // has at least one plan with a date; otherwise she's greyed out with why.
     bool dated(VaccinationRecord p) => (p.scheduledDate ?? '').isNotEmpty;
     final listed = [
       for (final s in widget.sows)
-        if (!s.archived &&
-            bySow.containsKey(s.id) &&
-            (widget.fixedCaretakerId == null ||
-                s.assignedTo == widget.fixedCaretakerId))
-          s,
+        if (!s.archived && bySow.containsKey(s.id)) s,
     ];
-    String? whyNot(Sow s) => s.assignedTo == null
-        ? context.t('vaxTaskSowNoCaretaker')
-        : !(bySow[s.id] ?? const <VaccinationRecord>[]).any(dated)
+    String? whyNot(Sow s) =>
+        !(bySow[s.id] ?? const <VaccinationRecord>[]).any(dated)
         ? context.t('vaxTaskSowOnlyWaiting')
         : null;
     final eligible = [
       for (final s in listed)
         if (whyNot(s) == null) s,
     ];
-    final anyWithoutCaretaker = listed.any((s) => s.assignedTo == null);
     final today = todayString();
     final sow = widget.sows.where((s) => s.id == widget.sowId).firstOrNull;
     final sowPlans = widget.sowId == null
@@ -229,17 +227,13 @@ class _VaxPlanTaskFieldsState extends State<VaxPlanTaskFields> {
               key: const Key('vaxTaskNoneReady'),
               style: const TextStyle(fontSize: 12, color: AppColors.amber700),
             ),
-          ] else if (anyWithoutCaretaker) ...[
-            const SizedBox(height: 6),
-            Text(
-              context.t('vaxTaskNoCaretakerHint'),
-              key: const Key('vaxTaskCaretakerHint'),
-              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-            ),
           ],
         ],
-        // Assigned to — always the sow's own caretaker (locked, like Sow).
-        if (sow?.assignedTo != null) ...[
+        // Assigned to — the caretaker it's made for (locked, like Sow).
+        if (sow != null && widget.whoSlot != null) ...[
+          const SizedBox(height: 14),
+          widget.whoSlot!,
+        ] else if (sow != null && widget.fixedCaretakerId != null) ...[
           const SizedBox(height: 14),
           Column(
             key: const Key('vaxTaskAssignee'),
@@ -256,13 +250,8 @@ class _VaxPlanTaskFieldsState extends State<VaxPlanTaskFields> {
               const SizedBox(height: 6),
               _LockedBox(
                 text:
-                    widget.caretakerName(sow!.assignedTo!) ??
+                    widget.caretakerName(widget.fixedCaretakerId!) ??
                     context.t('caretakerRoleWord'),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                context.t('vaxTaskAssignedToHint', {'sow': sow.tagId}),
-                style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
               ),
             ],
           ),

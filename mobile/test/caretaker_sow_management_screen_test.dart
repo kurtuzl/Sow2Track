@@ -151,7 +151,7 @@ void main() {
     await _pump(tester, mine: [_sow(id: 's1', tagId: 'S-001')]);
 
     expect(find.text('Sow Management'), findsOneWidget);
-    expect(find.text('1 assigned sow'), findsOneWidget);
+    expect(find.text('1 sow'), findsOneWidget);
     expect(find.text('S-001'), findsOneWidget);
   });
 
@@ -340,11 +340,11 @@ void main() {
     expect(find.text('No sows found matching your search'), findsOneWidget);
   });
 
-  testWidgets('empty state shows "0 assigned sows" and the clean empty message', (tester) async {
+  testWidgets('empty state shows "0 sows" and the clean empty message', (tester) async {
     await _pump(tester, mine: []);
     expect(find.text('Sow Management'), findsOneWidget);
-    expect(find.text('0 assigned sows'), findsOneWidget);
-    expect(find.text('No sows have been assigned to you yet.'), findsOneWidget);
+    expect(find.text('0 sows'), findsOneWidget);
+    expect(find.text('No sows on the farm yet.'), findsOneWidget);
   });
 
   testWidgets('tapping an assigned sow opens the Sow Detail screen for that sow', (tester) async {

@@ -18,6 +18,8 @@ abstract final class AppColors {
 
   // Neutrals
   static const Color neutral50 = Color(0xFFFAFAFA); // app background
+  /// Saturated slate grey — the Owner's "Me" circle.
+  static const Color slate600 = Color(0xFF475569);
   static const Color neutral100 = Color(0xFFF5F5F5);
   static const Color neutral200 = Color(0xFFE5E5E5);
   static const Color neutral300 = Color(0xFFD4D4D4);

@@ -55,14 +55,14 @@ test("GET /:id/photos: the Owner's farm only", async () => {
   assert.equal(res.statusCode, 404);
 });
 
-test("GET /mine/:id/photos: only the caretaker's own sow", async () => {
+test("GET /mine/:id/photos: any sow of the caretaker's farm (not another farm's)", async () => {
   const caretaker = [/FROM caretakers WHERE caretaker_uid/, { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] }];
   const row = [/FROM health_assessments WHERE id = \$1/, { rows: [{ ...ROW, photos: ["p1"] }] }];
-  stubDb([caretaker, row, [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }]]);
+  stubDb([caretaker, row, [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }]]);
   let res = makeRes();
   await getMyAssessmentPhotos({ params: { id: "a1" }, user: { uid: "ct-1" } }, res);
   assert.deepEqual(res.body.photos, ["p1"]);
-  stubDb([caretaker, row, [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c2" }] }]]);
+  stubDb([caretaker, row, [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-2", archived: false }] }]]);
   res = makeRes();
   await getMyAssessmentPhotos({ params: { id: "a1" }, user: { uid: "ct-1" } }, res);
   assert.equal(res.statusCode, 404);

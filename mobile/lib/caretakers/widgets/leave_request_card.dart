@@ -13,19 +13,19 @@ class LeaveRequestCard extends StatelessWidget {
   const LeaveRequestCard({
     super.key,
     required this.caretaker,
-    required this.assignedSowCount,
+    required this.farrowingCount,
     required this.activeTaskCount,
     required this.onView,
   });
 
   final Caretaker caretaker;
-  final int assignedSowCount;
+  final int farrowingCount;
   final int activeTaskCount;
   final VoidCallback onView;
 
   @override
   Widget build(BuildContext context) {
-    final hasRisk = assignedSowCount > 0 || activeTaskCount > 0;
+    final hasRisk = farrowingCount > 0 || activeTaskCount > 0;
     final requestedAt = caretaker.leaveRequest?.requestedAt;
 
     return Container(
@@ -95,9 +95,9 @@ class LeaveRequestCard extends StatelessWidget {
             children: [
               Expanded(
                 child: _MiniStat(
-                  value: '$assignedSowCount',
-                  label: context.t('assignedSowsLabel'),
-                  emphasize: assignedSowCount > 0,
+                  value: '$farrowingCount',
+                  label: context.t('ctFarrowingsLabel'),
+                  emphasize: farrowingCount > 0,
                 ),
               ),
               const SizedBox(width: 8),

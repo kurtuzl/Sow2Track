@@ -206,7 +206,7 @@ const resolveMyFarrowableBreeding = async (req, breedingId) => {
   const breedingRow = breedingRows[0];
   if (!breedingRow || breedingRow.farm_id !== caretaker.farm_id) return { status: "not_found" };
 
-  const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
+  const { rows: sowRows } = await pool.query(`SELECT farm_id, archived FROM sows WHERE id = $1`, [
     breedingRow.sow_id,
   ]);
   const sowRow = sowRows[0] || null;
@@ -498,9 +498,9 @@ const getMyBreedings = async (req, res) => {
     const { rows } = await pool.query(
       `SELECT ${SELECT_COLUMNS} FROM breedings
        WHERE farm_id = $1
-         AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived)
+         AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND NOT archived)
        ORDER BY created_at DESC`,
-      [caretaker.farm_id, caretaker.id]
+      [caretaker.farm_id]
     );
 
     res.json({ success: true, breedings: rows.map(serializeBreeding) });
@@ -645,8 +645,8 @@ const createBreeding = async (req, res) => {
     // own response if it fails, and never fires when there is no assigned
     // Caretaker to notify.
     try {
-      const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [sowId]);
-      const assignedTo = sowRows[0]?.assigned_to ?? null;
+      // A new breeding has no farrower yet — nobody to tell.
+      const assignedTo = saved.farrowing_caretaker_id ?? null;
       if (assignedTo) {
         await notifyCaretaker(assignedTo, req.farmId, "breedingRecordedByOwner", {
           sowId,
@@ -954,10 +954,8 @@ const updateBreeding = async (req, res) => {
     // notes/farrowingNotes-only edit.
     if (meaningfulChange) {
       try {
-        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
-          current.sow_id,
-        ]);
-        const assignedTo = sowRows[0]?.assigned_to ?? null;
+        // Told to the caretaker picked to farrow this pregnancy, if any.
+        const assignedTo = current.farrowing_caretaker_id ?? null;
         if (assignedTo) {
           await notifyCaretaker(assignedTo, req.farmId, "breedingUpdatedByOwner", {
             sowId: current.sow_id,
@@ -1084,8 +1082,8 @@ const markPregnancyLost = async (req, res) => {
     });
 
     try {
-      const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [current.sow_id]);
-      const assignedTo = sowRows[0]?.assigned_to ?? null;
+      // Told to the caretaker picked to farrow this pregnancy, if any.
+        const assignedTo = current.farrowing_caretaker_id ?? null;
       if (assignedTo) {
         await notifyCaretaker(assignedTo, req.farmId, "breedingUnsuccessfulByOwner", {
           sowId: current.sow_id,
@@ -1121,8 +1119,8 @@ const ownerDecision = async (req, res, decision) => {
 
     if (result.changed) {
       try {
-        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [current.sow_id]);
-        const assignedTo = sowRows[0]?.assigned_to ?? null;
+        // Told to the caretaker picked to farrow this pregnancy, if any.
+        const assignedTo = current.farrowing_caretaker_id ?? null;
         if (assignedTo) {
           await notifyCaretaker(
             assignedTo,
@@ -1163,7 +1161,7 @@ const caretakerDecision = async (req, res, decision) => {
     if (!current || current.farm_id !== caretaker.farm_id) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
-    const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [current.sow_id]);
+    const { rows: sowRows } = await pool.query(`SELECT farm_id, archived FROM sows WHERE id = $1`, [current.sow_id]);
     if (!isAssignedSow(sowRows[0] ?? null, caretaker)) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
@@ -1277,10 +1275,8 @@ const rebreed = async (req, res) => {
     // the UPDATE above, not an INSERT), so there is no "no-op rebreed" case
     // to guard against: a new breeding_attempts entry is appended every time.
     try {
-      const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
-        current.sow_id,
-      ]);
-      const assignedTo = sowRows[0]?.assigned_to ?? null;
+      // Told to the caretaker picked to farrow this pregnancy, if any.
+        const assignedTo = current.farrowing_caretaker_id ?? null;
       if (assignedTo) {
         await notifyCaretaker(assignedTo, req.farmId, "rebreedingRecordedByOwner", {
           sowId: current.sow_id,
@@ -1441,10 +1437,8 @@ const deleteBreeding = async (req, res) => {
     // (A farrowed cycle is history, not upcoming work — no notification.)
     if (current.pregnancy_status === "confirmed" && !current.completed) {
       try {
-        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
-          current.sow_id,
-        ]);
-        const assignedTo = sowRows[0]?.assigned_to ?? null;
+        // Told to the caretaker picked to farrow this pregnancy, if any.
+        const assignedTo = current.farrowing_caretaker_id ?? null;
         if (assignedTo) {
           await notifyCaretaker(assignedTo, req.farmId, "breedingRemovedByOwner", {
             sowId: current.sow_id,
@@ -1565,10 +1559,8 @@ const farrowBreeding = async (req, res) => {
     // own response if it fails, and never fires when the sow has no
     // assigned Caretaker — nothing to notify.
     try {
-      const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
-        current.sow_id,
-      ]);
-      const assignedTo = sowRows[0]?.assigned_to ?? null;
+      // Told to the caretaker picked to farrow this pregnancy, if any.
+        const assignedTo = current.farrowing_caretaker_id ?? null;
       if (assignedTo) {
         await notifyCaretaker(assignedTo, req.farmId, "farrowingRecordedByOwner", {
           sowId: current.sow_id,
@@ -1654,10 +1646,8 @@ const deleteFarrowingRecord = async (req, res) => {
 
     if (reopensGestation) {
       try {
-        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
-          current.sow_id,
-        ]);
-        const assignedTo = sowRows[0]?.assigned_to ?? null;
+        // Told to the caretaker picked to farrow this pregnancy, if any.
+        const assignedTo = current.farrowing_caretaker_id ?? null;
         if (assignedTo) {
           await notifyCaretaker(assignedTo, req.farmId, "gestationReopenedByOwner", {
             sowId: current.sow_id,
@@ -1813,10 +1803,7 @@ const setFarrowingHandler = async (req, res) => {
       return res.status(409).json({ success: false, message: "This breeding was unsuccessful — there is no farrowing to hand over." });
     }
     if (next) {
-      const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [current.sow_id]);
-      if ((sowRows[0]?.assigned_to ?? null) !== next) {
-        return res.status(400).json({ success: false, message: "Assign the sow to this caretaker first." });
-      }
+      // Any active caretaker of the farm (no sow assignment any more).
       const { rows: caretakerRows } = await pool.query(
         `SELECT id FROM caretakers WHERE id = $1 AND farm_id = $2 AND status = 'active'`,
         [next, req.farmId]

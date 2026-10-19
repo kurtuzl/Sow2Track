@@ -505,7 +505,7 @@ const MY_PEN_PREP_SQL = `
   SELECT v.id, v.sow_id, v.breeding_id, v.name, v.category,
     v.scheduled_date::text AS scheduled_date, s.tag_id AS sow_number
   FROM vaccination_records v
-  JOIN sows s ON s.id = v.sow_id AND NOT s.archived AND s.assigned_to = $2
+  JOIN sows s ON s.id = v.sow_id AND NOT s.archived
   JOIN breedings b ON b.id = v.breeding_id
   WHERE v.farm_id = $1 AND NOT v.completed AND v.scheduled_date IS NOT NULL AND v.scheduled_date <= $3::date
     AND NOT b.completed AND b.pregnancy_status = 'confirmed' AND b.farrowing_caretaker_id = $2
@@ -1007,9 +1007,12 @@ const getMyNotifications = async (req, res) => {
 
       const settings = await loadNotificationSettings(req.user.uid);
 
+      // Every caretaker works on the whole farm (no sow assignment any more):
+      // "Sow needs attention" reaches every caretaker; farrowing and task
+      // reminders still follow who was given the work.
       const { rows: sowRows } = await pool.query(
-        `SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived`,
-        [caretaker.farmId, caretaker.id]
+        `SELECT id FROM sows WHERE farm_id = $1 AND NOT archived`,
+        [caretaker.farmId]
       );
       const assignedSowIds = new Set(sowRows.map((r) => r.id));
 

@@ -50,10 +50,28 @@ Future<void> openCreateTaskForCaretakerSheet(
   );
 }
 
-class _CreateTaskForCaretakerForm extends StatefulWidget {
-  const _CreateTaskForCaretakerForm({required this.caretaker, this.plan, this.healthSow});
+/// "Give to caretaker" on a plan (Vaccination & Care): one sheet — who
+/// (the shared "Who will do it?" list; one caretaker is picked already, with
+/// several nobody until you choose) and the task for that plan. Same as Web.
+Future<void> openGiveCareSheet(
+  BuildContext context, {
+  required List<Caretaker> caretakers,
+  required VaccinationRecord plan,
+}) {
+  return showAppBottomSheet<void>(
+    context,
+    title: context.tRead('heatWhoChoose'),
+    child: _CreateTaskForCaretakerForm(chooseFrom: caretakers, plan: plan),
+  );
+}
 
-  final Caretaker caretaker;
+class _CreateTaskForCaretakerForm extends StatefulWidget {
+  const _CreateTaskForCaretakerForm({this.caretaker, this.chooseFrom, this.plan, this.healthSow});
+
+  /// The caretaker it's for (from their card) — or, with [chooseFrom], none:
+  /// "Who will do it?" is picked in the sheet.
+  final Caretaker? caretaker;
+  final List<Caretaker>? chooseFrom;
   final VaccinationRecord? plan;
   final Sow? healthSow;
 
@@ -65,13 +83,24 @@ class _CreateTaskForCaretakerForm extends StatefulWidget {
 class _CreateTaskForCaretakerFormState
     extends State<_CreateTaskForCaretakerForm> {
   final _formKey = GlobalKey<FormState>();
+  late String? _pickedId = widget.chooseFrom != null && widget.chooseFrom!.length == 1
+      ? widget.chooseFrom!.first.id
+      : null;
+
+  /// Who gets it: the card's caretaker, or the one picked here (none yet).
+  Caretaker? get _caretaker => widget.chooseFrom == null
+      ? widget.caretaker
+      : widget.chooseFrom!.where((c) => c.id == _pickedId).firstOrNull;
+  String get _caretakerId => _caretaker?.id ?? '';
+  String get _caretakerName => _caretaker?.name ?? '';
   final _title = TextEditingController();
   final _description = TextEditingController();
 
   TaskCategory _category = TaskCategory.general;
   String? _sowId;
   String _dueDate = todayString();
-  String _dueTime = '09:00';
+  // 9:00 AM — or, today and that has passed, the next full hour.
+  String _dueTime = isPastTimeToday(todayString(), '09:00') ? nextFullHour() : '09:00';
   bool _saving = false;
   // Health Assessment task (Health Monitoring only, opt-in).
   // On by default: a Health Monitoring task for a caretaker is usually "check
@@ -166,6 +195,7 @@ class _CreateTaskForCaretakerFormState
           context.t('taskTitleLabel'),
         if ((_healthAssessment || _heatCheck) && _sowId == null) context.t('sow'),
         if (_isVaccination && _plans.isEmpty) context.t('plannedCareItem'),
+        if (_caretaker == null) context.t('assignTo'),
       ];
 
   Future<void> _submit() async {
@@ -186,7 +216,7 @@ class _CreateTaskForCaretakerFormState
       final invalid = healthAssessmentTaskError(
         sows,
         _sowId == null ? const <String>[] : [_sowId!],
-        widget.caretaker.id,
+        _caretakerId,
       );
       if (invalid != null) {
         setState(
@@ -197,17 +227,10 @@ class _CreateTaskForCaretakerFormState
         return;
       }
     }
-    // A plan is required (its sow is this caretaker's — the server checks
-    // too, e.g. while the sow list is still loading).
+    // A plan is required (any sow — no sow assignment).
     final plan = _isVaccination ? _plan : null;
     if (_isVaccination) {
-      final sow = context
-          .read<TaskController>()
-          .activeSows
-          .where((s) => s.id == _vaxSowId)
-          .firstOrNull;
-      if (_plans.isEmpty ||
-          (sow != null && sow.assignedTo != widget.caretaker.id)) {
+      if (_plans.isEmpty) {
         setState(() => _planError = context.tRead('vaxTaskChoosePlan'));
         return;
       }
@@ -253,7 +276,7 @@ class _CreateTaskForCaretakerFormState
             : _sowId == null
             ? const []
             : [_sowId!],
-        assignedTo: widget.caretaker.id,
+        assignedTo: _caretakerId,
       );
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -278,7 +301,7 @@ class _CreateTaskForCaretakerFormState
       titleOf: (p) => _planTitle(p, sows),
       dueTime: _dueTime,
       description: _description.text,
-      assignedTo: widget.caretaker.id,
+      assignedTo: _caretakerId,
     );
     if (!mounted) return;
     if (result.created == 0) {
@@ -375,8 +398,25 @@ class _CreateTaskForCaretakerFormState
           if (_isVaccination)
             VaxPlanTaskFields(
               sows: sows,
-              caretakerName: (_) => widget.caretaker.name,
-              fixedCaretakerId: widget.caretaker.id,
+              caretakerName: (_) => _caretakerName,
+              fixedCaretakerId: widget.chooseFrom == null ? _caretakerId : null,
+              whoSlot: widget.chooseFrom == null
+                  ? null
+                  : Column(
+                      key: const Key('vaxTaskWho'),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TaskFormLabel(context.t('assignTo')),
+                        const SizedBox(height: 6),
+                        CaretakerAssigneeDropdown(
+                          caretakers: widget.chooseFrom!,
+                          value: _pickedId,
+                          allowMe: false,
+                          enabled: !_saving,
+                          onChanged: (v) => setState(() => _pickedId = v),
+                        ),
+                      ],
+                    ),
               lockedPlan: widget.plan,
               stageOf: stageOf,
               sowId: _vaxSowId,
@@ -391,8 +431,8 @@ class _CreateTaskForCaretakerFormState
             const SizedBox(height: 6),
             HealthAssessmentSowSelect(
               sows: sows,
-              caretakerId: widget.caretaker.id,
-              caretakerName: widget.caretaker.name,
+              caretakerId: _caretakerId,
+              caretakerName: _caretakerName,
               value: _sowId,
               enabled: !_saving,
               // A sow with no breedings: her saved status decides.
@@ -416,7 +456,7 @@ class _CreateTaskForCaretakerFormState
               key: const Key('heatCheckSowSelect'),
               sows: [
                 for (final s in sows)
-                  if (heatCheckSowIneligibility(s, widget.caretaker.id, stageOf(s.id)) == null &&
+                  if (heatCheckSowIneligibility(s, _caretakerId, stageOf(s.id)) == null &&
                       context.watch<PregnancyCheckController?>()?.openTaskFor(s.id) == null)
                     s,
               ],
@@ -446,25 +486,14 @@ class _CreateTaskForCaretakerFormState
           else ...[
             TaskFormLabel(context.t('relatedSowLabel'), optional: true),
             const SizedBox(height: 6),
-            // This caretaker's sows first, then the others (they can still
-            // do a farm task on any sow).
+            // Any sow of the farm (no sow assignment).
             SowSingleSelect(
               sows: sows,
               value: _sowId,
               enabled: !_saving,
               stageOf: stageOf,
-              groupFor: (id: widget.caretaker.id, name: widget.caretaker.name),
               onChanged: (v) => setState(() => _sowId = v),
             ),
-            if (sows.where((s) => s.id == _sowId).firstOrNull case final picked?
-                when picked.assignedTo != widget.caretaker.id) ...[
-              const SizedBox(height: 8),
-              FieldNote(
-                key: const Key('taskNotTheirSow'),
-                tone: NoteTone.info,
-                text: context.t('notTheirSowNote', {'sow': picked.tagId, 'name': widget.caretaker.name}),
-              ),
-            ],
           ],
           if (_healthTaskError != null) ...[
             const SizedBox(height: 6),
@@ -526,7 +555,7 @@ class _CreateTaskForCaretakerFormState
           ),
           const SizedBox(height: 24),
           if (_healthAssessment && _sowId != null)
-            if (healthAssessmentTaskError(context.read<TaskController>().activeSows, [_sowId!], widget.caretaker.id)
+            if (healthAssessmentTaskError(context.read<TaskController>().activeSows, [_sowId!], _caretakerId)
                 case final invalid?) ...[
               FieldNote(
                 key: const Key('taskSowError'),
@@ -538,6 +567,11 @@ class _CreateTaskForCaretakerFormState
           if (!_isVaccination && _dueDate.compareTo(todayString()) < 0) ...[
             const SizedBox(height: 8),
             FieldNote(key: const Key('taskPastDue'), tone: NoteTone.error, text: context.t('dueDateFromToday')),
+          ],
+          // Today, at a time that has already passed.
+          if (!_isVaccination && isPastTimeToday(_dueDate, _dueTime)) ...[
+            const SizedBox(height: 8),
+            FieldNote(key: const Key('taskPastTime'), tone: NoteTone.error, text: context.t('pickLaterTime')),
           ],
           StillNeeded(items: _stillNeeded(context)),
           PrimaryButton(
@@ -551,10 +585,11 @@ class _CreateTaskForCaretakerFormState
                         healthAssessmentTaskError(
                               context.read<TaskController>().activeSows,
                               [_sowId!],
-                              widget.caretaker.id,
+                              _caretakerId,
                             ) !=
                             null) ||
-                    (!_isVaccination && _dueDate.compareTo(todayString()) < 0)
+                    (!_isVaccination && _dueDate.compareTo(todayString()) < 0) ||
+                    (!_isVaccination && isPastTimeToday(_dueDate, _dueTime))
                 ? null
                 : _submit,
           ),

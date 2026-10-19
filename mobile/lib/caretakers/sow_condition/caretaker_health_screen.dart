@@ -26,6 +26,9 @@ import 'widgets/caretaker_condition_sow_card.dart';
 import '../../shared/widgets/highlight_frame.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import '../../shared/widgets/view_all_sows_button.dart';
+import '../../shared/widgets/already_checked_dialog.dart';
+import '../../core/date_utils.dart';
+import '../../state/auth_controller.dart';
 
 /// Caretaker Health — the same page as Owner's Health (`SowConditionScreen`):
 /// the same [HealthPageHeader] (title, two tabs, risk stat cards + chips),
@@ -208,9 +211,25 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
     return pending.isEmpty ? null : pending.first;
   }
 
-  void _openAssess(MyConditionRow row, {Task? task}) {
+  Future<void> _openAssess(MyConditionRow row, {Task? task}) async {
     final sow = row.sow;
     if (sow == null) return;
+    final forTask =
+        task ?? (_pendingTask != null && _pendingTask!.sowId == row.sowId ? _pendingTask : null);
+    // Someone already checked her today: ask before a second one (not when
+    // a task asks for this check — then a new one is wanted).
+    final latest = row.latest;
+    if (forTask == null && latest != null && latest.assessmentDate == todayString()) {
+      final uid = context.read<AuthController?>()?.uid;
+      final ok = await confirmAlreadyCheckedToday(
+        context,
+        sow: sow.tagId,
+        byName: latest.submittedByName,
+        byMe: uid != null && latest.submittedBy == uid,
+        heat: false,
+      );
+      if (!ok || !mounted) return;
+    }
     openCaretakerHealthAssessmentSheet(
       context,
       sow: sow,
@@ -219,11 +238,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
       previousAssessment: row.latest,
       onViewHistory: () => _openHistory(row),
       // Assessing the task's own sow completes the task.
-      task:
-          task ??
-          (_pendingTask != null && _pendingTask!.sowId == row.sowId
-              ? _pendingTask
-              : null),
+      task: forTask,
     );
   }
 

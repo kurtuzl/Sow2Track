@@ -6,7 +6,6 @@ import { Button } from '../../components/ui/Button'
 import { InviteCaretakerModal } from '../../components/caretakers/InviteCaretakerModal'
 import { CreateCaretakerTaskModal } from '../../components/caretakers/CreateCaretakerTaskModal'
 import { AssignTaskModal } from '../../components/caretakers/AssignTaskModal'
-import { AssignSowsModal } from '../../components/caretakers/AssignSowsModal'
 import { PendingInvitationCard } from '../../components/caretakers/PendingInvitationCard'
 import { RecentActivityCard } from '../../components/caretakers/RecentActivityCard'
 import { LeaveRequestCard } from '../../components/caretakers/LeaveRequestCard'
@@ -19,11 +18,15 @@ import { taskApi } from '../../lib/api/tasks'
 import { notificationApi } from '../../lib/api/notifications'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
 import { breedingApi } from '../../lib/api/breedings'
+import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
+import { ownerPlanWork, type PlanWork } from '../../lib/ownerWork'
+import { getTodayString } from '../../lib/dates'
 import { useAuth } from '../../hooks/useAuth'
 import { useFarm } from '../../hooks/useFarm'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { AppNotification, Breeding, Caretaker, HealthAssessment, Sow, Task } from '../../lib/types'
+import type { AppNotification, Breeding, Caretaker, HealthAssessment, Sow, Task, VaccinationRecord } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import type { StatKey } from '../../components/tasks/TaskStatTiles'
 
 /**
  * Owner-side Caretaker management (Figma `CaretakerManagement` screen, Owner
@@ -50,22 +53,24 @@ export function CaretakersPage() {
   const [healthAssessments, setHealthAssessments] = useState<HealthAssessment[]>([])
   // Each assigned sow's group (Awaiting Check, After Farrowing…) — extra.
   const [breedings, setBreedings] = useState<Breeding[]>([])
+  const [plans, setPlans] = useState<VaccinationRecord[]>([])
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
 
   const [showInvite, setShowInvite] = useState(false)
   const [cancelingId, setCancelingId] = useState<string | null>(null)
   const [removingId, setRemovingId] = useState<string | null>(null)
+  // Their name, typed to confirm removing them.
+  const [removeConfirmText, setRemoveConfirmText] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
   const [taskModalFor, setTaskModalFor] = useState<Caretaker | null>(null)
   const [assignModalFor, setAssignModalFor] = useState<Caretaker | null>(null)
-  const [assignSowsModalFor, setAssignSowsModalFor] = useState<Caretaker | null>(null)
   const [reviewingLeaveFor, setReviewingLeaveFor] = useState<Caretaker | null>(null)
   // Caretaker Details (the Figma popup) — whose, and a notification's task.
-  const [viewing, setViewing] = useState<{ id: string; taskId: string | null } | null>(null)
+  const [viewing, setViewing] = useState<{ id: string; taskId: string | null; view?: StatKey } | null>(null)
   const loadData = useCallback(async () => {
     try {
-      const [caretakerList, sowList, taskList, notificationRes, assessmentList, breedingList] =
+      const [caretakerList, sowList, taskList, notificationRes, assessmentList, breedingList, planList] =
         await Promise.all([
           caretakerApi.list(),
           sowApi.list(),
@@ -77,6 +82,9 @@ export function CaretakersPage() {
           notificationApi.list(),
           healthAssessmentApi.list(),
           breedingApi.list().catch(() => [] as Breeding[]),
+          // Care plans — a caretaker's pen cleaning / pen move when they
+          // farrow her (their work, as on their phone).
+          vaccinationRecordApi.list().catch(() => [] as VaccinationRecord[]),
         ])
       setCaretakers(caretakerList)
       setSows(sowList)
@@ -84,6 +92,7 @@ export function CaretakersPage() {
       setNotifications(notificationRes.notifications)
       setHealthAssessments(assessmentList)
       setBreedings(breedingList)
+      setPlans(planList)
       setStatus('ready')
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : t('couldNotLoadCaretakers'))
@@ -160,12 +169,23 @@ export function CaretakersPage() {
     [active],
   )
 
-  function assignedSowCount(caretaker: Caretaker): number {
-    return sows.filter((s) => !s.archived && s.assignedTo === caretaker.id).length
+  /** The pregnancies you gave them to farrow (not farrowed yet). */
+  function farrowingCount(caretaker: Caretaker): number {
+    return breedings.filter((b) => !b.completed && b.farrowingCaretakerId === caretaker.id).length
   }
 
   function activeTaskCount(caretaker: Caretaker): number {
     return tasks.filter((tsk) => tsk.assignedTo === caretaker.id && !tsk.completed).length
+  }
+
+  // Their pen cleaning / pen move for the sows they farrow (no task — theirs
+  // because they farrow her), exactly as their phone lists it.
+  function penWorkOf(caretaker: Caretaker): PlanWork[] {
+    return ownerPlanWork(plans, sows, breedings, getTodayString(), caretaker.id)
+  }
+
+  function handlePlanChanged(updated: VaccinationRecord) {
+    setPlans((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
   }
 
   function handleInvited(caretaker: Caretaker) {
@@ -201,18 +221,16 @@ export function CaretakersPage() {
     }
   }
 
-  function handleSowsAssigned(updated: Sow[]) {
-    setSows((prev) => {
-      const byId = new Map(updated.map((s) => [s.id, s]))
-      return prev.map((s) => byId.get(s.id) ?? s)
-    })
-  }
-
   function handleTaskCreated(task: Task) {
     setTasks((prev) => [task, ...prev])
   }
 
   function handleTasksAssigned(updated: Task[]) {
+    // A plan given as a task now belongs to that task.
+    void vaccinationRecordApi
+      .list()
+      .then(setPlans)
+      .catch(() => {})
     setTasks((prev) => {
       const byId = new Map(updated.map((tsk) => [tsk.id, tsk]))
       return [...prev.map((tsk) => byId.get(tsk.id) ?? tsk), ...updated.filter((u) => !prev.some((p) => p.id === u.id))]
@@ -232,10 +250,12 @@ export function CaretakersPage() {
     } finally {
       setBusyId(null)
       setRemovingId(null)
+      setRemoveConfirmText('')
     }
   }
 
   const viewingCaretaker = viewing ? (active.find((c) => c.id === viewing.id) ?? null) : null
+  const removingCaretaker = removingId ? (caretakers.find((c) => c.id === removingId) ?? null) : null
 
   function handleLeaveApproved(id: string) {
     setCaretakers((prev) => prev.filter((c) => c.id !== id))
@@ -322,7 +342,7 @@ export function CaretakersPage() {
                         <LeaveRequestCard
                           key={caretaker.id}
                           caretaker={caretaker}
-                          assignedSowCount={assignedSowCount(caretaker)}
+                          farrowingCount={farrowingCount(caretaker)}
                           activeTaskCount={activeTaskCount(caretaker)}
                           onView={() => setReviewingLeaveFor(caretaker)}
                         />
@@ -354,18 +374,16 @@ export function CaretakersPage() {
                     <TeamMemberCard
                       key={caretaker.id}
                       caretaker={caretaker}
-                      assignedSows={sows.filter(
-                        (s) => !s.archived && s.assignedTo === caretaker.id,
-                      )}
                       breedings={breedings}
                       tasks={tasks.filter((tsk) => tsk.assignedTo === caretaker.id)}
+                      penWork={penWorkOf(caretaker)}
                       busy={busyId === caretaker.id}
-                      onAssignSows={() => setAssignSowsModalFor(caretaker)}
                       onAssignTask={() => setAssignModalFor(caretaker)}
                       onCreateTask={() => setTaskModalFor(caretaker)}
                       onReviewLeaveRequest={() => setReviewingLeaveFor(caretaker)}
                       onViewDetails={() => setViewing({ id: caretaker.id, taskId: null })}
-                      onViewOverdueTasks={() => setViewing({ id: caretaker.id, taskId: null })}
+                      onViewOverdueTasks={() => setViewing({ id: caretaker.id, taskId: null, view: 'overdue' })}
+                      onViewTile={(view) => setViewing({ id: caretaker.id, taskId: null, view })}
                     />
                   ))}
                 </div>
@@ -389,18 +407,19 @@ export function CaretakersPage() {
           caretaker={viewingCaretaker}
           sows={sows}
           tasks={tasks.filter((tsk) => tsk.assignedTo === viewingCaretaker.id)}
+          penWork={penWorkOf(viewingCaretaker)}
+          onPlanChanged={handlePlanChanged}
           breedings={breedings}
           focusTaskId={viewing.taskId}
+          initialView={viewing.view}
           onClose={() => {
-            if (!taskModalFor && !assignModalFor && !assignSowsModalFor && !removingId) setViewing(null)
+            if (!taskModalFor && !assignModalFor && !removingId) setViewing(null)
           }}
-          onManageSows={() => setAssignSowsModalFor(viewingCaretaker)}
           onAssignTask={() => setAssignModalFor(viewingCaretaker)}
           onCreateTask={() => setTaskModalFor(viewingCaretaker)}
           onRemove={() => setRemovingId(viewingCaretaker.id)}
           onTaskChanged={(updated) => setTasks((prev) => prev.map((tsk) => (tsk.id === updated.id ? updated : tsk)))}
           onTaskDeleted={(taskId) => setTasks((prev) => prev.filter((tsk) => tsk.id !== taskId))}
-          onCaretakerChanged={(updated) => setCaretakers((prev) => prev.map((c) => (c.id === updated.id ? updated : c)))}
         />
       )}
 
@@ -428,20 +447,10 @@ export function CaretakersPage() {
         />
       )}
 
-      {assignSowsModalFor && (
-        <AssignSowsModal
-          caretaker={assignSowsModalFor}
-          sows={sows}
-          caretakers={caretakers}
-          onClose={() => setAssignSowsModalFor(null)}
-          onAssigned={handleSowsAssigned}
-        />
-      )}
-
       {reviewingLeaveFor && (
         <LeaveRequestReviewModal
           caretaker={reviewingLeaveFor}
-          assignedSowCount={assignedSowCount(reviewingLeaveFor)}
+          farrowingCount={farrowingCount(reviewingLeaveFor)}
           activeTaskCount={activeTaskCount(reviewingLeaveFor)}
           onClose={() => setReviewingLeaveFor(null)}
           onApproved={handleLeaveApproved}
@@ -462,17 +471,51 @@ export function CaretakersPage() {
         />
       )}
 
-      {removingId && (
+      {removingCaretaker && (
+        // What happens, in real numbers — and their name typed to confirm.
         <ConfirmDialog
           icon={UserX}
-          title={t('removeCaretakerTitle')}
-          message={t('removeCaretakerBody')}
+          title={t('ctRemoveTitle', { name: removingCaretaker.name })}
           cancelLabel={t('cancel')}
           confirmLabel={t('removeCaretaker')}
-          busy={busyId === removingId}
-          onCancel={() => setRemovingId(null)}
+          busy={busyId === removingCaretaker.id}
+          confirmDisabled={removeConfirmText.trim().toLowerCase() !== removingCaretaker.name.trim().toLowerCase()}
+          testId="remove-caretaker-dialog"
+          confirmTestId="remove-caretaker-confirm"
+          onCancel={() => {
+            setRemovingId(null)
+            setRemoveConfirmText('')
+          }}
           onConfirm={() => void handleRemove()}
-        />
+        >
+          <ul className="mt-1 space-y-1.5 text-sm text-neutral-600">
+            <li className="flex gap-2">
+              <span aria-hidden="true" className="mt-2 size-1.5 flex-shrink-0 rounded-full bg-red-400" />
+              {t('ctRemoveAccess')}
+            </li>
+            <li className="flex gap-2">
+              <span aria-hidden="true" className="mt-2 size-1.5 flex-shrink-0 rounded-full bg-red-400" />
+              {t('ctRemoveTasksBack', { n: activeTaskCount(removingCaretaker) })}
+            </li>
+            <li className="flex gap-2">
+              <span aria-hidden="true" className="mt-2 size-1.5 flex-shrink-0 rounded-full bg-red-400" />
+              {t('ctRemoveSowsFree', { n: farrowingCount(removingCaretaker) })}
+            </li>
+          </ul>
+          <p className="mt-3 text-sm font-semibold text-red-700">{t('ctRemoveCantUndo')}</p>
+          <label className="mt-3 block text-sm text-neutral-700">
+            {t('ctRemoveTypeName', { name: removingCaretaker.name })}
+            <input
+              type="text"
+              data-testid="remove-caretaker-name"
+              value={removeConfirmText}
+              onChange={(e) => setRemoveConfirmText(e.target.value)}
+              autoComplete="off"
+              placeholder={removingCaretaker.name}
+              className="mt-1.5 w-full rounded-xl border border-neutral-200 px-3 py-2.5 text-sm focus:border-red-300 focus:outline-none focus:ring-2 focus:ring-red-100"
+            />
+          </label>
+        </ConfirmDialog>
       )}
     </div>
   )

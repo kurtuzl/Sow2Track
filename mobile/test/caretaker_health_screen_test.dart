@@ -263,7 +263,7 @@ void main() {
 
     testWidgets('Health: one line — they can check their sows any time', (tester) async {
       await _pump(tester, sows: [_sow('s1', 'S-001')], breedings: [_breeding('b1', 's1', 'S-001')]);
-      expect(find.text('You can check your sows any time. The owner is notified.'), findsOneWidget);
+      expect(find.text('You can check any sow any time. The owner is notified.'), findsOneWidget);
     });
 
     testWidgets('Care, planning off: the owner plans; they mark it done or record care given', (tester) async {
@@ -350,14 +350,14 @@ void main() {
     testWidgets('no assigned sows: clean "No Sows Assigned" state, no farm-wide sows', (tester) async {
       await _pump(tester);
 
-      expect(find.text('No Sows Assigned Yet'), findsOneWidget);
+      expect(find.text('No Sows Yet'), findsOneWidget);
       // Nothing to filter — no stat cards / chips.
       expect(find.text('Needs Attention'), findsNothing);
 
       // Vaccination & Care too (a fresh screen).
       await tester.pumpWidget(const SizedBox());
       await _pump(tester, screen: const CaretakerHealthScreen(care: true));
-      expect(find.text('No Sows Assigned Yet'), findsOneWidget);
+      expect(find.text('No Sows Yet'), findsOneWidget);
     });
 
     testWidgets('History sheet offers Owner\'s Edit Assessment (via /mine) but no Delete', (tester) async {

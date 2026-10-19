@@ -32,7 +32,7 @@ Breeding _breeding({bool completed = false, String? farrowingDate}) => Breeding.
       'createdAt': '2026-05-01T00:00:00.000Z',
     });
 
-Future<void> _pump(WidgetTester tester, ConditionRow row, {({String text, bool late})? nextCheck, VoidCallback? onPlanCheck}) async {
+Future<void> _pump(WidgetTester tester, ConditionRow row, {({String text, bool late, bool given, String who})? nextCheck, VoidCallback? onPlanCheck}) async {
   await tester.pumpWidget(
     ChangeNotifierProvider<AuthController>.value(
       value: fakeAuthController(),
@@ -104,13 +104,15 @@ void main() {
     await _pump(
       tester,
       ConditionRow(breeding: _breeding(), sow: null, latest: null, assessedToday: false, assessmentCount: 0),
-      nextCheck: (text: 'Oct 23, 2026 · Maria', late: false),
+      nextCheck: (text: 'Oct 23, 2026 · Maria', late: false, given: true, who: 'Maria'),
       onPlanCheck: () {},
     );
     expect(find.textContaining('72'), findsWidgets);
     expect(find.textContaining('63% · Week'), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('sowNextCheckValue-s1'))).data, 'Oct 23, 2026 · Maria');
     expect(find.descendant(of: find.byKey(const Key('planCheck-s1')), matching: find.text('Change')), findsOneWidget);
+    // Given to Maria: the green box, and where the task lives.
+    expect(find.text("It's on Maria's task list"), findsOneWidget);
     expect(find.byKey(const Key('lactation-b1')), findsNothing);
   });
 

@@ -4,17 +4,18 @@ import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { DateField } from '../ui/DateField'
 import { useLanguage } from '../../hooks/useLanguage'
-import { formatReadableDate, getTodayString } from '../../lib/dates'
+import { formatReadableDate, getTodayString, isPastTimeToday, nextFullHour } from '../../lib/dates'
 import { taskApi } from '../../lib/api/tasks'
 import { HEAT_CHECK_CATEGORY } from '../../lib/heatCheckTasks'
 import { dayOf, heatCheckTimeOf } from '../../lib/pregnancyCheck'
 import type { HeatWork } from '../../lib/ownerWork'
 import type { Caretaker } from '../../lib/types'
+import { WhoPicker } from './WhoPicker'
 
 interface Props {
   work: HeatWork
-  /** Her active caretaker, if any. */
-  caretaker: Caretaker | null
+  /** The farm's caretakers — any active one can be given it. */
+  caretakers: Caretaker[]
   onClose: () => void
   /** A caretaker now has it (it leaves my list). */
   onGiven: () => void
@@ -22,15 +23,21 @@ interface Props {
 
 /** ✏️ on my own heat check (Tasks page) — the same layout as Edit Health
  *  Assessment Task: the sow (fixed), who will do it, when. Its window is
- *  fixed by her cycle; "Me" keeps it here, her caretaker gets a Heat Check
- *  task due on the day you pick (recording the check completes it). */
-export function HeatWorkEditModal({ work, caretaker, onClose, onGiven }: Props) {
+ *  fixed by her cycle; "Me" keeps it here, the caretaker you pick gets a
+ *  Heat Check task due on the day you pick (recording the check completes it). */
+export function HeatWorkEditModal({ work, caretakers, onClose, onGiven }: Props) {
   const { t, language } = useLanguage()
   const { heat, breeding } = work
   const today = getTodayString()
-  const [who, setWho] = useState<'me' | 'caretaker'>('me')
+  // '' = Me; else the caretaker picked.
+  const [who, setWho] = useState('')
+  const active = caretakers.filter((c) => c.status === 'active')
+  const caretaker = active.find((c) => c.id === who) ?? null
   const [dueDate, setDueDate] = useState(heat.from > today ? heat.from : today)
-  const [dueTime, setDueTime] = useState(heatCheckTimeOf(undefined))
+  const [dueTime, setDueTime] = useState(() => {
+    const time = heatCheckTimeOf(undefined)
+    return isPastTimeToday(heat.from > today ? heat.from : today, time) ? nextFullHour() : time
+  })
   const [saving, setSaving] = useState(false)
   const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
   const round = t(heat.round === 1 ? 'heatRowFirst' : 'heatRowSecond')
@@ -38,7 +45,7 @@ export function HeatWorkEditModal({ work, caretaker, onClose, onGiven }: Props) 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     // "Me": it's already yours — nothing to save.
-    if (who === 'me' || !caretaker) {
+    if (!caretaker) {
       onClose()
       return
     }
@@ -64,21 +71,6 @@ export function HeatWorkEditModal({ work, caretaker, onClose, onGiven }: Props) 
     }
   }
 
-  const option = (value: 'me' | 'caretaker', label: string) => (
-    <button
-      key={value}
-      type="button"
-      onClick={() => setWho(value)}
-      aria-pressed={who === value}
-      data-testid={`heat-work-who-${value}`}
-      className={`flex items-center gap-2 rounded-xl border-2 px-3.5 py-2.5 text-left text-sm font-medium ${
-        who === value ? 'border-emerald-600 bg-emerald-50 text-emerald-800' : 'border-neutral-200 text-neutral-700'
-      }`}
-    >
-      {label}
-    </button>
-  )
-
   return (
     <Modal open onClose={onClose} title={t('editItemTitle', { name: round })}>
       <form onSubmit={handleSubmit} className="space-y-5 p-6" noValidate data-testid="heat-work-edit">
@@ -93,13 +85,8 @@ export function HeatWorkEditModal({ work, caretaker, onClose, onGiven }: Props) 
           </p>
         </div>
 
-        <div>
-          <p className="mb-2 text-sm font-medium text-neutral-700">{t('heatWhoLabel')}</p>
-          <div className="flex flex-wrap gap-2">
-            {caretaker && option('caretaker', t('heatWhoHer', { name: caretaker.name }))}
-            {option('me', t('taskWhoMe'))}
-          </div>
-          {!caretaker && <p className="mt-1.5 text-xs text-neutral-500">{t('heatNoCaretakerNote')}</p>}
+        <div data-testid="heat-work-who">
+          <WhoPicker caretakers={active.map((c) => ({ id: c.id, name: c.name }))} value={who} onChange={setWho} />
         </div>
 
         <div>
@@ -108,7 +95,7 @@ export function HeatWorkEditModal({ work, caretaker, onClose, onGiven }: Props) 
             {t('workCheckAnyDay', { from: short(heat.from), to: short(heat.to) })}
           </p>
           <p className="mt-0.5 text-xs text-neutral-500">{t('heatWindowFixedNote')}</p>
-          {who === 'caretaker' && caretaker && (
+          {caretaker && (
             <div className="mt-3">
               <p className="mb-1.5 text-xs font-medium text-neutral-600">
                 {t('heatDueForCaretaker', { name: caretaker.name })}
@@ -128,12 +115,17 @@ export function HeatWorkEditModal({ work, caretaker, onClose, onGiven }: Props) 
                   className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
+              {isPastTimeToday(dueDate, dueTime) && (
+                <p data-testid="task-past-time" role="alert" className="mt-1.5 text-xs text-red-600">
+                  {t('pickLaterTime')}
+                </p>
+              )}
             </div>
           )}
         </div>
 
         <ModalFooter>
-          <Button type="submit" fullWidth size="lg" loading={saving} disabled={!dueDate} data-testid="heat-work-save">
+          <Button type="submit" fullWidth size="lg" loading={saving} disabled={!dueDate || (Boolean(caretaker) && isPastTimeToday(dueDate, dueTime))} data-testid="heat-work-save">
             {t('saveChanges')}
           </Button>
         </ModalFooter>

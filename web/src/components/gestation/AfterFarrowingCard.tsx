@@ -125,19 +125,13 @@ export function AfterFarrowingCard({
             </div>
           </div>
 
-          {/* Who looks after her — same look as "Farrows her". */}
+          {/* Who farrowed her (the caretaker you gave it to, or you) — same look as "Farrows her". */}
           <div data-testid={`after-farrowing-who-${breeding.id}`} className="flex items-center gap-2.5 px-1 py-2">
             <User aria-hidden="true" className={`size-4 flex-shrink-0 ${caretakerName ? 'text-emerald-600' : 'text-neutral-400'}`} />
             <div className="min-w-0 flex-1">
               <p className="text-xs text-neutral-500">{t('afCaredByLabel')}</p>
               <p className={`truncate text-sm font-semibold ${caretakerName ? 'text-emerald-700' : 'text-neutral-900'}`}>
                 {caretakerName ? t('heatWhoHer', { name: caretakerName }) : t('heatWhoNobody')}
-                {!caretakerName && (
-                  <span className="font-normal text-neutral-500">
-                    {' · '}
-                    {t('heatNoCaretakerNote')}
-                  </span>
-                )}
               </p>
             </div>
           </div>

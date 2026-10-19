@@ -317,14 +317,10 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
             .breedings
             .where((b) => b.id == heat.breedingId)
             .firstOrNull,
-        // Their own sow: they check her.
-        caretakerId: null,
-        caretakerName: null,
+        // Any caretaker can record a heat check (the Owner decides).
+        hasCaretaker: false,
         checks: context.read<MyPregnancyCheckController?>()?.checks ?? const [],
-        // Recording is theirs only when the Owner turned on Decide Pregnancy.
-        canRecord:
-            context.read<MyCaretakerController>().record?.canDecidePregnancy ??
-            false,
+        canRecord: true,
         canAssign: false,
         checkController: context.read<MyPregnancyCheckController?>(),
         // Her Heat Check task (if any) is done now.

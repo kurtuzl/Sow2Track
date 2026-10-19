@@ -422,10 +422,11 @@ test("isTaskVisibleToCaretaker — visible when directly assigned", () => {
   );
 });
 
-test("isTaskVisibleToCaretaker — visible when tied to one of the caretaker's assigned sows", () => {
+test("isTaskVisibleToCaretaker — only tasks given to them get their reminders (no sow linkage any more)", () => {
+  assert.equal(isTaskVisibleToCaretaker({ assignedTo: "caretaker-1", sowId: "sow-1" }, "caretaker-1", true), true);
   assert.equal(
     isTaskVisibleToCaretaker({ assignedTo: null, sowId: "sow-1", createdBy: "ct-uid", ownerId: "o1" }, "caretaker-1", true),
-    true,
+    false,
   );
   // The Owner's own ("Me") task: no reminders for the sow's caretaker.
   assert.equal(

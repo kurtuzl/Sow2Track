@@ -117,16 +117,19 @@ const BREEDING_ROW = {
 
 // ── Pure helpers ─────────────────────────────────────────────────────────
 
-test("isFarrowableByCaretaker — same farm, her caretaker, AND the Owner handed this farrowing to them", () => {
-  const breeding = { farm_id: "farm-1", farrowing_caretaker_id: "c1" };
-  const sow = { assigned_to: "c1" };
+test("isFarrowableByCaretaker — same farm, AND the Owner gave them this farrowing (only then)", () => {
+  const far = { farm_id: "farm-1", farrowing_caretaker_id: "c1", completed: false, pregnancy_status: "confirmed", expected_farrowing_date: "2099-01-01" };
+  const sow = { farm_id: "farm-1", archived: false };
   const caretaker = { id: "c1", farm_id: "farm-1" };
-  assert.equal(isFarrowableByCaretaker(breeding, sow, caretaker), true);
-  // Assigned to her, but not handed over: the Owner records it.
-  assert.equal(isFarrowableByCaretaker({ farm_id: "farm-1", farrowing_caretaker_id: null }, sow, caretaker), false);
-  assert.equal(isFarrowableByCaretaker({ farm_id: "farm-2", farrowing_caretaker_id: "c1" }, sow, caretaker), false);
-  assert.equal(isFarrowableByCaretaker(breeding, { assigned_to: "someone-else" }, caretaker), false);
-  assert.equal(isFarrowableByCaretaker(breeding, { assigned_to: null }, caretaker), false);
+  assert.equal(isFarrowableByCaretaker(far, sow, caretaker), true);
+  // Not picked, and not yet close: the Owner (or the picked one) records it.
+  assert.equal(isFarrowableByCaretaker({ ...far, farrowing_caretaker_id: null }, sow, caretaker), false);
+  assert.equal(isFarrowableByCaretaker({ ...far, farrowing_caretaker_id: "c2" }, sow, caretaker), false);
+  // Even close to farrowing (or late): still only the one given it (or the Owner).
+  assert.equal(isFarrowableByCaretaker({ ...far, farrowing_caretaker_id: null, expected_farrowing_date: "2000-01-01" }, sow, caretaker), false);
+  assert.equal(isFarrowableByCaretaker({ ...far, farm_id: "farm-2" }, sow, caretaker), false);
+  assert.equal(isFarrowableByCaretaker(far, { farm_id: "farm-2", archived: false }, caretaker), false);
+  assert.equal(isFarrowableByCaretaker(far, { farm_id: "farm-1", archived: true }, caretaker), false);
   assert.equal(isFarrowableByCaretaker(null, sow, caretaker), false);
 });
 
@@ -423,7 +426,7 @@ test("createBreeding — 201 on success", async () => {
   assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
-test("createBreeding — notifies the sow's assigned Caretaker", async () => {
+test("createBreeding — a new breeding has no farrower yet: nobody else is told", async () => {
   const calls = queuePool([
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1" }] },
     { rows: [{ last: null }] }, // no earlier farrowing
@@ -431,8 +434,6 @@ test("createBreeding — notifies the sow's assigned Caretaker", async () => {
     { rows: [] },
     { rows: [{ farm_id: "farm-1", owner_id: "owner-1", archived: false }] },
     { rows: [BREEDING_ROW] },
-    { rows: [{ assigned_to: "c1" }] }, // sow lookup
-    {}, // notifyCaretaker's INSERT INTO notifications
   ]);
   const res = makeRes();
   await createBreeding(
@@ -440,10 +441,7 @@ test("createBreeding — notifies the sow's assigned Caretaker", async () => {
     res
   );
   assert.equal(res.statusCode, 201);
-  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
-  assert.ok(notifyCall, "expected a notification INSERT");
-  assert.equal(notifyCall.params[0], "breedingRecordedByOwner");
-  assert.equal(notifyCall.params[2], "c1");
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
 test("createBreeding — for another farm's sow never reaches the notify step (checkSow 404s first)", async () => {
@@ -531,10 +529,9 @@ test("updateBreeding — a farrowing-record edit also resyncs previousGestationD
   assert.equal(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
-test("updateBreeding — a meaningful farrowing-record edit (litter numbers changed) notifies the assigned Caretaker", async () => {
+test("updateBreeding — a meaningful farrowing-record edit (litter numbers changed) tells the caretaker picked to farrow her", async () => {
   const poolCalls = queuePool([
-    { rows: [{ ...BREEDING_ROW, completed: true, farrowing_date: "2026-04-20", total_born: 9, born_alive: 8, stillborn: 1, mummified: 0 }] },
-    { rows: [{ assigned_to: "c1" }] },
+    { rows: [{ ...BREEDING_ROW, farrowing_caretaker_id: "c1", completed: true, farrowing_date: "2026-04-20", total_born: 9, born_alive: 8, stillborn: 1, mummified: 0 }] },
     {}, // notifyCaretaker's INSERT INTO notifications
   ]);
   queueTransaction([
@@ -590,12 +587,11 @@ test("updateBreeding — re-sending the identical farrowing numbers is a no-op, 
   assert.equal(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
-test("updateBreeding — meaningful basic-info edit (breedingDate changed) notifies the assigned Caretaker", async () => {
+test("updateBreeding — meaningful basic-info edit (breedingDate changed) tells the caretaker picked to farrow her", async () => {
   const poolCalls = queuePool([
-    { rows: [BREEDING_ROW] },
+    { rows: [{ ...BREEDING_ROW, farrowing_caretaker_id: "c1" }] },
     { rows: [{ last: null }] }, // no earlier farrowing
     { rows: [] }, // no litter still nursing
-    { rows: [{ assigned_to: "c1" }] },
     {}, // notifyCaretaker's INSERT INTO notifications
   ]);
   queueTransaction([{}, { rows: [{ ...BREEDING_ROW, breeding_date: "2026-02-01" }] }, {}]);
@@ -711,11 +707,9 @@ test("updateBreeding — a corrected breeding date moves open before-farrowing p
   assert.deepEqual(shift.params.slice(0, 2), ["b1", 3]);
 });
 
-test("confirmPregnancy — notifies the sow's assigned Caretaker on a REAL transition (pending -> confirmed)", async () => {
+test("confirmPregnancy — a waiting breeding has no farrower yet: nobody else is told", async () => {
   const poolCalls = queuePool([
     { rows: [BREEDING_ROW] }, // pregnancy_status: "pending"
-    { rows: [{ assigned_to: "c1" }] }, // sow lookup
-    {}, // notifyCaretaker's INSERT INTO notifications
   ]);
   queueTransaction([{}, { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] }, {}, {}]);
   const res = makeRes();
@@ -723,10 +717,7 @@ test("confirmPregnancy — notifies the sow's assigned Caretaker on a REAL trans
   await confirmPregnancy({ params: { id: "b1" }, ...REQ }, res);
 
   assert.equal(res.statusCode, 200);
-  const notifyCall = poolCalls.find((c) => /INSERT INTO notifications/.test(c.sql));
-  assert.ok(notifyCall, "expected a notification INSERT");
-  assert.equal(notifyCall.params[0], "pregnancyConfirmedByOwner");
-  assert.equal(notifyCall.params[2], "c1");
+  assert.equal(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
 test("confirmPregnancy — already confirmed sends NO duplicate notification", async () => {
@@ -763,11 +754,9 @@ test("markUnsuccessful — sets pregnancyStatus unsuccessful and sow back to Ope
   assert.equal(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
-test("markUnsuccessful — notifies the sow's assigned Caretaker on a REAL transition", async () => {
+test("markUnsuccessful — a waiting breeding has no farrower yet: nobody else is told", async () => {
   const poolCalls = queuePool([
     { rows: [BREEDING_ROW] }, // pregnancy_status: "pending"
-    { rows: [{ assigned_to: "c1" }] },
-    {}, // notifyCaretaker's INSERT INTO notifications
   ]);
   queueTransaction([{}, { rows: [{ ...BREEDING_ROW, pregnancy_status: "unsuccessful" }] }, {}, {}]);
   const res = makeRes();
@@ -775,16 +764,12 @@ test("markUnsuccessful — notifies the sow's assigned Caretaker on a REAL trans
   await markUnsuccessful({ params: { id: "b1" }, ...REQ }, res);
 
   assert.equal(res.statusCode, 200);
-  const notifyCall = poolCalls.find((c) => /INSERT INTO notifications/.test(c.sql));
-  assert.ok(notifyCall, "expected a notification INSERT");
-  assert.equal(notifyCall.params[0], "breedingUnsuccessfulByOwner");
-  assert.equal(notifyCall.params[2], "c1");
+  assert.equal(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
-test("markUnsuccessful — a CONFIRMED breeding marked unsuccessful still notifies (removes an active gestation)", async () => {
+test("markUnsuccessful — a CONFIRMED pregnancy marked unsuccessful tells the caretaker picked to farrow her", async () => {
   const poolCalls = queuePool([
-    { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] },
-    { rows: [{ assigned_to: "c1" }] },
+    { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed", farrowing_caretaker_id: "c1" }] },
     {},
   ]);
   queueTransaction([{}, { rows: [{ ...BREEDING_ROW, pregnancy_status: "unsuccessful" }] }, {}, {}]);
@@ -860,20 +845,15 @@ test("rebreed — validates an explicitly-chosen new boar", async () => {
   assert.equal(res.statusCode, 404);
 });
 
-test("rebreed — always notifies the sow's assigned Caretaker (a new attempt is always appended)", async () => {
+test("rebreed — a failed breeding has no farrower: nobody else is told", async () => {
   const calls = queuePool([
     { rows: [UNSUCCESSFUL_ROW] },
     { rows: [{ ...BREEDING_ROW, breeding_date: "2026-02-01", pregnancy_status: "pending" }] },
-    { rows: [{ assigned_to: "c1" }] },
-    {}, // notifyCaretaker's INSERT INTO notifications
   ]);
   const res = makeRes();
   await rebreed({ params: { id: "b1" }, ...REQ, body: { breedingDate: "2026-02-01" } }, res);
   assert.equal(res.statusCode, 200);
-  const notifyCall = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
-  assert.ok(notifyCall, "expected a notification INSERT");
-  assert.equal(notifyCall.params[0], "rebreedingRecordedByOwner");
-  assert.equal(notifyCall.params[2], "c1");
+  assert.equal(calls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
 test("rebreed — no notification when the sow has no assigned Caretaker", async () => {
@@ -936,12 +916,11 @@ test("deleteBreeding — 409 if the DELETE itself hits a foreign-key violation (
   assert.equal(res.statusCode, 409);
 });
 
-test("deleteBreeding — a CONFIRMED pregnancy notifies the sow's assigned Caretaker", async () => {
+test("deleteBreeding — a CONFIRMED pregnancy tells the caretaker picked to farrow her", async () => {
   const calls = queuePool([
-    { rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1", sow_number: "SOW-01", pregnancy_status: "confirmed" }] },
+    { rows: [{ farm_id: "farm-1", owner_id: "owner-1", sow_id: "s1", sow_number: "SOW-01", pregnancy_status: "confirmed", farrowing_caretaker_id: "c1" }] },
     { rows: [] }, // no health_assessments referencing it
     { rows: [] }, // no care marked done
-    { rows: [{ assigned_to: "c1" }] }, // sow lookup, AFTER the transaction
     {}, // notifyCaretaker's INSERT INTO notifications
   ]);
   queueTransaction([{}, { rows: [] }, {}, {}, {}, {}]);
@@ -1177,10 +1156,9 @@ test("farrowBreeding — suggested care ticked as given is recorded done on the 
   assert.ok(tx.findIndex((c) => /COMMIT/.test(c.sql)) > tx.indexOf(given));
 });
 
-test("farrowBreeding — notifies the sow's assigned Caretaker", async () => {
+test("farrowBreeding — tells the caretaker picked to farrow her", async () => {
   const calls = queuePool([
-    { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] },
-    { rows: [{ assigned_to: "c1" }] }, // sow lookup
+    { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed", farrowing_caretaker_id: "c1" }] },
     {}, // notifyCaretaker's INSERT INTO notifications
   ]);
   queueTransaction([
@@ -1233,10 +1211,9 @@ test("farrowMyBreeding — 404 when the sow is theirs but the farrowing wasn't h
 
 // ── setFarrowingHandler (the Owner's hand-over on the gestation card) ────
 
-test("setFarrowingHandler — hands it to the sow's caretaker and tells them", async () => {
+test("setFarrowingHandler — hands it to any active caretaker of the farm and tells them", async () => {
   const calls = queuePool([
     { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed", farrowing_caretaker_id: null }] },
-    { rows: [{ assigned_to: "c1" }] },
     { rows: [{ id: "c1" }] },
     { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed", farrowing_caretaker_id: "c1" }] },
     {}, // farrowingHandedOver
@@ -1250,13 +1227,13 @@ test("setFarrowingHandler — hands it to the sow's caretaker and tells them", a
   assert.equal(note.params[2], "c1");
 });
 
-test("setFarrowingHandler — only to her own caretaker (assign the sow first)", async () => {
+test("setFarrowingHandler — only to an active caretaker of this farm", async () => {
   queuePool([
     { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed" }] },
-    { rows: [{ assigned_to: "c2" }] },
+    { rows: [] }, // not an active caretaker of this farm
   ]);
   const res = makeRes();
-  await setFarrowingHandler({ params: { id: "b1" }, ...REQ, body: { caretakerId: "c1" } }, res);
+  await setFarrowingHandler({ params: { id: "b1" }, ...REQ, body: { caretakerId: "c9" } }, res);
   assert.equal(res.statusCode, 400);
 });
 
@@ -1314,11 +1291,10 @@ test("deleteFarrowingRecord — clears the record, resyncs, and reopens gestatio
   assert.equal(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)), false);
 });
 
-test("deleteFarrowingRecord — notifies the sow's assigned Caretaker when gestation actually reopens", async () => {
+test("deleteFarrowingRecord — tells the caretaker picked to farrow her when gestation actually reopens", async () => {
   const poolCalls = queuePool([
-    { rows: [{ ...BREEDING_ROW, completed: true, pregnancy_status: "confirmed" }] },
+    { rows: [{ ...BREEDING_ROW, completed: true, pregnancy_status: "confirmed", farrowing_caretaker_id: "c1" }] },
     { rows: [] }, // no later breeding
-    { rows: [{ assigned_to: "c1" }] }, // sow lookup
     {}, // notifyCaretaker's INSERT INTO notifications
   ]);
   queueTransaction([
@@ -1437,11 +1413,11 @@ test("farrowMyBreeding — 404 when the sow is unassigned", async () => {
   assert.equal(res.statusCode, 404);
 });
 
-test("farrowMyBreeding — 200 and notifies the Owner (her caretaker, farrowing handed over)", async () => {
+test("farrowMyBreeding — 200 and notifies the Owner (the caretaker picked to farrow her)", async () => {
   const calls = queuePool([
     { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
     { rows: [{ ...BREEDING_ROW, pregnancy_status: "confirmed", farrowing_caretaker_id: "c1" }] },
-    { rows: [{ assigned_to: "c1" }] },
+    { rows: [{ farm_id: "farm-1", archived: false }] },
     {}, // notifyOwner's INSERT INTO notifications
   ]);
   queueTransaction([

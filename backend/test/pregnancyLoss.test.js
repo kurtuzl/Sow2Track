@@ -116,7 +116,7 @@ function stubDb(breeding, { assignedTo = null } = {}) {
 }
 
 test("lost — a confirmed pregnancy becomes a failed breeding (kept), sow open, plans removed", async () => {
-  const { txCalls, poolCalls } = stubDb(CONFIRMED, { assignedTo: "c1" });
+  const { txCalls, poolCalls } = stubDb({ ...CONFIRMED, farrowing_caretaker_id: "c1" });
   const res = makeRes();
   await markPregnancyLost({ ...REQ, params: { id: "b1" }, body: { lostDate: "2026-07-20", reason: "returned-to-heat" } }, res);
 
@@ -126,8 +126,8 @@ test("lost — a confirmed pregnancy becomes a failed breeding (kept), sow open,
   assert.ok(txCalls.some((c) => /DELETE FROM vaccination_records/.test(c.sql)));
   assert.ok(txCalls.some((c) => /UPDATE sows SET status/.test(c.sql)));
   assert.ok(!txCalls.some((c) => /DELETE FROM breedings/.test(c.sql)), "never deleted");
-  // Her caretaker hears about it.
-  assert.ok(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql)));
+  // The caretaker picked to farrow her hears about it.
+  assert.ok(poolCalls.some((c) => /INSERT INTO notifications/.test(c.sql) && c.params.includes("c1")));
 });
 
 test("lost — only a confirmed, not-farrowed pregnancy", async () => {

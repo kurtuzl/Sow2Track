@@ -2,80 +2,94 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
-  ArrowRightLeft,
   CalendarDays,
-  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Circle,
   ClipboardCheck,
+  HandHelping,
   Clock,
   Edit,
   Plus,
   RotateCcw,
+  Lock,
   Shield,
   Trash2,
-  UserPlus,
   UserX,
   X,
 } from 'lucide-react'
-import { CaretakerAvatar, CaretakerStats, CaretakerStatusPill, ProgressRing } from './CaretakerSummary'
-import { summarizeTasks } from '../../lib/caretakerTasks'
+import { CaretakerAvatar, CtButton } from './CaretakerSummary'
+import { TaskStatTiles, type StatKey } from '../tasks/TaskStatTiles'
+import { isVaccinationRecordTask } from '../../lib/vaccinationRecordTasks'
+import { type BackToCaretaker } from '../../lib/backToCaretaker'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { EditTaskModal } from '../tasks/EditTaskModal'
-import { FooterButton, KindChip, SowTag, StatusPill, type CardStatus } from '../tasks/TaskCardParts'
-import { VaxPlanTaskChip } from '../tasks/VaxPlanTaskPicker'
+import { FooterButton, FooterLink, KindChip, SowTag, StatusPill, type CardStatus } from '../tasks/TaskCardParts'
 import { HealthIcon } from '../icons/HealthIcon'
-import { caretakerApi } from '../../lib/api/caretakers'
 import { taskApi } from '../../lib/api/tasks'
-import { formatDate, formatLongDate, formatTimeString12h, getTodayString } from '../../lib/dates'
+import { formatDate, formatLongDate, formatTime12h, formatTimeString12h, getTodayString } from '../../lib/dates'
 import { sortByCompletedDesc, taskStatus } from '../../lib/taskCategories'
 import { isHealthAssessmentTask } from '../../lib/healthAssessmentTasks'
 import { isHeatCheckTask } from '../../lib/heatCheckTasks'
 import { canBeAssessed } from '../../lib/taskSowEligibility'
-import { sowListGroupOf } from '../../lib/vaccinationTimeline'
-import { SOW_LIST_GROUPS } from '../../lib/sowListGroups'
+import { completableFromOf } from '../../lib/vaccinationTimeline'
 import { useSowStages } from '../../hooks/useSowStages'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Breeding, Caretaker, Sow, Task } from '../../lib/types'
+import type { TranslationKey } from '../../lib/i18n/translations'
+import type { PlanWork } from '../../lib/ownerWork'
+import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
+import { OwnerWorkCard } from '../tasks/OwnerWorkCard'
+import type { Breeding, Caretaker, Sow, Task, VaccinationRecord } from '../../lib/types'
 
 interface Props {
+  /** Opened from a tile on their card: that list. */
+  initialView?: StatKey
   caretaker: Caretaker
   /** All the farm's sows (their sows, and each task's sow). */
   sows: Sow[]
   /** Their tasks, open and done. */
   tasks: Task[]
+  /** Their pen cleaning / pen move for the sows they farrow — their work
+   *  without a task, listed and counted with their tasks (as on their phone). */
+  penWork?: PlanWork[]
+  onPlanChanged?: (record: VaccinationRecord) => void
   breedings: Breeding[]
   /** A notification's task — scrolled to and outlined for a moment. */
   focusTaskId?: string | null
   onClose: () => void
-  onManageSows: () => void
   onAssignTask: () => void
   onCreateTask: () => void
   onRemove: () => void
   onTaskChanged: (task: Task) => void
   onTaskDeleted: (taskId: string) => void
-  onCaretakerChanged: (caretaker: Caretaker) => void
 }
+
+/** A To do / Completed row: one of their tasks, or a pen job of a sow they farrow. */
+type TodoItem = { kind: 'task'; date: string; task: Task } | { kind: 'pen'; date: string; work: PlanWork }
+type DoneItem = { kind: 'task'; task: Task } | { kind: 'pen'; work: PlanWork }
 
 /** The right column: open tasks, or the done ones. */
 type WorkTab = 'open' | 'history'
 
-/** Sows shown before "Show all". */
-const SOWS_SHOWN = 3
+
+/** To do, narrowed like the Tasks page. */
+type TodoFilter = 'all' | 'due-today' | 'overdue' | 'upcoming'
+
 /** Done tasks shown before "Show older". */
 const HISTORY_SHOWN = 5
 
-/** Undo (blue) / Delete (red) in the history — small text buttons, coloured
- *  by what they do. */
-const HISTORY_BUTTON =
-  'flex h-7 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60'
-const UNDO_LOOK = 'border-blue-100 bg-blue-50 text-blue-700 hover:border-blue-200 hover:bg-blue-100'
-const DELETE_LOOK = 'border-red-100 bg-red-50 text-red-600 hover:border-red-200 hover:bg-red-100 hover:text-red-700'
+/** Delete in the history — a small red text button, always visible. */
+const DELETE_BUTTON =
+  'flex h-7 items-center gap-1 rounded-lg border border-red-100 bg-white px-2 text-xs font-medium text-red-600 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-60'
 
-/** Edit / Delete on an open task — same size; Delete red. */
+/** Undo in the history — a small blue label (it only shows on tasks the
+ *  Owner finished). */
+const UNDO_BUTTON =
+  'flex h-7 items-center gap-1 rounded-lg border border-blue-100 bg-blue-50 px-2 text-xs font-medium text-blue-700 transition-colors hover:border-blue-200 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60'
+
+/** Edit / Delete icons — same size everywhere; Delete red. */
 const ICON_BUTTON = 'flex size-7 items-center justify-center rounded-lg transition-colors'
 
 /** "Show all (7)" ▾ / "Show less" ▴ — the same control under both lists,
@@ -93,7 +107,7 @@ function ListToggle({ expanded, collapsedLabel, onToggle, testId }: {
       data-testid={testId}
       aria-expanded={expanded}
       onClick={onToggle}
-      className="flex w-full items-center justify-center gap-1 border-t border-neutral-100 py-2 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-50/60"
+      className="flex w-full items-center justify-center gap-1 py-2 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-50/60"
     >
       {expanded ? t('showLess') : collapsedLabel}
       {expanded ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
@@ -101,15 +115,38 @@ function ListToggle({ expanded, collapsedLabel, onToggle, testId }: {
   )
 }
 
-/** A translated line with one word picked out: the {name} (or {you}) slot
- *  in green, the rest muted. */
-function Highlighted({ text, slot, value, testId }: { text: string; slot: string; value: string; testId?: string }) {
+/** A translated line with the person picked out on a soft background:
+ *  the caretaker's name in green, "you" (the Owner) in blue. */
+function Highlighted({
+  text,
+  slot,
+  value,
+  time,
+  testId,
+}: {
+  text: string
+  slot: string
+  value: string
+  /** When it was done ("3:57 PM") — the day is the group heading. */
+  time?: string
+  testId?: string
+}) {
   const [before, after = ''] = text.split(`{${slot}}`)
+  const look = slot === 'you' ? 'bg-blue-50 text-blue-700 ring-blue-100' : 'bg-emerald-50 text-emerald-700 ring-emerald-100'
   return (
-    <p data-testid={testId} className="mt-0.5 truncate text-xs text-neutral-500">
-      {before}
-      <span className="font-medium text-emerald-700">{value}</span>
-      {after}
+    <p data-testid={testId} className="mt-1 flex min-w-0 items-center text-xs text-neutral-500">
+      <span className="whitespace-pre">{before}</span>
+      <span data-testid={testId && `${testId}-who`} className={`truncate rounded-md px-1.5 py-0.5 font-medium ring-1 ring-inset ${look}`}>
+        {value}
+      </span>
+      {after && <span className="whitespace-pre">{after}</span>}
+      {time && (
+        <span data-testid={testId && `${testId}-time`} className="ml-1.5 flex flex-shrink-0 items-center gap-1 text-neutral-400">
+          <span aria-hidden="true">·</span>
+          <Clock className="size-3" aria-hidden="true" />
+          {time}
+        </span>
+      )}
     </p>
   )
 }
@@ -125,26 +162,28 @@ function SectionTitle({ children, count }: { children: string; count?: number })
 }
 
 /**
- * Caretaker Details — a wide popup over the Caretaker page. On top, the
- * profile band (as on their card: status, ring of tasks done, the numbers;
- * Remove at the right). Below, two columns: about them (assigned sows with
- * their stages, the permission switches) and their work (Open tasks |
- * History, with Give My Task and New Task). Stacks on small screens.
+ * Caretaker Details — a wide popup over the Caretaker page. The top bar is
+ * who it is (name, status, email; Remove at the right) and stays in view.
+ * Then their workload in one slim row (as on their card), and two columns:
+ * about them (assigned sows with their stages, the permission switches) and
+ * their work (Open tasks | History by day, with Give My Task and New Task).
+ * Stacks on small screens.
  */
 export function CaretakerDetailsModal({
+  initialView,
   caretaker,
   sows,
   tasks,
   breedings,
   focusTaskId,
   onClose,
-  onManageSows,
   onAssignTask,
   onCreateTask,
   onRemove,
   onTaskChanged,
   onTaskDeleted,
-  onCaretakerChanged,
+  penWork = [],
+  onPlanChanged,
 }: Props) {
   const { t } = useLanguage()
   const navigate = useNavigate()
@@ -153,20 +192,33 @@ export function CaretakerDetailsModal({
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null)
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null)
-  const [savingPermission, setSavingPermission] = useState(false)
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null)
-  const [allSows, setAllSows] = useState(false)
+  const [todoFilter, setTodoFilter] = useState<TodoFilter>(
+    initialView && initialView !== 'completed' ? initialView : 'all',
+  )
   const [allHistory, setAllHistory] = useState(false)
-  const [workTab, setWorkTab] = useState<WorkTab>('open')
-
-  const theirSows = sows.filter((s) => !s.archived && s.assignedTo === caretaker.id)
+  const [workTab, setWorkTab] = useState<WorkTab>(initialView === 'completed' ? 'history' : 'open')
   const openTasks = tasks
     .filter((tk) => !tk.completed)
     .sort((a, b) => `${a.dueDate} ${a.dueTime ?? ''}`.localeCompare(`${b.dueDate} ${b.dueTime ?? ''}`))
   const doneTasks = sortByCompletedDesc(tasks.filter((tk) => tk.completed))
-  const sum = summarizeTasks(tasks)
-  const shownSows = allSows ? theirSows : theirSows.slice(0, SOWS_SHOWN)
-  const shownHistory = allHistory ? doneTasks : doneTasks.slice(0, HISTORY_SHOWN)
+  // Their pen jobs (no task — theirs because they farrow her) count with
+  // their tasks, as on their phone.
+  const penOpen = penWork
+    .filter((w) => w.state === 'overdue' || w.state === 'due-today' || w.state === 'upcoming')
+    .sort((a, b) => a.date.localeCompare(b.date))
+  const penDone = penWork.filter((w) => w.state === 'completed')
+  const openCount = openTasks.length + penOpen.length
+  const doneCount = doneTasks.length + penDone.length
+  // Completed: their done tasks and pen jobs, newest first.
+  const doneDay = (it: DoneItem) =>
+    it.kind === 'task' ? (it.task.completedAt ?? '').slice(0, 10) : (it.work.record.completedDate ?? '')
+  const doneItems: DoneItem[] = [
+    ...doneTasks.map((task): DoneItem => ({ kind: 'task', task })),
+    ...penDone.map((work): DoneItem => ({ kind: 'pen', work })),
+  ].sort((a, b) => doneDay(b).localeCompare(doneDay(a)))
+  const shownHistory = allHistory ? doneItems : doneItems.slice(0, HISTORY_SHOWN)
+  const [busyPlanId, setBusyPlanId] = useState<string | null>(null)
 
   // Escape closes; the page behind doesn't scroll.
   useEffect(() => {
@@ -185,8 +237,8 @@ export function CaretakerDetailsModal({
   // to and outlined for a moment.
   useEffect(() => {
     if (!focusTaskId) return
-    const index = doneTasks.findIndex((tk) => tk.id === focusTaskId)
-    if (!tasks.some((tk) => tk.id === focusTaskId)) {
+    const index = doneItems.findIndex((it) => (it.kind === 'task' ? it.task.id : it.work.id) === focusTaskId)
+    if (!tasks.some((tk) => tk.id === focusTaskId) && !penWork.some((w) => w.id === focusTaskId)) {
       toast.error(t('taskNoLongerAvailable'))
       return
     }
@@ -252,67 +304,110 @@ export function CaretakerDetailsModal({
     }
   }
 
-  async function togglePermission(kind: 'care' | 'pregnancy') {
-    const next = kind === 'care' ? !caretaker.canManageCare : !caretaker.canDecidePregnancy
-    setSavingPermission(true)
-    try {
-      const updated =
-        kind === 'care'
-          ? await caretakerApi.setCarePermission(caretaker.id, next)
-          : await caretakerApi.setPregnancyPermission(caretaker.id, next)
-      onCaretakerChanged(updated)
-      toast.success(
-        kind === 'care'
-          ? t(next ? 'carePlanningOnToast' : 'carePlanningOffToast', { name: caretaker.name })
-          : t(next ? 'decidePregnancyOnToast' : 'decidePregnancyOffToast', { name: caretaker.name }),
-      )
-    } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : t(kind === 'care' ? 'carePlanningSaveError' : 'decidePregnancySaveError'),
-      )
-    } finally {
-      setSavingPermission(false)
-    }
-  }
-
   // "Do health assessment" / "Do heat check": that page, carrying the task.
+  // ← on that page comes back here, on this task (outlined).
+  const backTo = (task: Task): BackToCaretaker => ({ caretakerId: caretaker.id, name: caretaker.name, taskId: task.id })
   function openAssessment(task: Task) {
-    navigate('/sow-condition', { state: { sowId: task.sowId, assessTaskId: task.id } })
+    navigate('/sow-condition', { state: { sowId: task.sowId, assessTaskId: task.id, backToCaretaker: backTo(task) } })
   }
   function openHeatCheck(task: Task) {
     navigate('/gestation', {
       state: {
         view: 'awaiting',
         heatTask: { id: task.id, sowId: task.sowId, title: task.title, dueDate: task.dueDate, dueTime: task.dueTime },
+        backToCaretaker: backTo(task),
       },
     })
   }
-
-  // "Completed by Kurtaker on October 8, 2026" / "Completed by you on …" —
-  // the person in green (filled in by Highlighted), the date muted.
-  function doneLine(task: Task) {
-    const date = task.completedAt ? formatLongDate(new Date(task.completedAt)) : ''
-    if (task.completedByRole === 'owner') {
-      return { text: date ? t('ctCompletedByYouOn', { date }) : t('ctCompletedByYou'), slot: 'you', value: t('ctYouWord') }
+  async function togglePen(work: PlanWork) {
+    const record = work.record
+    setBusyPlanId(record.id)
+    try {
+      const updated = record.completed
+        ? await vaccinationRecordApi.undo(record.id)
+        : await vaccinationRecordApi.complete(record.id)
+      onPlanChanged?.(updated)
+      toast.success(updated.completed ? t('recordMarkedDone') : t('recordUndone'))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotUpdateRecordGeneric'))
+    } finally {
+      setBusyPlanId(null)
     }
-    const name = task.completedByName ?? caretaker.name
-    return { text: date ? t('completedByNameOnDate', { date }) : t('completedByNameLabel'), slot: 'name', value: name }
+  }
+  function openPenInCare(work: PlanWork) {
+    navigate('/care', {
+      state: {
+        vaxSowId: work.sow.id,
+        highlightRecordId: work.record.id,
+        backToCaretaker: { caretakerId: caretaker.id, name: caretaker.name, taskId: work.id },
+      },
+    })
+  }
+  /** One pen job — the Tasks page's care card (it stays locked: no edit). */
+  function renderPen(work: PlanWork) {
+    return (
+      <li key={work.id} id={`caretaker-task-${work.id}`} data-testid={`pen-work-${work.record.id}`}>
+        <OwnerWorkCard
+          work={work}
+          busy={busyPlanId === work.record.id}
+          highlighted={highlightedTaskId === work.id}
+          onTogglePlan={() => void togglePen(work)}
+          onEditPlan={() => {}}
+          onDeletePlan={() => {}}
+          onRecordHeat={() => {}}
+          onOpen={() => openPenInCare(work)}
+        />
+      </li>
+    )
   }
 
-  const permissions = [
-    {
-      kind: 'care' as const,
-      on: caretaker.canManageCare === true,
-      label: t('carePlanningLabel'),
-      help: t(caretaker.canManageCare ? 'carePlanningOnHelp' : 'carePlanningOffHelp'),
-    },
-    {
-      kind: 'pregnancy' as const,
-      on: caretaker.canDecidePregnancy === true,
-      label: t('decidePregnancyLabel'),
-      help: t(caretaker.canDecidePregnancy ? 'decidePregnancyOnHelp' : 'decidePregnancyOffHelp'),
-    },
-  ]
+  // A vaccine / medication / practice task: her Vaccination & Care, the plan outlined.
+  function openInCare(task: Task) {
+    navigate('/care', {
+      state: { vaxSowId: task.sowId, highlightRecordId: task.vaccinationRecordId ?? undefined, backToCaretaker: backTo(task) },
+    })
+  }
+
+  // When it was done ("October 12, 2026 · 3:57 PM"); nothing if not recorded.
+  function doneTime(task: Task): string | undefined {
+    const at = task.completedAt ? new Date(task.completedAt) : null
+    return at && !Number.isNaN(at.getTime()) ? `${formatLongDate(at)} · ${formatTime12h(at)}` : undefined
+  }
+
+  // "Completed by Kurtaker" / "Completed by you" — the person in green
+  // (filled in by Highlighted); the day is the group heading above.
+  function doneLine(task: Task) {
+    if (task.completedByRole === 'owner') {
+      return { text: t('ctCompletedByYou'), slot: 'you', value: t('ctYouWord') }
+    }
+    return { text: t('completedByNameLabel'), slot: 'name', value: task.completedByName ?? caretaker.name }
+  }
+
+  // What a caretaker does (always — the Owner plans and decides).
+  const canDo: TranslationKey[] = ['ctCanDoTasks', 'ctCanMarkCare', 'ctCanCheckHealth', 'ctCanRecordHeat', 'ctCanFarrow']
+
+  // Her cycle's reference day (farrowing day, or expected) — what a planned
+  // vaccine's "can be done from" counts from, as on the Tasks page.
+  function cycleRefDate(sowId: string | null): string | null {
+    const latest = breedings
+      .filter((b) => b.sowId === sowId)
+      .sort((a, b) => b.breedingDate.localeCompare(a.breedingDate))[0]
+    if (!latest) return null
+    return latest.completed && latest.farrowingDate ? latest.farrowingDate : (latest.expectedFarrowingDate ?? null)
+  }
+
+  /** Not yet: the day it can be done, and the line that says so (the Tasks
+   *  page's own words) — or null when it can be done now. */
+  function notYetOf(task: Task, heat: boolean): { date: string; label: string } | null {
+    if (heat) {
+      return task.dueDate > today ? { date: task.dueDate, label: t('heatCalRecordFrom', { date: formatDate(task.dueDate) }) } : null
+    }
+    if (isVaccinationRecordTask(task) && task.vaccinationRecord) {
+      const from = completableFromOf(task.vaccinationRecord, cycleRefDate(task.sowId))
+      return from && from > today ? { date: from, label: t('vaxCompletableFromLabel', { date: formatDate(from) }) } : null
+    }
+    return null
+  }
 
   /** One open task — the Tasks page's pieces, compact. */
   function renderOpenTask(task: Task) {
@@ -321,6 +416,7 @@ export function CaretakerDetailsModal({
     const status: CardStatus = late ? 'overdue' : task.dueDate === today ? 'due-today' : 'upcoming'
     const assess = needsAssessment(task)
     const heat = !assess && isHeatCheckTask(task) && Boolean(task.sowId)
+    const notYet = notYetOf(task, heat)
     return (
       <li
         key={task.id}
@@ -338,8 +434,8 @@ export function CaretakerDetailsModal({
             type="button"
             aria-label={assess ? t('doAssessmentButton') : t('markDone')}
             onClick={() => (assess ? openAssessment(task) : heat ? openHeatCheck(task) : void handleMarkDone(task))}
-            disabled={busyTaskId === task.id}
-            className="mt-0.5 flex-shrink-0 disabled:opacity-50"
+            disabled={busyTaskId === task.id || Boolean(notYet)}
+            className="mt-0.5 flex-shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Circle className="size-5 text-neutral-300 hover:text-emerald-600" />
           </button>
@@ -372,9 +468,14 @@ export function CaretakerDetailsModal({
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               <KindChip category={task.category} />
-              {task.vaccinationRecord && <VaxPlanTaskChip plan={task.vaccinationRecord} />}
               {sow && <SowTag label={sow.tagId} truncate />}
             </div>
+            {notYet && (
+              <p data-testid={`not-yet-${task.id}`} className="mt-1.5 flex items-center gap-1 text-xs text-neutral-500">
+                <Lock className="size-3 flex-shrink-0 text-neutral-400" aria-hidden="true" />
+                {notYet.label}
+              </p>
+            )}
             <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
               <span className={`inline-flex items-center gap-x-1.5 text-xs ${late ? 'text-red-600' : 'text-neutral-500'}`}>
                 <CalendarDays className="size-3.5" aria-hidden="true" />
@@ -387,19 +488,29 @@ export function CaretakerDetailsModal({
                   </>
                 )}
               </span>
+              {!assess && !heat && isVaccinationRecordTask(task) && task.sowId && (
+                <FooterLink testId={`open-in-care-${task.id}`} onClick={() => openInCare(task)}>
+                  {t('openInVaxCare')}
+                </FooterLink>
+              )}
               {assess ? (
                 <FooterButton testId={`do-assessment-${task.id}`} onClick={() => openAssessment(task)} icon={<HealthIcon className="size-3.5" />}>
                   {t('doAssessmentButton')}
                 </FooterButton>
               ) : heat ? (
-                <FooterButton testId={`do-heat-check-${task.id}`} onClick={() => openHeatCheck(task)} icon={<ClipboardCheck className="size-3.5" />}>
+                <FooterButton
+                  testId={`do-heat-check-${task.id}`}
+                  onClick={() => openHeatCheck(task)}
+                  disabled={Boolean(notYet)}
+                  icon={<ClipboardCheck className="size-3.5" />}
+                >
                   {t('doHeatCheckButton')}
                 </FooterButton>
               ) : (
                 <FooterButton
                   testId={`caretaker-mark-done-${task.id}`}
                   onClick={() => void handleMarkDone(task)}
-                  disabled={busyTaskId === task.id}
+                  disabled={busyTaskId === task.id || Boolean(notYet)}
                   icon={<CheckCircle2 className="size-3.5" />}
                 >
                   {t('markDone')}
@@ -412,56 +523,88 @@ export function CaretakerDetailsModal({
     )
   }
 
-  /** One done task — green check, who did it in green, Undo / Delete. */
+  /** One done task — the To do card, faded: title, a Completed pill, kind and
+   *  sow, who did it (on a soft background) with the day and time; Undo
+   *  (blue, tasks you finished) and Delete (red). */
   function renderDoneTask(task: Task) {
+    const sow = task.sowId ? sows.find((s) => s.id === task.sowId) : null
     return (
       <li
         key={task.id}
         id={`caretaker-task-${task.id}`}
-        className={`flex items-center gap-3 px-3 py-2.5 transition-colors ${
-          highlightedTaskId === task.id ? 'bg-emerald-50' : 'hover:bg-neutral-50/70'
+        data-testid={`done-card-${task.id}`}
+        className={`rounded-xl border p-3 transition-colors ${
+          highlightedTaskId === task.id
+            ? 'border-emerald-400 bg-emerald-50/60 ring-2 ring-emerald-400'
+            : 'border-neutral-200/60 bg-neutral-50/70'
         }`}
       >
-        <span className="flex size-7 flex-shrink-0 items-center justify-center rounded-full bg-emerald-50">
-          <Check className="size-4 text-emerald-600" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-sm text-neutral-700 line-through decoration-neutral-400">{task.title}</p>
-          <Highlighted testId={`history-by-${task.id}`} {...doneLine(task)} />
-        </div>
-        <div className="flex flex-shrink-0 items-center gap-1.5">
-          {task.completedByRole === 'owner' && (
-            <button
-              type="button"
-              data-testid={`history-undo-${task.id}`}
-              onClick={() => void handleReopen(task)}
-              disabled={busyTaskId === task.id}
-              title={t('restoreTaskTitle')}
-              className={`${HISTORY_BUTTON} ${UNDO_LOOK}`}
-            >
-              <RotateCcw className="size-3" />
-              {t('reopenTaskButton')}
-            </button>
-          )}
-          <button
-            type="button"
-            data-testid={`history-delete-${task.id}`}
-            onClick={() => setDeletingTaskId(task.id)}
-            disabled={busyTaskId === task.id}
-            title={t('deleteTaskTitle')}
-            className={`${HISTORY_BUTTON} ${DELETE_LOOK}`}
-          >
-            <Trash2 className="size-3" />
-            {t('delete')}
-          </button>
+        <div className="flex items-start gap-3">
+          <CheckCircle2 className="mt-0.5 size-5 flex-shrink-0 text-emerald-500" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-sm font-medium text-neutral-500">{task.title}</p>
+              <StatusPill status="completed" />
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 opacity-75">
+              <KindChip category={task.category} />
+              {sow && <SowTag label={sow.tagId} truncate />}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <Highlighted testId={`history-by-${task.id}`} time={doneTime(task)} {...doneLine(task)} />
+              <div className="flex flex-shrink-0 items-center gap-1.5">
+                {task.completedByRole === 'owner' && (
+                  <button
+                    type="button"
+                    data-testid={`history-undo-${task.id}`}
+                    onClick={() => void handleReopen(task)}
+                    disabled={busyTaskId === task.id}
+                    title={t('restoreTaskTitle')}
+                    className={UNDO_BUTTON}
+                  >
+                    <RotateCcw className="size-3" />
+                    {t('reopenTaskButton')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid={`history-delete-${task.id}`}
+                  onClick={() => setDeletingTaskId(task.id)}
+                  disabled={busyTaskId === task.id}
+                  title={t('deleteTaskTitle')}
+                  className={DELETE_BUTTON}
+                >
+                  <Trash2 className="size-3" />
+                  {t('delete')}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </li>
     )
   }
 
+  // To do, narrowed like the Tasks page: all, due today, overdue, upcoming.
+  const todoState = (task: Task): TodoFilter =>
+    taskStatus(task) === 'overdue' ? 'overdue' : task.dueDate === today ? 'due-today' : 'upcoming'
+  const penState = (w: PlanWork): TodoFilter => (w.state === 'overdue' ? 'overdue' : w.state === 'due-today' ? 'due-today' : 'upcoming')
+  const todoItems: TodoItem[] = [
+    ...openTasks.map((task): TodoItem => ({ kind: 'task', date: task.dueDate, task })),
+    ...penOpen.map((work): TodoItem => ({ kind: 'pen', date: work.date, work })),
+  ].sort((a, b) => a.date.localeCompare(b.date))
+  const todoStateOf = (it: TodoItem) => (it.kind === 'task' ? todoState(it.task) : penState(it.work))
+  const shownTodo = todoFilter === 'all' ? todoItems : todoItems.filter((it) => todoStateOf(it) === todoFilter)
+  const todoFilters: { key: TodoFilter; label: string; count: number }[] = [
+    { key: 'all', label: t('filterAllTasks'), count: todoItems.length },
+    { key: 'due-today', label: t('filterDueToday'), count: todoItems.filter((it) => todoStateOf(it) === 'due-today').length },
+    { key: 'overdue', label: t('taskStatOverdue'), count: todoItems.filter((it) => todoStateOf(it) === 'overdue').length },
+    { key: 'upcoming', label: t('filterUpcoming'), count: todoItems.filter((it) => todoStateOf(it) === 'upcoming').length },
+  ]
+
   const tabs: { key: WorkTab; label: string; count: number }[] = [
-    { key: 'open', label: t('ctStatOpenTasks'), count: openTasks.length },
-    { key: 'history', label: t('taskHistoryLabel'), count: doneTasks.length },
+    { key: 'open', label: t('ctTabToDo'), count: openCount },
+    { key: 'history', label: t('taskStatCompleted'), count: doneCount },
   ]
 
   return (
@@ -473,25 +616,39 @@ export function CaretakerDetailsModal({
         data-testid="caretaker-details"
         className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
       >
-        {/* Title bar — stays put while the content scrolls */}
-        <div className="flex flex-shrink-0 items-center gap-3 border-b border-neutral-200 px-6 py-3.5">
+        {/* Top bar — who this is, always in view */}
+        <div className="flex flex-shrink-0 items-center gap-3 border-b border-emerald-100/60 bg-gradient-to-r from-emerald-50/80 via-emerald-50/30 to-white px-4 py-3 sm:px-6">
           <button
             type="button"
             data-testid="caretaker-details-back"
             onClick={onClose}
             aria-label={t('back')}
-            className="rounded-full p-1.5 text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-700"
+            className="rounded-full p-1.5 text-neutral-500 transition-colors hover:bg-white hover:text-neutral-700"
           >
             <ArrowLeft className="size-5" />
           </button>
-          <h2 id="caretaker-details-title" className="flex-1 text-lg font-semibold text-neutral-900">
-            {t('caretakerDetailsTitle')}
-          </h2>
+          <CaretakerAvatar name={caretaker.name} />
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 id="caretaker-details-title" className="truncate text-lg font-semibold text-neutral-900">
+                {caretaker.name}
+              </h2>
+            </div>
+            <p className="truncate text-xs text-neutral-500">
+              <span className="sr-only">{t('caretakerDetailsTitle')} · </span>
+              {caretaker.email}
+              {caretaker.joinedAt && ` · ${t('joinedLabel', { date: formatDate(caretaker.joinedAt) })}`}
+            </p>
+          </div>
+          <CtButton variant="danger" data-testid="details-remove" onClick={onRemove} title={t('removeCaretakerTitle')}>
+            <UserX />
+            <span className="hidden md:inline">{t('ctRemoveCaretaker')}</span>
+          </CtButton>
           <button
             type="button"
             onClick={onClose}
             aria-label={t('close')}
-            className="rounded-full p-2 text-neutral-500 transition-colors hover:bg-neutral-100 hover:text-neutral-700"
+            className="rounded-full p-2 text-neutral-500 transition-colors hover:bg-white hover:text-neutral-700"
           >
             <X className="size-5" />
           </button>
@@ -501,137 +658,59 @@ export function CaretakerDetailsModal({
           className="flex-1 overflow-y-auto [scrollbar-gutter:stable] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-neutral-200 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1.5"
           style={{ scrollbarWidth: 'thin', scrollbarColor: '#e5e5e5 transparent' }}
         >
-          {/* Profile band — as on their card */}
-          <div className="border-b border-emerald-100/70 bg-gradient-to-r from-emerald-50/80 via-emerald-50/30 to-white px-6 py-5">
-            <div className="flex items-start gap-4">
-              <CaretakerAvatar name={caretaker.name} size="lg" />
-              <div className="min-w-0 flex-1">
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <h3 className="truncate text-xl font-semibold text-neutral-900">{caretaker.name}</h3>
-                  <CaretakerStatusPill testId="details-status" overdue={sum.overdue} dueToday={sum.dueToday} />
-                </div>
-                <p className="truncate text-sm text-neutral-500">
-                  {caretaker.email}
-                  {caretaker.joinedAt && ` · ${t('joinedLabel', { date: formatDate(caretaker.joinedAt) })}`}
-                </p>
-              </div>
-              <button
-                type="button"
-                data-testid="details-remove"
-                onClick={onRemove}
-                title={t('removeCaretakerTitle')}
-                className="flex h-8 flex-shrink-0 items-center gap-1.5 rounded-lg border border-transparent px-2.5 text-xs font-medium text-red-600 transition-colors hover:border-red-100 hover:bg-red-50 hover:text-red-700"
-              >
-                <UserX className="size-4" />
-                <span className="hidden sm:inline">{t('ctRemoveCaretaker')}</span>
-              </button>
-            </div>
-            <div className="mt-4 flex items-center gap-5 rounded-xl border border-emerald-100/70 bg-white/80 px-4 py-3">
-              <ProgressRing done={sum.done} total={sum.total} size={64} />
-              <div className="min-w-0 flex-1">
-                <CaretakerStats
-                  sows={theirSows.length}
-                  open={openTasks.length}
-                  done={doneTasks.length}
-                  overdue={sum.overdue}
-                  dueToday={sum.dueToday}
-                />
-                <p className="mt-2 text-xs text-neutral-500">{t('ctTasksDoneOf', { done: sum.done, total: sum.total })}</p>
-              </div>
-            </div>
+          {/* Their workload — the Tasks page's stat cards, as on their card.
+              Each opens its list below (tap again: all); the shown one has a ring. */}
+          <div className="border-b border-neutral-100 px-6 py-4">
+            <TaskStatTiles
+              counts={{
+                'due-today': todoItems.filter((it) => todoStateOf(it) === 'due-today').length,
+                overdue: todoItems.filter((it) => todoStateOf(it) === 'overdue').length,
+                upcoming: todoItems.filter((it) => todoStateOf(it) === 'upcoming').length,
+                completed: doneItems.length,
+              }}
+              selected={workTab === 'history' ? 'completed' : todoFilter === 'all' ? null : todoFilter}
+              onSelect={(key) => {
+                if (key === 'completed') {
+                  setWorkTab(workTab === 'history' ? 'open' : 'history')
+                  setTodoFilter('all')
+                  return
+                }
+                setWorkTab('open')
+                setTodoFilter(workTab === 'open' && todoFilter === key ? 'all' : key)
+              }}
+              testIdOf={(key) => `details-stat-${key}`}
+            />
           </div>
 
           {/* About them (left) · their work (right) */}
-          <div className="grid grid-cols-1 gap-6 px-6 py-5 md:grid-cols-[minmax(0,5fr)_minmax(0,8fr)]">
-            <aside className="min-w-0 space-y-5">
-              {/* Assigned sows */}
-              <section>
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <SectionTitle count={theirSows.length}>{t('assignedSowsLabel')}</SectionTitle>
-                  <button
-                    type="button"
-                    data-testid="details-manage-sows"
-                    onClick={onManageSows}
-                    className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-emerald-700 transition-colors hover:bg-emerald-50"
-                  >
-                    <UserPlus className="size-3.5" />
-                    {t('assignSowButton')}
-                  </button>
-                </div>
-                {theirSows.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-neutral-200 py-4 text-center text-sm text-neutral-400">
-                    {t('noSowsAssignedYet')}
-                  </p>
-                ) : (
-                  <div data-testid="details-sows" className="overflow-hidden rounded-xl border border-neutral-200/70">
-                    <ul className="divide-y divide-neutral-100">
-                      {shownSows.map((sow) => {
-                        const group = SOW_LIST_GROUPS.find((g) => g.group === sowListGroupOf(sow, breedings, today))
-                        return (
-                          <li key={sow.id} className="flex items-center justify-between gap-3 px-3 py-2">
-                            <SowTag label={sow.tagId} truncate />
-                            {group && (
-                              <span className={`flex flex-shrink-0 items-center gap-1.5 text-xs font-medium ${group.text}`}>
-                                <span className={`size-2 rounded-full ${group.dot}`} />
-                                {t(group.label)}
-                              </span>
-                            )}
-                          </li>
-                        )
-                      })}
-                    </ul>
-                    {theirSows.length > SOWS_SHOWN && (
-                      <ListToggle
-                        testId="details-sows-toggle"
-                        expanded={allSows}
-                        collapsedLabel={`${t('showAllSows')} (${theirSows.length})`}
-                        onToggle={() => setAllSows((v) => !v)}
-                      />
-                    )}
-                  </div>
-                )}
-              </section>
-
-              {/* Permissions */}
-              <section>
-                <div className="mb-2 flex items-center gap-1.5">
-                  <SectionTitle>{t('ctTabPermissions')}</SectionTitle>
+          <div className="grid grid-cols-1 gap-6 px-6 py-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <aside className="grid min-w-0 content-start gap-5 md:grid-cols-2 lg:grid-cols-1">
+              {/* What they can do — read-only: they record, you plan and decide */}
+              <section data-testid="details-can-do">
+                <div className="mb-2 flex h-9 items-center gap-1.5">
+                  <SectionTitle>{t('ctCanTitle', { name: caretaker.name })}</SectionTitle>
                   <Shield className="size-3.5 text-neutral-400" />
                 </div>
-                <ul className="divide-y divide-neutral-100 overflow-hidden rounded-xl border border-neutral-200/70">
-                  {permissions.map((p) => (
-                    <li key={p.kind} className="flex items-start justify-between gap-3 px-3 py-2.5">
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-neutral-800">{p.label}</div>
-                        <div className="mt-0.5 text-xs leading-snug text-neutral-500">{p.help}</div>
-                      </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={p.on}
-                        aria-label={p.label}
-                        data-testid={`details-${p.kind}-switch`}
-                        disabled={savingPermission}
-                        onClick={() => void togglePermission(p.kind)}
-                        className={`relative mt-0.5 inline-flex h-6 w-11 flex-shrink-0 items-center rounded-full transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60 ${
-                          p.on ? 'bg-emerald-600' : 'bg-neutral-300'
-                        }`}
-                      >
-                        <span
-                          className={`inline-block size-4 transform rounded-full bg-white shadow transition-transform duration-200 ${
-                            p.on ? 'translate-x-6' : 'translate-x-1'
-                          }`}
-                        />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <div className="overflow-hidden rounded-xl border border-neutral-200/70">
+                  <ul className="space-y-2 p-3">
+                    {canDo.map((key) => (
+                      <li key={key} className="flex items-start gap-2 text-sm text-neutral-700">
+                        <CheckCircle2 className="mt-0.5 size-4 flex-shrink-0 text-emerald-600" aria-hidden="true" />
+                        {t(key)}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="flex items-start gap-2 border-t border-neutral-100 bg-neutral-50/70 px-3 py-2.5 text-xs leading-snug text-neutral-500">
+                    <Lock className="mt-0.5 size-3.5 flex-shrink-0 text-neutral-400" aria-hidden="true" />
+                    {t('ctOnlyOwner')}
+                  </p>
+                </div>
               </section>
             </aside>
 
             {/* Their work: Open tasks | History */}
             <section className="min-w-0">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <div role="tablist" className="flex rounded-lg bg-neutral-100 p-0.5">
                   {tabs.map((tb) => (
                     <button
@@ -657,48 +736,67 @@ export function CaretakerDetailsModal({
                   ))}
                 </div>
                 <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={onAssignTask}
-                    title={t('ctGiveTaskHint', { name: caretaker.name })}
-                    className="flex h-8 items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-3 text-xs font-medium text-neutral-700 transition-colors hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-800"
-                  >
-                    <ArrowRightLeft className="size-3.5" />
+                  <CtButton onClick={onAssignTask} title={t('ctGiveTaskHint', { name: caretaker.name })}>
+                    <HandHelping />
                     {t('assignTask')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onCreateTask}
-                    className="flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-xs font-medium text-white shadow-sm transition-colors hover:bg-emerald-700"
-                  >
-                    <Plus className="size-3.5" />
+                  </CtButton>
+                  <CtButton variant="primary" onClick={onCreateTask}>
+                    <Plus />
                     {t('newTaskButton')}
-                  </button>
+                  </CtButton>
                 </div>
               </div>
 
+              {workTab === 'open' && todoItems.length > 0 && (
+                <div data-testid="details-todo-filters" className="mb-3 flex flex-wrap gap-1.5">
+                  {todoFilters.map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      aria-pressed={todoFilter === f.key}
+                      data-testid={`todo-filter-${f.key}`}
+                      onClick={() => setTodoFilter(f.key)}
+                      className={`flex h-8 items-center gap-1.5 rounded-xl border px-3 text-xs transition-colors ${
+                        todoFilter === f.key
+                          ? 'border-emerald-600 bg-emerald-600 font-semibold text-white'
+                          : 'border-neutral-200 bg-white font-medium text-neutral-600 hover:bg-neutral-50'
+                      }`}
+                    >
+                      {f.label}
+                      <span className={todoFilter === f.key ? 'text-emerald-100' : 'text-neutral-400'}>{f.count}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {workTab === 'open' ? (
-                openTasks.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-neutral-200 py-8 text-center text-sm text-neutral-400">
+                shownTodo.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-neutral-200 py-10 text-center text-sm text-neutral-400">
                     {t('noActiveTasks')}
                   </p>
                 ) : (
-                  <ul className="space-y-2">{openTasks.map(renderOpenTask)}</ul>
+                  <ul className="space-y-2">
+                    {shownTodo.map((it) => (it.kind === 'task' ? renderOpenTask(it.task) : renderPen(it.work)))}
+                  </ul>
                 )
-              ) : doneTasks.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-neutral-200 py-8 text-center text-sm text-neutral-400">
+              ) : doneItems.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-neutral-200 py-10 text-center text-sm text-neutral-400">
                   {t('noCompletedTasks')}
                 </p>
               ) : (
-                <div data-testid="details-history" className="overflow-hidden rounded-xl border border-neutral-200/70">
-                  <ul className="divide-y divide-neutral-100">{shownHistory.map(renderDoneTask)}</ul>
-                  {doneTasks.length > HISTORY_SHOWN && (
-                    <ListToggle
-                      testId="details-history-toggle"
-                      expanded={allHistory}
-                      collapsedLabel={t('ctShowOlder', { n: doneTasks.length - HISTORY_SHOWN })}
-                      onToggle={() => setAllHistory((v) => !v)}
-                    />
+                <div data-testid="details-history">
+                  <ul className="space-y-2">
+                    {shownHistory.map((it) => (it.kind === 'task' ? renderDoneTask(it.task) : renderPen(it.work)))}
+                  </ul>
+                  {doneItems.length > HISTORY_SHOWN && (
+                    <div className="mt-2 overflow-hidden rounded-xl border border-neutral-200/70">
+                      <ListToggle
+                        testId="details-history-toggle"
+                        expanded={allHistory}
+                        collapsedLabel={t('ctShowOlder', { n: doneItems.length - HISTORY_SHOWN })}
+                        onToggle={() => setAllHistory((v) => !v)}
+                      />
+                    </div>
                   )}
                 </div>
               )}

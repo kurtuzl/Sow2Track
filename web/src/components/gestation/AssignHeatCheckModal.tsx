@@ -10,6 +10,7 @@ import { caretakerApi } from '../../lib/api/caretakers'
 import { checkStatusOf, attemptChecks, type OpenHeatTask, type PregnancyCheck, heatCheckTimeOf } from '../../lib/pregnancyCheck'
 import { HEAT_CHECK_CATEGORY } from '../../lib/heatCheckTasks'
 import type { Breeding, Caretaker, Sow } from '../../lib/types'
+import { WhoPicker } from '../tasks/WhoPicker'
 
 interface AssignHeatCheckModalProps {
   breeding: Breeding
@@ -23,11 +24,11 @@ interface AssignHeatCheckModalProps {
   heatHour?: number
 }
 
-/** "Give to caretaker": a Heat Check task for the sow's caretaker — due on
- *  the next window's first day. Nobody chosen = the Owner checks her (it's
- *  already on their Tasks page), so there's no "Me" here. Recording the
- *  check completes it. */
-export function AssignHeatCheckModal({ breeding, sow, checks, openTask, onClose, onCreated, heatHour }: AssignHeatCheckModalProps) {
+/** "Give to caretaker": a Heat Check task for the caretaker you pick (any
+ *  active caretaker of the farm) — due on the next window's first day. Not
+ *  given = the Owner checks her (it's already on their Tasks page), so
+ *  there's no "Me" here. Recording the check completes it. */
+export function AssignHeatCheckModal({ breeding, checks, openTask, onClose, onCreated, heatHour }: AssignHeatCheckModalProps) {
   const { t } = useLanguage()
   const today = getTodayString()
   const status = checkStatusOf(breeding.breedingDate, attemptChecks(checks, breeding.id, breeding.breedingDate), today)
@@ -47,7 +48,10 @@ export function AssignHeatCheckModal({ breeding, sow, checks, openTask, onClose,
     }
   }, [])
 
-  const caretaker = caretakers?.find((c) => c.id === sow?.assignedTo && c.status === 'active') ?? null
+  const active = (caretakers ?? []).filter((c) => c.status === 'active')
+  // The one picked — the first by default when there's just one.
+  const [pickedId, setPickedId] = useState('')
+  const caretaker = active.find((c) => c.id === pickedId) ?? (active.length === 1 ? active[0] : null)
 
   async function create() {
     if (!caretaker) return
@@ -78,16 +82,17 @@ export function AssignHeatCheckModal({ breeding, sow, checks, openTask, onClose,
     <Modal open onClose={onClose} title={t('assignHeatCheck')} description={breeding.sowNumber}>
       <div className="space-y-5 p-6" data-testid="assign-heat-check-form">
         <div>
-          <p className="mb-2 text-sm font-semibold text-neutral-800">{t('recheckWhoLabel')}</p>
           {caretakers === null ? (
             <p className="text-sm text-neutral-400">…</p>
-          ) : caretaker ? (
-            <p
-              data-testid="assign-heat-caretaker"
-              className="rounded-xl border-2 border-emerald-600 bg-emerald-50 px-3.5 py-2.5 text-sm font-medium text-emerald-800"
-            >
-              {caretaker.name}
-            </p>
+          ) : active.length > 0 ? (
+            <div data-testid="assign-heat-caretaker">
+              <WhoPicker
+                caretakers={active.map((c) => ({ id: c.id, name: c.name }))}
+                value={caretaker?.id ?? ''}
+                onChange={setPickedId}
+                allowMe={false}
+              />
+            </div>
           ) : (
             <p data-testid="assign-heat-no-caretaker" className="text-sm text-neutral-500">
               {t('heatNoCaretakerNote')}

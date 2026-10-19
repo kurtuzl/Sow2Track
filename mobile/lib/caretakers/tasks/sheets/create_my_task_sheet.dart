@@ -46,7 +46,8 @@ class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
   final TaskCategory _category = TaskCategory.general;
   String? _sowId;
   String _dueDate = todayString();
-  String _dueTime = '09:00';
+  // 9:00 AM — or, today and that has passed, the next full hour.
+  String _dueTime = isPastTimeToday(todayString(), '09:00') ? nextFullHour() : '09:00';
   bool _saving = false;
 
   @override
@@ -145,11 +146,20 @@ class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
             const SizedBox(height: 8),
             FieldNote(key: const Key('taskPastDue'), tone: NoteTone.error, text: context.t('dueDateFromToday')),
           ],
+          // Today, at a time that has already passed.
+          if (isPastTimeToday(_dueDate, _dueTime)) ...[
+            const SizedBox(height: 8),
+            FieldNote(key: const Key('taskPastTime'), tone: NoteTone.error, text: context.t('pickLaterTime')),
+          ],
           StillNeeded(items: [if (_title.text.trim().isEmpty) context.t('taskTitleLabel')]),
           PrimaryButton(
             label: context.t('createTask'),
             loading: _saving,
-            onPressed: _title.text.trim().isEmpty || (_dueDate.compareTo(todayString()) < 0) ? null : _submit,
+            onPressed: _title.text.trim().isEmpty ||
+                    (_dueDate.compareTo(todayString()) < 0) ||
+                    isPastTimeToday(_dueDate, _dueTime)
+                ? null
+                : _submit,
           ),
         ],
       ),

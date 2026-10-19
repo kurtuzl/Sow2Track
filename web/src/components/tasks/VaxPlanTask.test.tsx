@@ -199,6 +199,30 @@ describe('Caretaker → New Task opened from a plan ("Assign to caretaker")', ()
   })
 })
 
+describe('Give a plan to a caretaker (Vaccination & Care) — who is picked in the form', () => {
+  const JUAN: Caretaker = { ...MARIA, id: 'c2', name: 'Juan Cruz', email: 'juan@farm.com' }
+
+  it('one caretaker: already picked in the Who list — no locked box', async () => {
+    withLang(<CreateCaretakerTaskModal chooseFrom={[MARIA]} sows={[AYUN, BELLA]} preset={{ plan: PLAN }} onClose={vi.fn()} onCreated={vi.fn()} />)
+    expect(screen.getByText(en('heatWhoChoose'))).toBeTruthy()
+    expect(screen.queryByTestId('vax-task-assignee')).toBeNull()
+    expect(screen.queryByTestId('who-me')).toBeNull() // the plan is already yours
+    expect(screen.getByTestId('who-c1').getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: en('createTask') }))
+    await waitFor(() => expect(create()).toHaveBeenCalledWith(expect.objectContaining({ assignedTo: 'c1', vaccinationRecordId: 'v1' })))
+  })
+
+  it('several caretakers: nobody picked — Create waits until you choose', async () => {
+    withLang(<CreateCaretakerTaskModal chooseFrom={[MARIA, JUAN]} sows={[AYUN, BELLA]} preset={{ plan: PLAN }} onClose={vi.fn()} onCreated={vi.fn()} />)
+    expect(screen.getByTestId('who-c1').getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByTestId('who-c2').getAttribute('aria-checked')).toBe('false')
+    expect((screen.getByRole('button', { name: en('createTask') }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('who-c2'))
+    fireEvent.click(screen.getByRole('button', { name: en('createTask') }))
+    await waitFor(() => expect(create()).toHaveBeenCalledWith(expect.objectContaining({ assignedTo: 'c2', vaccinationRecordId: 'v1' })))
+  })
+})
+
 describe('Edit Task — a plan task', () => {
   it("shows the plan; sow, category and due date can't change", () => {
     withLang(<EditTaskModal task={planTask()} sows={[AYUN]} caretakers={[MARIA]} onClose={vi.fn()} onUpdated={vi.fn()} />)

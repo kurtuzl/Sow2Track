@@ -132,7 +132,7 @@ void main() {
     final sow = Sow.fromJson({'id': 'sow-1', 'tagId': 'BELLA', 'breed': 'L', 'status': 'Open', 'assignedTo': 'c1'});
     expect(heatCheckSowIneligibility(sow, null, SowStage.awaiting), isNull);
     expect(heatCheckSowIneligibility(sow, 'c1', SowStage.awaiting), isNull);
-    expect(heatCheckSowIneligibility(sow, 'c2', SowStage.awaiting), 'sowNotThisCaretaker');
+    expect(heatCheckSowIneligibility(sow, 'c2', SowStage.awaiting), isNull);
     expect(heatCheckSowIneligibility(sow, null, SowStage.none), 'heatSowNotWaiting');
 
     final task = Task.fromJson({
@@ -266,7 +266,7 @@ void main() {
     final cora = Sow.fromJson({'id': 's2', 'tagId': 'CORA', 'breed': 'L', 'status': 'Open', 'assignedTo': 'c1'});
     final juan = Caretaker.fromJson({'id': 'c1', 'email': 'j@farm.com', 'name': 'Juan', 'status': 'active', 'ownerId': 'o'});
     var selected = <String>[];
-    var who = 'caretaker';
+    String? who;
     await tester.pumpWidget(_wrap(StatefulBuilder(
       builder: (context, setState) => HeatCheckTaskFields(
         sows: [bella, cora],
@@ -286,11 +286,12 @@ void main() {
     await tester.tap(find.byKey(const Key('heatSow-s1')));
     await tester.pumpAndSettle();
     expect(selected, ['s1']);
-    expect(find.text('Juan (her caretaker)'), findsOneWidget);
+    // Who: Me (default) or any caretaker.
+    expect(find.byKey(const Key('who-me')), findsOneWidget);
     expect(find.byKey(const Key('heatWindowHint')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('heatWho-me')));
+    await tester.tap(find.byKey(const Key('who-c1')));
     await tester.pumpAndSettle();
-    expect(who, 'me');
+    expect(who, 'c1');
   });
 
   test('reminder line (same as Web) and the reminder time', () {

@@ -163,6 +163,8 @@ Future<({_FakeTaskApi tasks, _FakeVaxApi vax})> _open(
   WidgetTester tester, {
   List<VaccinationRecord>? plans,
   VaccinationRecord? fromPlan,
+  /// "Give to caretaker" on a plan: pick who in the sheet.
+  List<Caretaker>? giveTo,
 }) async {
   tester.view.physicalSize = const Size(900, 2600);
   tester.view.devicePixelRatio = 1;
@@ -189,11 +191,13 @@ Future<({_FakeTaskApi tasks, _FakeVaxApi vax})> _open(
         home: Builder(
           builder: (context) => Scaffold(
             body: TextButton(
-              onPressed: () => openCreateTaskForCaretakerSheet(
-                context,
-                _maria(),
-                plan: fromPlan,
-              ),
+              onPressed: () => giveTo != null
+                  ? openGiveCareSheet(context, caretakers: giveTo, plan: fromPlan ?? _plan())
+                  : openCreateTaskForCaretakerSheet(
+                      context,
+                      _maria(),
+                      plan: fromPlan,
+                    ),
               child: const Text('open'),
             ),
           ),
@@ -270,6 +274,34 @@ void main() {
       expect(apis.tasks.creates.single['category'], 'vaccination');
       expect(apis.tasks.creates.single['vaccinationRecordId'], 'v1');
       expect(apis.tasks.creates.single['dueDate'], '2026-12-04');
+    });
+  });
+
+  group('Give a plan to a caretaker — who is picked in the same sheet', () {
+    Caretaker juan() => Caretaker.fromJson({'id': 'c2', 'ownerId': 'owner-1', 'email': 'juan@farm.com', 'name': 'Juan Cruz', 'status': 'active', 'farmId': 'farm-1'});
+
+    testWidgets('one caretaker: already picked in the Who list — no locked box', (tester) async {
+      final apis = await _open(tester, giveTo: [_maria()]);
+      expect(find.text(_en('heatWhoChoose')), findsWidgets);
+      expect(find.byKey(const Key('vaxTaskAssignee')), findsNothing);
+      expect(find.byKey(const Key('who-me')), findsNothing); // the plan is already yours
+      expect(find.descendant(of: find.byKey(const Key('who-c1')), matching: findLucide(Lucide.circleDot)), findsOneWidget);
+      await _submit(tester);
+      expect(apis.tasks.creates.single['assignedTo'], 'c1');
+      expect(apis.tasks.creates.single['vaccinationRecordId'], 'v1');
+    });
+
+    testWidgets('several caretakers: nobody picked — Create waits until you choose', (tester) async {
+      final apis = await _open(tester, giveTo: [_maria(), juan()]);
+      expect(find.descendant(of: find.byKey(const Key('who-c1')), matching: findLucide(Lucide.circleDot)), findsNothing);
+      expect(find.descendant(of: find.byKey(const Key('who-c2')), matching: findLucide(Lucide.circleDot)), findsNothing);
+      await _submit(tester);
+      expect(apis.tasks.creates, isEmpty);
+      await tester.ensureVisible(find.byKey(const Key('who-c2')));
+      await tester.tap(find.byKey(const Key('who-c2')));
+      await tester.pumpAndSettle();
+      await _submit(tester);
+      expect(apis.tasks.creates.single['assignedTo'], 'c2');
     });
   });
 

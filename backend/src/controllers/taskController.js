@@ -85,13 +85,6 @@ const withTransaction = async (fn) => {
   }
 };
 
-/** The sow's current caretaker assignment (sows.assigned_to), or null. */
-const sowAssignedTo = async (sowId) => {
-  if (!sowId) return null;
-  const { rows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [sowId]);
-  return rows[0]?.assigned_to ?? null;
-};
-
 // A row belongs to the request's active farm.
 const inFarm = (row, req) =>
   row && row.farm_id === req.farmId && row.owner_id === req.user.uid;
@@ -238,18 +231,10 @@ const assertCaretakerInFarm = async (caretakerId, req) => {
   return isCaretakerAssignable(rows[0], req);
 };
 
-// Pure: true when a task is visible to `caretakerId` — directly assigned to
-// them, OR (only when NOT explicitly assigned to anyone) tied to a sow of
-// theirs (`sowIsMine`, resolved by the caller). Delegates to the shared,
-// centralized rule in utils/caretakerAccess.js — Phase 1 of the Caretaker
-// Access redesign fixed this to no longer leak visibility of a task
-// explicitly assigned to a DIFFERENT caretaker just because its sow belongs
-// to the caller (see that module's own doc comment). Kept at this
-// (task, caretakerId, sowIsMine) signature — a bare caretaker id, not an
-// object — for backward compatibility with this file's existing call sites
-// and tests. Exported for unit tests.
-const isTaskVisibleToCaretaker = (row, caretakerId, sowIsMine) =>
-  sharedIsTaskVisibleToCaretaker(row, { id: caretakerId }, sowIsMine);
+// Pure: true when a task is given to `caretakerId` — the shared rule in
+// utils/caretakerAccess.js (no sow assignment any more). The third argument is
+// ignored (kept for existing call sites and tests). Exported for unit tests.
+const isTaskVisibleToCaretaker = (row, caretakerId) => sharedIsTaskVisibleToCaretaker(row, { id: caretakerId });
 
 // Resolves the caller's active caretaker relationship and verifies a single
 // task both belongs to their farm and is visible to them under the same rule
@@ -263,13 +248,7 @@ const resolveMyVisibleTask = async (req, taskId) => {
   const row = rows[0];
   if (!row || row.farm_id !== caretaker.farm_id) return null;
 
-  let sowIsMine = false;
-  if (row.sow_id) {
-    const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [row.sow_id]);
-    sowIsMine = Boolean(sowRows[0]) && sowRows[0].assigned_to === caretaker.id;
-  }
-
-  if (!isTaskVisibleToCaretaker(row, caretaker.id, sowIsMine)) return null;
+  if (!isTaskVisibleToCaretaker(row, caretaker.id)) return null;
   return { caretaker, row };
 };
 
@@ -576,16 +555,11 @@ const createTask = async (req, res) => {
         });
       }
       if (!sowId) sowId = record.sow_id;
-      const sowCaretaker = await sowAssignedTo(sowId);
-      // No assignee chosen: it goes to the sow's own (active) caretaker.
-      if (!assignedTo && sowCaretaker && (await assertCaretakerInFarm(sowCaretaker, req))) {
-        assignedTo = sowCaretaker;
-      }
+      // The Owner picks who does it (any active caretaker of the farm).
       const invalid = validateVaccinationRecordTask({
         category: body.category === undefined ? VACCINATION_CATEGORY : category,
         sowId,
         assignedTo,
-        sowAssignedTo: sowCaretaker,
         record,
       });
       if (invalid) return res.status(400).json({ success: false, message: invalid });
@@ -605,12 +579,7 @@ const createTask = async (req, res) => {
     } else if (body.action === HEAT_CHECK_ACTION) {
       // Heat Check task — for a sow waiting for her pregnancy check; the
       // sow's caretaker, or nobody (the Owner's own).
-      const invalid = validateHeatCheckTask({
-        category,
-        sowId,
-        assignedTo,
-        sowAssignedTo: await sowAssignedTo(sowId),
-      });
+      const invalid = validateHeatCheckTask({ category, sowId, assignedTo });
       if (invalid) return res.status(400).json({ success: false, message: invalid });
       if (!(await waitingBreedingOf(sowId))) {
         return res.status(400).json({ success: false, message: NOT_WAITING_MESSAGE });
@@ -628,7 +597,6 @@ const createTask = async (req, res) => {
         category,
         sowId,
         assignedTo,
-        sowAssignedTo: await sowAssignedTo(sowId),
         // The Owner may keep one for themselves (they can assess any sow).
         ownerOwn: !assignedTo,
       });
@@ -712,7 +680,7 @@ const updateTask = async (req, res) => {
     // A plan's task: its sow, category and due date come from the plan.
     const forPlan = isVaccinationRecordTask(current);
     if (forPlan) {
-      const invalid = vaccinationRecordTaskEditError(body, current, await sowAssignedTo(current.sow_id));
+      const invalid = vaccinationRecordTaskEditError(body, current);
       if (invalid) return res.status(400).json({ success: false, message: invalid });
     } else if (body.category === VACCINATION_CATEGORY) {
       // That category is only for a task made for a plan.
@@ -813,7 +781,6 @@ const updateTask = async (req, res) => {
             category: finalCategory,
             sowId: finalSowId,
             assignedTo: finalAssignedTo,
-            sowAssignedTo: await sowAssignedTo(finalSowId),
           });
           if (invalid) return res.status(400).json({ success: false, message: invalid });
           if (finalSowId !== current.sow_id && !(await waitingBreedingOf(finalSowId))) {
@@ -824,7 +791,6 @@ const updateTask = async (req, res) => {
             category: finalCategory,
             sowId: finalSowId,
             assignedTo: finalAssignedTo,
-            sowAssignedTo: await sowAssignedTo(finalSowId),
             // The Owner may keep it (or take it back) for themselves.
             ownerOwn: !finalAssignedTo && current.action === HEALTH_ASSESSMENT_ACTION,
           });
@@ -906,66 +872,6 @@ const updateTask = async (req, res) => {
         });
       } catch (notifyError) {
         console.error(notifyError);
-      }
-    }
-
-    // A task is visible to a Caretaker via EITHER a direct assignedTo match
-    // OR being tied to one of their own assigned sows (isTaskVisibleToCaretaker
-    // above) — so changing sowId alone can silently add/remove a DIFFERENT
-    // Caretaker's visibility into this task, independent of assignedTo. Only
-    // runs when sowId was actually part of this request AND its value really
-    // changed (a no-op re-save of the same sowId must not notify anyone).
-    // `alreadyHandled` excludes whoever the two assignedTo-based branches
-    // above already notified (or who already holds the assignment and so
-    // already always sees this task) — a Caretaker who is both the task's
-    // direct assignee AND the old/new sow's caretaker must not get a second,
-    // redundant notification for the same event.
-    // (Not for the Owner's own Health Assessment task — no caretaker sees it.)
-    const ownersOwnAssessmentTask = isHealthAssessmentTask(saved) && !finalAssignedTo;
-    if (nextSowId !== undefined && !ownersOwnAssessmentTask) {
-      const oldSowId = current.sow_id ?? null;
-      const newSowId = nextSowId;
-      if (oldSowId !== newSowId) {
-        const resolveSowCaretaker = async (sowId) => {
-          if (!sowId) return null;
-          const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [sowId]);
-          return sowRows[0]?.assigned_to ?? null;
-        };
-        const [oldSowCaretaker, newSowCaretaker] = await Promise.all([
-          resolveSowCaretaker(oldSowId),
-          resolveSowCaretaker(newSowId),
-        ]);
-
-        if (oldSowCaretaker !== newSowCaretaker) {
-          const alreadyHandled = new Set([previousAssignedTo, finalAssignedTo].filter(Boolean));
-
-          if (oldSowCaretaker && !alreadyHandled.has(oldSowCaretaker)) {
-            try {
-              await notifyCaretaker(oldSowCaretaker, req.farmId, "taskUnassigned", {
-                taskTitle: titleForNotify,
-                sowId: oldSowId,
-                taskCategory: saved.category,
-                taskAction: saved.action ?? null,
-              });
-            } catch (notifyError) {
-              console.error(notifyError);
-            }
-          }
-
-          if (newSowCaretaker && !alreadyHandled.has(newSowCaretaker)) {
-            try {
-              await notifyCaretaker(newSowCaretaker, req.farmId, "taskAssigned", {
-                taskId: req.params.id,
-                taskTitle: titleForNotify,
-                sowId: newSowId,
-                taskCategory: saved.category,
-                taskAction: saved.action ?? null,
-              });
-            } catch (notifyError) {
-              console.error(notifyError);
-            }
-          }
-        }
       }
     }
 
@@ -1186,16 +1092,9 @@ const getMyTasks = async (req, res) => {
     // utils/caretakerAccess.js's isTaskVisibleToCaretaker exactly. A task the
     // Owner explicitly assigned to a DIFFERENT caretaker must never become
     // visible here just because its sow happens to be assigned to the caller.
+    // The tasks given to them (their own are saved under their name too).
     const { rows } = await pool.query(
-      `SELECT ${SELECT_COLUMNS} FROM tasks
-       WHERE farm_id = $1
-         AND (
-           assigned_to = $2
-           OR (assigned_to IS NULL AND (action IS NULL OR action NOT IN ('health_assessment', 'heat_check'))
-               -- The Owner's own ("Me") tasks stay the Owner's.
-               AND created_by IS NOT NULL AND created_by IS DISTINCT FROM owner_id
-               AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived))
-         )`,
+      `SELECT ${SELECT_COLUMNS} FROM tasks WHERE farm_id = $1 AND assigned_to = $2`,
       [caretaker.farm_id, caretaker.id]
     );
 
@@ -1249,9 +1148,6 @@ const completeMyTask = async (req, res) => {
     if (isVaccinationRecordTask(row)) {
       // Giving the planned vaccine / medication / practice: the plan is marked
       // done (by this caretaker, with these notes) in the same transaction.
-      if ((await sowAssignedTo(row.sow_id)) !== caretaker.id) {
-        return res.status(403).json({ success: false, message: "This sow is no longer assigned to you." });
-      }
       try {
         saved = await withTransaction(async (client) => {
           await completeLinkedPlan(client, req, row);
@@ -1324,13 +1220,6 @@ const reopenMyTask = async (req, res) => {
       //   the assessment that completed it: flagged undone (current state
       //   only — the row and its history stay, never deleted);
       //   history: an 'undone' entry is appended.
-      // Only while the sow is still assigned to this caretaker.
-      if ((await sowAssignedTo(row.sow_id)) !== caretaker.id) {
-        return res.status(403).json({
-          success: false,
-          message: "This sow is no longer assigned to you.",
-        });
-      }
       const actorName = actingCaretakerName(req);
       saved = await withTransaction(async (client) => {
         await undoTaskAssessment(client, req.params.id, {
@@ -1347,9 +1236,6 @@ const reopenMyTask = async (req, res) => {
       });
     } else if (isVaccinationRecordTask(row)) {
       // Undo: the plan is undone too, in the same transaction.
-      if ((await sowAssignedTo(row.sow_id)) !== caretaker.id) {
-        return res.status(403).json({ success: false, message: "This sow is no longer assigned to you." });
-      }
       try {
         saved = await withTransaction(async (client) => {
           await undoLinkedPlan(client, row);
@@ -1427,11 +1313,11 @@ const createMyTask = async (req, res) => {
 
     let sowId = null;
     if (body.sowId) {
-      const { rows: sowRows } = await pool.query(`SELECT farm_id, assigned_to FROM sows WHERE id = $1`, [
+      const { rows: sowRows } = await pool.query(`SELECT farm_id, archived FROM sows WHERE id = $1`, [
         body.sowId,
       ]);
       const sowRow = sowRows[0];
-      const isMySow = Boolean(sowRow) && sowRow.farm_id === caretaker.farm_id && sowRow.assigned_to === caretaker.id;
+      const isMySow = Boolean(sowRow) && sowRow.farm_id === caretaker.farm_id && !sowRow.archived;
       if (!isMySow) {
         return res.status(400).json({ success: false, message: "Sow not found." });
       }
@@ -1556,12 +1442,11 @@ const updateMyTask = async (req, res) => {
       if (body.sowId === null || body.sowId === "") {
         nextSowId = null;
       } else {
-        const { rows: sowRows } = await pool.query(`SELECT farm_id, assigned_to FROM sows WHERE id = $1`, [
+        const { rows: sowRows } = await pool.query(`SELECT farm_id, archived FROM sows WHERE id = $1`, [
           body.sowId,
         ]);
         const sowRow = sowRows[0];
-        const isMySow =
-          Boolean(sowRow) && sowRow.farm_id === caretaker.farm_id && sowRow.assigned_to === caretaker.id;
+        const isMySow = Boolean(sowRow) && sowRow.farm_id === caretaker.farm_id && !sowRow.archived;
         if (!isMySow) {
           return res.status(400).json({ success: false, message: "Sow not found." });
         }

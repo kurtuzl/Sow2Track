@@ -8,6 +8,11 @@ import '../shared/widgets/snack.dart';
 import '../state/pregnancy_check_controller.dart';
 import 'heat_check_sheet.dart';
 import 'pregnancy_check_panel.dart' show HeatCheckInput;
+import '../shared/widgets/already_checked_dialog.dart';
+import '../core/date_utils.dart';
+import '../state/auth_controller.dart';
+
+import 'package:provider/provider.dart';
 
 /// "Record heat check" for THIS sow, right where you are (the calendar) —
 /// not a jump to a list where you'd have to find her again. The sheet's
@@ -19,6 +24,22 @@ Future<void> recordHeatCheckFor(
   required PregnancyCheckController checks,
   Future<void> Function()? onRecorded,
 }) async {
+  // Someone already checked her today: ask before a second one.
+  final today = todayString();
+  final todays = checks.checks
+      .where((c) => c.breedingId == breeding.id && c.checkDate == today)
+      .lastOrNull;
+  if (todays != null) {
+    final uid = context.read<AuthController?>()?.uid;
+    final ok = await confirmAlreadyCheckedToday(
+      context,
+      sow: breeding.sowNumber,
+      byName: todays.checkedByName,
+      byMe: uid != null && todays.checkedByUid == uid,
+      heat: true,
+    );
+    if (!ok || !context.mounted) return;
+  }
   final input = await showAppBottomSheet<HeatCheckInput>(
     context,
     title: '${context.tRead('recordHeatCheck')} · ${breeding.sowNumber}',

@@ -439,17 +439,41 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
         ),
       );
 
-  Widget _editButton() => TextButton.icon(
-        onPressed: _startEditAction,
-        style: TextButton.styleFrom(
-          padding: EdgeInsets.zero,
-          minimumSize: Size.zero,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          foregroundColor: AppColors.neutral500,
-        ),
-        icon: const LucideIcon(Lucide.pencil, size: 12),
-        label: Text(context.t('edit'), style: const TextStyle(fontSize: 12)),
+  Widget _editButton() => _smallAction(
+        key: const Key('editAction'),
+        icon: Lucide.pencil,
+        label: context.t('edit'),
       );
+
+  /// The follow-up's one button style (Record action / Edit).
+  Widget _smallAction({required Key key, required LucideGlyph icon, required String label}) =>
+      OutlinedButton.icon(
+        key: key,
+        onPressed: _startEditAction,
+        icon: LucideIcon(icon, size: 14),
+        label: Text(label),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.emerald700,
+          backgroundColor: AppColors.white,
+          side: const BorderSide(color: AppColors.emerald200),
+          minimumSize: const Size(0, 32),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.compact,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        ),
+      );
+
+  /// "What was done" — the Owner can change any; a caretaker only writes
+  /// it when it's empty, or changes their own (the server checks too).
+  bool get _canEditAction {
+    if (widget.viewer != HistoryViewer.caretaker) return true;
+    final a = _assessment;
+    if (a.actionTaken.trim().isEmpty) return true;
+    final uid = context.read<AuthController?>()?.uid;
+    return uid != null && a.actionTakenByUid == uid;
+  }
 
   /// Action Taken + Schedule recheck. Normal with nothing recorded: just an
   /// optional "Add a note" link.
@@ -457,7 +481,9 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
     final a = _assessment;
     final isNormal = widget.assessment.riskLevel == HealthAssessment.riskLow;
     final hasAction = a.actionTaken.isNotEmpty;
+    final canEdit = _canEditAction;
     if (isNormal && !_editingAction && !hasAction) {
+      if (!canEdit) return const SizedBox.shrink();
       return Row(
         children: [
           Expanded(child: _label('actionTaken')),
@@ -491,7 +517,7 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
             Row(
               children: [
                 Expanded(child: _label('actionTaken')),
-                if (!_editingAction && hasAction) _editButton(),
+                if (!_editingAction && hasAction && canEdit) _editButton(),
               ],
             ),
             const SizedBox(height: 10),
@@ -508,7 +534,9 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
     // a to-do here.
     final readOnlyNext = recheck?.planFromCard ?? false;
     final total = recheckAvailable && !readOnlyNext ? 2 : 1;
-    final done = (hasAction ? 1 : 0) + (recheckAvailable && !readOnlyNext && _recheckScheduled ? 1 : 0);
+    // "Nothing yet" is written down, but not done.
+    final actionDone = hasAction && !isNothingYetAction(context, a.actionTaken);
+    final done = (actionDone ? 1 : 0) + (recheckAvailable && !readOnlyNext && _recheckScheduled ? 1 : 0);
     final complete = done == total;
 
     return Container(
@@ -549,10 +577,17 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
               children: [
                 Row(
                   children: [
-                    _checkIcon(hasAction),
+                    _checkIcon(actionDone),
                     const SizedBox(width: 8),
                     Expanded(child: _itemTitle('followUpWhatWasDone')),
-                    if (!_editingAction && hasAction) _editButton(),
+                    if (!_editingAction && canEdit)
+                      hasAction
+                          ? _editButton()
+                          : _smallAction(
+                              key: const Key('recordAction'),
+                              icon: Lucide.plus,
+                              label: context.t('recordActionButton'),
+                            ),
                   ],
                 ),
                 const SizedBox(height: 8),
@@ -567,28 +602,10 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
                         ..._savedAction(a)
                       else
                         // Not an error — a follow-up not done yet.
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                context.t('actionTakenNotRecorded'),
-                                style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
-                              ),
-                            ),
-                            OutlinedButton.icon(
-                              key: const Key('recordAction'),
-                              onPressed: _startEditAction,
-                              icon: const LucideIcon(Lucide.plus, size: 16),
-                              label: Text(context.t('recordActionButton')),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.emerald700,
-                                backgroundColor: AppColors.white,
-                                side: const BorderSide(color: AppColors.emerald600),
-                                visualDensity: VisualDensity.compact,
-                                textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                              ),
-                            ),
-                          ],
+                        Text(
+                          context.t('actionTakenNotRecorded'),
+                          key: const Key('actionNotRecorded'),
+                          style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
                         ),
                     ],
                   ),
@@ -702,30 +719,17 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
       ];
 
   List<Widget> _savedAction(HealthAssessment a) {
-    final recordedBy = actionRecordedByText(context, a);
+    final meta = [
+      actionRecordedByText(context, a),
+      if (a.actionTakenAt != null) formatRecentDateTime(context, a.actionTakenAt!),
+    ].where((p) => p.isNotEmpty).join(' · ');
     return [
-      Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const LucideIcon(Lucide.clipboardCheck, size: 16, color: AppColors.emerald600),
-          const SizedBox(width: 8),
-          Expanded(child: SavedActionText(text: a.actionTaken)),
-        ],
-      ),
-      if (recordedBy.isNotEmpty) ...[
-        const SizedBox(height: 8),
+      SavedActionText(text: a.actionTaken),
+      if (meta.isNotEmpty) ...[
+        const SizedBox(height: 6),
         Text(
-          recordedBy,
+          meta,
           key: const Key('actionRecordedBy'),
-          style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-        ),
-      ],
-      if (a.actionTakenAt != null) ...[
-        const SizedBox(height: 2),
-        Text(
-          context.t('actionTakenUpdatedAt', {
-            'when': formatRecentDateTime(context, a.actionTakenAt!),
-          }),
           style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
         ),
       ],

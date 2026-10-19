@@ -270,13 +270,13 @@ void main() {
     expect(find.byKey(const Key('workRecordHeat-b2')), findsOneWidget);
   });
 
-  testWidgets('heat check ✏️: the window is fixed; giving it to her caretaker makes his Heat Check task', (tester) async {
+  testWidgets('heat check ✏️: the window is fixed; giving it to a caretaker makes his Heat Check task', (tester) async {
     await _pump(tester);
     await tester.tap(find.byKey(const Key('workEditHeat-b2-1')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('heatWorkEdit')), findsOneWidget);
     expect(find.textContaining('Check any day: '), findsWidgets);
-    await tester.tap(find.byKey(const Key('heatWorkWho-caretaker')));
+    await tester.tap(find.byKey(const Key('who-c1')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('heatWorkSave')));
     await tester.tap(find.byKey(const Key('heatWorkSave')));

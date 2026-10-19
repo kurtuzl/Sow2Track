@@ -55,7 +55,8 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
   List<String> _sowIds = const [];
   String? _assignedTo;
   String _dueDate = todayString();
-  String _dueTime = '09:00';
+  // 9:00 AM — or, today and that has passed, the next full hour.
+  String _dueTime = isPastTimeToday(todayString(), '09:00') ? nextFullHour() : '09:00';
   bool _saving = false;
   // Health Assessment task (Health Monitoring only, opt-in).
   // On by default: a Health Monitoring task for a caretaker is usually "check
@@ -67,9 +68,9 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
   // Heat Check task(s): sows waiting for their pregnancy check; done by
   // recording the check. No assignee = the Owner's own.
   bool get _heatCheck => _category == TaskCategory.heatCheck;
-  // Her caretaker (or each sow's) or 'me'; the due date follows her window
-  // until the Owner changes it.
-  String _heatWho = 'caretaker';
+  // Who checks her: any active caretaker, or null = Me (Owner). The due date
+  // follows her window until the Owner changes it.
+  String? _heatWho;
   bool _dueTouched = false;
   // Heat shows best in the morning, at feeding — 7:00 AM unless changed.
   bool _timeTouched = false;
@@ -227,17 +228,15 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
     }
   }
 
-  /// Heat Check: one task per sow — her caretaker (or yourself), due on her
+  /// Heat Check: one task per sow — the caretaker picked (or yourself), due on her
   /// own window's first day unless the Owner picked a date.
   Future<void> _submitHeatChecks() async {
     final tasks = context.read<TaskController>();
-    final caretakers = context.read<CaretakerController>();
     final checks = context.read<PregnancyCheckController?>();
     final sows = tasks.activeSows;
     try {
       for (final sowId in _sowIds) {
         final sow = sows.where((s) => s.id == sowId).firstOrNull;
-        final caretaker = caretakers.byId(sow?.assignedTo);
         await tasks.createTasks(
           title: _title.text.trim().isEmpty
               ? context.tRead('heatCheckTaskDefaultTitle', {
@@ -252,12 +251,7 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
           category: TaskCategory.heatCheck,
           description: _description.text,
           sowIds: [sowId],
-          assignedTo:
-              _heatWho == 'caretaker' &&
-                  caretaker != null &&
-                  caretaker.status.wire == 'active'
-              ? caretaker.id
-              : null,
+          assignedTo: _heatWho,
         );
       }
       if (!mounted) return;
@@ -485,22 +479,16 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
                 String short(String d) =>
                     context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
                 // Who gets the reminder, and when, in plain words.
-                final single = _sowIds.length == 1
-                    ? sows.where((s) => s.id == _sowIds.first).firstOrNull
-                    : null;
-                final caretaker = single == null
-                    ? null
-                    : caretakers
-                          .where((c) => c.id == single.assignedTo)
-                          .firstOrNull;
+                final caretaker = caretakers
+                    .where((c) => c.id == _heatWho)
+                    .firstOrNull;
                 String? reminder;
-                if (_heatWho == 'caretaker' && caretaker != null) {
+                if (caretaker != null) {
                   reminder = context.t('remindCaretakerBefore', {
                     'name': caretaker.name,
                     'time': formatTimeString12h(_effectiveTime),
                   });
-                } else if (_taskReminderMinutes != null &&
-                    !(_heatWho == 'caretaker' && single == null)) {
+                } else if (_taskReminderMinutes != null) {
                   final parts = _effectiveTime
                       .split(':')
                       .map(int.parse)
@@ -598,6 +586,11 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
             const SizedBox(height: 8),
             FieldNote(key: const Key('taskPastDue'), tone: NoteTone.error, text: context.t('dueDateFromToday')),
           ],
+          // Today, at a time that has already passed.
+          if (isPastTimeToday(_effectiveDue(heatChecks), _effectiveTime)) ...[
+            const SizedBox(height: 8),
+            FieldNote(key: const Key('taskPastTime'), tone: NoteTone.error, text: context.t('pickLaterTime')),
+          ],
           StillNeeded(items: [
             if (!_healthAssessment && !_heatCheck && _title.text.trim().isEmpty) context.t('taskTitleLabel'),
             if ((_healthAssessment || _heatCheck) && _sowIds.isEmpty) context.t('sow'),
@@ -612,7 +605,8 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
                     (_healthAssessment &&
                         healthAssessmentTaskError(context.read<TaskController>().activeSows, _sowIds, _assignedTo) !=
                             null) ||
-                    _effectiveDue(heatChecks).compareTo(todayString()) < 0
+                    _effectiveDue(heatChecks).compareTo(todayString()) < 0 ||
+                    isPastTimeToday(_effectiveDue(heatChecks), _effectiveTime)
                 ? null
                 : _submit,
           ),

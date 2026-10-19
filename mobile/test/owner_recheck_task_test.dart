@@ -31,6 +31,7 @@ import 'package:mobile/state/task_controller.dart';
 import 'package:mobile/tasks/tasks_screen.dart';
 
 import 'test_helpers/fake_auth.dart';
+import 'test_helpers/lucide_finder.dart';
 
 Future<String?> _noToken() async => null;
 
@@ -186,29 +187,34 @@ Future<(_FakeTaskApi, List<Object?>)> _pumpTasks(WidgetTester tester) async {
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
-  testWidgets('"Who will do it?": the caretaker by default; Me (Owner) makes it yours — "Assigned to You"', (tester) async {
+  testWidgets('"Who will do it?": Me (Owner) by default, or any caretaker — "Assigned to You"', (tester) async {
     final assignTos = await _pumpView(
       tester,
-      const AssessmentRecheckState(canSchedule: true, today: '2026-10-12', caretakerName: 'Kurtaker', canAssignToMe: true),
+      const AssessmentRecheckState(
+        canSchedule: true,
+        today: '2026-10-12',
+        caretakers: [(id: 'c1', name: 'Kurtaker')],
+        canAssignToMe: true,
+      ),
     );
     await _tap(tester, find.byKey(const Key('scheduleRecheck')));
-    expect(find.text('Kurtaker (Caretaker)'), findsOneWidget);
-    expect(tester.widget<ChoiceChip>(find.byKey(const Key('recheckWho-caretaker'))).selected, isTrue);
-    await _tap(tester, find.byKey(const Key('recheckWho-me')));
+    expect(find.text('Kurtaker'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('who-me')), matching: findLucide(Lucide.circleDot)), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('who-c1')), matching: findLucide(Lucide.circleDot)), findsNothing);
     await _tap(tester, find.byKey(const Key('confirmScheduleRecheck')));
     expect(assignTos, ['me']);
     expect(find.text('Assigned to You'), findsOneWidget);
   });
 
-  testWidgets('no caretaker on the sow: only "Me (Owner)", selected', (tester) async {
+  testWidgets('no caretakers on the farm: only "Me (Owner)", selected', (tester) async {
     final assignTos = await _pumpView(
       tester,
-      const AssessmentRecheckState(canSchedule: true, reason: 'noCaretaker', today: '2026-10-12', canAssignToMe: true),
+      const AssessmentRecheckState(canSchedule: true, today: '2026-10-12', canAssignToMe: true),
     );
     await _tap(tester, find.byKey(const Key('scheduleRecheck')));
-    expect(find.byKey(const Key('recheckWho-caretaker')), findsNothing);
-    expect(tester.widget<ChoiceChip>(find.byKey(const Key('recheckWho-me'))).selected, isTrue);
-    expect(find.text("This sow has no caretaker, so you'll do the recheck."), findsOneWidget);
+    expect(find.byKey(const Key('who-c1')), findsNothing);
+    expect(find.descendant(of: find.byKey(const Key('who-me')), matching: findLucide(Lucide.circleDot)), findsOneWidget);
+    expect(find.text("No caretakers on the farm yet, so you'll do the check."), findsOneWidget);
     await _tap(tester, find.byKey(const Key('confirmScheduleRecheck')));
     expect(assignTos, ['me']);
   });

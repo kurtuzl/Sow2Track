@@ -14,8 +14,11 @@ interface FieldsProps {
   sows: Sow[]
   /** For the "Assigned to" line. */
   caretakers: Pick<Caretaker, 'id' | 'name'>[]
-  /** Caretaker card: only that caretaker's sows. */
+  /** Caretaker card: the caretaker it's made for (shown locked). */
   fixedCaretakerId?: string
+  /** Shown where "Assigned to" goes, instead of the locked box — e.g. the
+   *  "Who will do it?" list when the caretaker is picked here. */
+  whoSlot?: ReactNode
   /** Opened from a plan: its sow and the plan are fixed. */
   lockedPlan?: VaccinationRecord | null
   /** Each sow's stage, shown next to her name (In Gestation / Lactating). */
@@ -29,13 +32,14 @@ interface FieldsProps {
 }
 
 /** The "Vaccination, Medication & Practice" task: pick a sow that has open
- *  planned care, then one or more of her plans (one task per plan). Only sows with plans (and a
- *  caretaker) are offered; the task goes to that sow's caretaker, and its
- *  due date is the plan's date. */
+ *  planned care, then one or more of her plans (one task per plan). Any sow
+ *  of the farm with plans is offered; the task goes to the caretaker it's
+ *  being made for (no sow assignment any more), due on the plan's date. */
 export function VaxPlanTaskFields({
   sows,
   caretakers,
   fixedCaretakerId,
+  whoSlot,
   lockedPlan,
   stageOf,
   sowId,
@@ -66,22 +70,14 @@ export function VaxPlanTaskFields({
     return map
   }, [plans, lockedPlan])
 
-  // Every sow with planned care is listed (on the Caretaker card: that
-  // caretaker's sows). One can be picked only when she has a caretaker and
-  // at least one plan with a date; otherwise she's greyed out with why.
+  // Every sow with planned care is listed. One can be picked when she has at
+  // least one plan with a date; otherwise she's greyed out with why.
   const today = getTodayString()
   const isDated = (p: VaccinationRecord) => Boolean(p.scheduledDate)
-  const listed = sows.filter(
-    (s) => !s.archived && plansBySow.has(s.id) && (!fixedCaretakerId || s.assignedTo === fixedCaretakerId),
-  )
+  const listed = sows.filter((s) => !s.archived && plansBySow.has(s.id))
   const whyNot = (s: Sow): string | null =>
-    !s.assignedTo
-      ? t('vaxTaskSowNoCaretaker')
-      : !(plansBySow.get(s.id) ?? []).some(isDated)
-        ? t('vaxTaskSowOnlyWaiting')
-        : null
+    !(plansBySow.get(s.id) ?? []).some(isDated) ? t('vaxTaskSowOnlyWaiting') : null
   const eligible = listed.filter((s) => whyNot(s) === null)
-  const anyWithoutCaretaker = listed.some((s) => !s.assignedTo)
   const sow = sows.find((s) => s.id === sowId)
   const sowPlans = plansBySow.get(sowId) ?? []
   // Plans that can be ticked (waiting ones have no date yet).
@@ -91,7 +87,8 @@ export function VaxPlanTaskFields({
   const toggle = (p: VaccinationRecord) =>
     // Keep them in the list's (date) order.
     onPlansChange(isTicked(p) ? selected.filter((x) => x.id !== p.id) : sowPlans.filter((x) => x.id === p.id || isTicked(x)))
-  const caretakerName = caretakers.find((c) => c.id === sow?.assignedTo)?.name ?? null
+  // Who it's for: the caretaker it's being made for.
+  const caretakerName = caretakers.find((c) => c.id === fixedCaretakerId)?.name ?? null
   const loading = plans === null && !lockedPlan
 
   return (
@@ -140,23 +137,18 @@ export function VaxPlanTaskFields({
                 )
               })}
             </select>
-            {eligible.length === 0 ? (
+            {eligible.length === 0 && (
               <p data-testid="vax-task-none-ready" className="mt-1.5 text-xs text-amber-700">
                 {t('vaxTaskNoneReady')}
               </p>
-            ) : (
-              anyWithoutCaretaker && (
-                <p data-testid="vax-task-caretaker-hint" className="mt-1.5 text-xs text-neutral-500">
-                  {t('vaxTaskNoCaretakerHint')}
-                </p>
-              )
             )}
           </>
         )}
       </div>
 
-      {/* Assigned to — always the sow's own caretaker (locked, like Sow). */}
-      {sow?.assignedTo && (
+      {sow && whoSlot}
+      {/* Assigned to — the caretaker it's being made for (locked, like Sow). */}
+      {sow && !whoSlot && fixedCaretakerId && (
         <div data-testid="vax-task-assignee">
           <span className="mb-1.5 block text-sm font-medium text-neutral-700">{t('vaxTaskAssignedToLabel')}</span>
           <div className="flex items-center gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-800">
@@ -164,7 +156,6 @@ export function VaxPlanTaskFields({
             <User className="size-3.5 flex-shrink-0 text-teal-700" />
             <span className="font-medium">{caretakerName ?? t('caretakerRoleWord')}</span>
           </div>
-          <p className="mt-1 text-xs text-neutral-500">{t('vaxTaskAssignedToHint', { sow: sow.tagId })}</p>
         </div>
       )}
 

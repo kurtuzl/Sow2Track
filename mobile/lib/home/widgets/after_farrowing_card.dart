@@ -8,7 +8,6 @@ import '../../core/vaccination_timeline.dart'
     show plannedWeaningDays, vaxAddDays, vaxDaysBetween;
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
-import '../../models/caretaker.dart';
 import '../../models/sow.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/card_info_row.dart';
@@ -145,15 +144,21 @@ class AfterFarrowingCard extends StatelessWidget {
         ? _tones.today
         : _tones.onTrack;
     final pct = ((day / total) * 100).round().clamp(0, 100);
-    // Who looks after her.
-    final caretakerName = context
-        .watch<CaretakerController?>()
-        ?.caretakers
-        .where(
-          (c) => c.status == CaretakerStatus.active && c.id == sow.assignedTo,
-        )
-        .firstOrNull
-        ?.name;
+    // Who farrowed her: the caretaker who recorded it (any may, once she
+    // was close), else the one it was given to; you otherwise. Same as Web.
+    final farrowedBy = breeding.farrowedBy;
+    final caretakerName =
+        (farrowedBy != null &&
+                farrowedBy.role == 'Caretaker' &&
+                farrowedBy.name.isNotEmpty
+            ? farrowedBy.name
+            : null) ??
+        context
+            .watch<CaretakerController?>()
+            ?.caretakers
+            .where((c) => c.id == breeding.farrowingCaretakerId)
+            .firstOrNull
+            ?.name;
     // Born today: piglets can't be weaned on the day they're born.
     final bornToday = farrowed.compareTo(today) >= 0;
     return Container(
@@ -339,7 +344,7 @@ class AfterFarrowingCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                // Who looks after her — same look as "Farrows her".
+                // Who farrowed her — same look as "Farrows her".
                 CardInfoRow(
                   key: Key('afterFarrowingWho-${breeding.id}'),
                   icon: Lucide.user,
@@ -347,9 +352,7 @@ class AfterFarrowingCard extends StatelessWidget {
                       ? AppColors.emerald600
                       : AppColors.neutral400,
                   label: context.t('afCaredByLabel'),
-                  value: caretakerName != null
-                      ? context.t('heatWhoHer', {'name': caretakerName})
-                      : '${context.t('heatWhoNobody')} · ${context.t('heatNoCaretakerNote')}',
+                  value: caretakerName ?? context.t('heatWhoNobody'),
                   valueColor: caretakerName != null
                       ? AppColors.emerald700
                       : AppColors.neutral900,

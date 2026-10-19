@@ -3,8 +3,11 @@ import { useLanguage } from '../../hooks/useLanguage'
 import { formatReadableDate } from '../../lib/dates'
 import type { OpenHeatTask } from '../../lib/pregnancyCheck'
 import type { Caretaker, Sow } from '../../lib/types'
+import { WhoPicker } from './WhoPicker'
 
-export type HeatWho = 'caretaker' | 'me'
+/** Who will do it: '' = Me (the Owner), else a caretaker's id (any active
+ *  caretaker of the farm — no sow assignment any more). */
+export type HeatWho = string
 
 interface HeatCheckTaskFieldsProps {
   /** Sows waiting for their pregnancy check (the only ones a Heat Check task
@@ -23,8 +26,8 @@ interface HeatCheckTaskFieldsProps {
 }
 
 /** Heat Check task: the sow first (only sows waiting for their check; one
- *  with an open Heat Check task can't be picked), then who will do it —
- *  her caretaker (or each sow's) or Me (Owner). */
+ *  with an open Heat Check task can't be picked), then who will do it — Me
+ *  (Owner) or any caretaker. */
 export function HeatCheckTaskFields({
   sows,
   caretakers,
@@ -39,38 +42,12 @@ export function HeatCheckTaskFields({
 }: HeatCheckTaskFieldsProps) {
   const { t, language } = useLanguage()
   const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
-  const caretakerOf = (sow: Sow) =>
-    caretakers.find((c) => c.id === sow.assignedTo && c.status === 'active') ?? null
   const selected = sows.filter((s) => selectedSowIds.includes(s.id))
-  const withCaretaker = selected.filter((s) => caretakerOf(s))
-  const single = selected.length === 1 ? selected[0] : null
+  const active = caretakers.filter((c) => c.status === 'active').map((c) => ({ id: c.id, name: c.name }))
 
   function toggle(id: string) {
     onSelect(selectedSowIds.includes(id) ? selectedSowIds.filter((x) => x !== id) : [...selectedSowIds, id])
   }
-
-  const radio = (value: HeatWho, label: string, disabled = false) => (
-    <button
-      key={value}
-      type="button"
-      disabled={disabled}
-      onClick={() => onWho(value)}
-      aria-pressed={who === value}
-      data-testid={`heat-who-${value}`}
-      className={`flex items-center gap-2 rounded-xl border-2 px-3.5 py-2.5 text-left text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
-        who === value ? 'border-emerald-600 bg-emerald-50 text-emerald-800' : 'border-neutral-200 text-neutral-700'
-      }`}
-    >
-      <span
-        className={`flex size-4 flex-shrink-0 items-center justify-center rounded-full border-2 ${
-          who === value ? 'border-emerald-600 bg-emerald-600' : 'border-neutral-300'
-        }`}
-      >
-        {who === value && <span className="size-1.5 rounded-full bg-white" />}
-      </span>
-      {label}
-    </button>
-  )
 
   return (
     <div className="space-y-5" data-testid="heat-check-task-fields">
@@ -87,19 +64,15 @@ export function HeatCheckTaskFields({
             {sows.map((sow) => {
               const open = openTasks.find((o) => o.sowId === sow.id)
               const isSelected = selectedSowIds.includes(sow.id)
-              const caretaker = caretakerOf(sow)
               const day = dayOf(sow.id)
               const line = open
                 ? t('heatCheckTaskExists', {
                     name: open.assignedTo ? open.assigneeName || '—' : t('heatTaskYou'),
                     date: short(open.dueDate),
                   })
-                : [
-                    day !== null ? t('heatCheckDayLine', { day }) : null,
-                    caretaker ? caretaker.name : t(who === 'caretaker' ? 'heatNoCaretakerYou' : 'sowNotAssignedBadge'),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
+                : day !== null
+                  ? t('heatCheckDayLine', { day })
+                  : ''
               return (
                 <li key={sow.id}>
                   <button
@@ -143,24 +116,7 @@ export function HeatCheckTaskFields({
         )}
       </div>
 
-      {selected.length > 0 && (
-      <div>
-        <p className="mb-2 text-sm font-medium text-neutral-700">{t('heatWhoLabel')}</p>
-        <div className="flex flex-wrap gap-2">
-          {radio(
-            'caretaker',
-            single && caretakerOf(single)
-              ? t('heatWhoHer', { name: caretakerOf(single)!.name })
-              : t('heatWhoEach'),
-            selected.length > 0 && withCaretaker.length === 0,
-          )}
-          {radio('me', t('taskWhoMe'))}
-        </div>
-        {who === 'caretaker' && selected.length > withCaretaker.length && (
-          <p className="mt-1.5 text-xs text-neutral-500">{t('heatWhoNoCaretakerNote')}</p>
-        )}
-      </div>
-      )}
+      {selected.length > 0 && <WhoPicker caretakers={active} value={who} onChange={onWho} />}
     </div>
   )
 }

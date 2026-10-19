@@ -16,6 +16,32 @@ String dateString([DateTime? date]) =>
 
 String todayString() => dateString();
 
+/// Now as `HH:mm` in the Philippines.
+String nowTimeString() => DateFormat('HH:mm').format(nowInManila());
+
+/// Past due: an earlier day — or today, once its time has passed.
+bool isPastDue(String date, [String? time]) {
+  final today = todayString();
+  if (date.compareTo(today) < 0) return true;
+  return date == today &&
+      time != null &&
+      time.isNotEmpty &&
+      time.compareTo(nowTimeString()) <= 0;
+}
+
+/// Today, at a time that has already passed (forms can't plan for it).
+bool isPastTimeToday(String date, String? time) =>
+    date == todayString() &&
+    time != null &&
+    time.isNotEmpty &&
+    time.compareTo(nowTimeString()) <= 0;
+
+/// The next full hour today (`HH:00`) — a time that hasn't passed yet.
+String nextFullHour() {
+  final h = nowInManila().hour + 1;
+  return h > 23 ? '23:59' : '${h.toString().padLeft(2, '0')}:00';
+}
+
 DateTime? parseDate(String? value) {
   if (value == null || value.isEmpty) return null;
   if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) {

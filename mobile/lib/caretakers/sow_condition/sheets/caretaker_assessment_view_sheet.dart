@@ -35,6 +35,9 @@ Future<void> openCaretakerAssessmentViewSheet(
         recheck: RecheckActions(
           load: c.api.myRecheck,
           schedule: c.api.scheduleMyRecheck,
+          // The Owner plans her next check — shown, not scheduled here.
+          planFromCard: true,
+          notPlannedKey: 'nextCheckOwnerPlans',
         ),
       );
     },

@@ -7,6 +7,7 @@ import '../../core/errors.dart';
 import '../../core/vaccination_timeline.dart';
 import '../../i18n/t.dart';
 import '../../models/caretaker.dart';
+import '../../tasks/widgets/task_form_fields.dart';
 import '../../models/task.dart';
 import '../../models/vaccination_record.dart';
 import '../../state/task_controller.dart';
@@ -70,14 +71,15 @@ Future<void> openAddVaxRecordSheet(
 /// date respect the record's timing window; the server enforces it anyway.
 ///
 /// [owner] (from my Tasks screen): the sow (fixed) and "Who will do it?" —
-/// her caretaker gets a task for this plan (it then leaves my list).
+/// the caretaker you pick (any active one) gets a task for this plan (it then
+/// leaves my list).
 Future<void> openEditVaxRecordSheet(
   BuildContext context,
   VaccinationRecord record, {
   String? cycleAnchor,
   bool awaitingFarrowing = false,
   String? givenMinDate,
-  ({String sowLabel, Caretaker? caretaker, TaskController tasks})? owner,
+  ({String sowLabel, List<Caretaker> caretakers, TaskController tasks})? owner,
 }) {
   return _showVaxSheet(
     context,
@@ -197,7 +199,7 @@ class _VaxRecordForm extends StatefulWidget {
   });
 
   /// From my Tasks screen: the sow and "Who will do it?".
-  final ({String sowLabel, Caretaker? caretaker, TaskController tasks})? owner;
+  final ({String sowLabel, List<Caretaker> caretakers, TaskController tasks})? owner;
 
   /// Care not on the schedule: the earliest date it can be dated (her
   /// breeding date in gestation, the farrowing date after).
@@ -239,8 +241,16 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
   bool _saving = false;
   String? _nameError;
 
-  /// "Who will do it?" (Tasks screen) — yours unless given to her caretaker.
-  String _who = 'me';
+  /// "Who will do it?" (Tasks screen) — yours (null) unless given to a
+  /// caretaker.
+  String? _who;
+
+  Caretaker? get _picked {
+    for (final c in widget.owner?.caretakers ?? const <Caretaker>[]) {
+      if (c.id == _who && c.status == CaretakerStatus.active) return c;
+    }
+    return null;
+  }
 
   VaccinationRecord? get _existing => widget.record;
   bool get _isEdit => _existing != null;
@@ -447,10 +457,10 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
               );
       }
       controller.upsertLocal(saved);
-      // Given to her caretaker: a task for this plan, due on its date.
+      // Given to a caretaker: a task for this plan, due on its date.
       final owner = widget.owner;
-      final caretaker = owner?.caretaker;
-      if (_isEdit && owner != null && caretaker != null && _who == 'caretaker' && !saved.completed) {
+      final caretaker = _picked;
+      if (_isEdit && owner != null && caretaker != null && !saved.completed) {
         await owner.tasks.taskApi.create(
           title: saved.name,
           description: '',
@@ -480,29 +490,6 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
         isError: true,
       );
     }
-  }
-
-  Widget _whoChip(String value, String label) {
-    final on = _who == value;
-    return InkWell(
-      key: Key('planEditWho-$value'),
-      onTap: _saving ? null : () => setState(() => _who = value),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: on ? AppColors.emerald50 : AppColors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: on ? AppColors.emerald600 : AppColors.neutral200, width: 2),
-        ),
-        child: Text(label,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: on ? AppColors.emerald800 : AppColors.neutral700,
-            )),
-      ),
-    );
   }
 
   @override
@@ -604,22 +591,19 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
           const SizedBox(height: 16),
           _Label(context.t('heatWhoLabel')),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              if (widget.owner!.caretaker != null)
-                _whoChip('caretaker', context.t('heatWhoHer', {'name': widget.owner!.caretaker!.name})),
-              _whoChip('me', context.t('taskWhoMe')),
-            ],
+          CaretakerAssigneeDropdown(
+            caretakers: widget.owner!.caretakers,
+            value: _who,
+            enabled: !_saving,
+            onChanged: (v) => setState(() => _who = v),
           ),
-          if (widget.owner!.caretaker == null) ...[
+          if (!widget.owner!.caretakers.any((c) => c.status == CaretakerStatus.active)) ...[
             const SizedBox(height: 6),
             Text(context.t('heatNoCaretakerNote'),
                 style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
-          ] else if (_who == 'caretaker') ...[
+          ] else if (_picked case final picked?) ...[
             const SizedBox(height: 6),
-            Text(context.t('planGiveNote', {'name': widget.owner!.caretaker!.name}),
+            Text(context.t('planGiveNote', {'name': picked.name}),
                 style: const TextStyle(fontSize: 12, color: AppColors.emerald700)),
           ],
         ],

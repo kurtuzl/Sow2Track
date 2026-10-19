@@ -16,6 +16,13 @@ export const ACTION_QUICK_PICKS: TranslationKey[] = [
 /** "Nothing yet" can't sit with anything that was done. */
 export const NOTHING_YET_KEY: TranslationKey = 'actionPickNothingYet'
 
+/** Only "Nothing yet" — written down, but nothing was done (so the
+ *  follow-up isn't done either). */
+export function isNothingYetAction(text: string, t: T): boolean {
+  const { picks, note } = splitAction(text, ACTION_QUICK_PICKS.map((k) => t(k)))
+  return !note && picks.length === 1 && picks[0] === t(NOTHING_YET_KEY)
+}
+
 /** Between the picks and the free note in the saved text. */
 const NOTE_JOIN = ' — '
 

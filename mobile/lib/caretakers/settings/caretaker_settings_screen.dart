@@ -186,8 +186,16 @@ class _CaretakerSettingsScreenState extends State<CaretakerSettingsScreen> {
               farmName: record.farmName,
               leaveRequest: record.leaveRequest,
               busy: _leaveBusy,
-              onRequestLeave: () =>
-                  _requestLeave(home.sows.length, tasks.activeTasks.length),
+              onRequestLeave: () => _requestLeave(
+                // The farrowings given to them (no sow assignment).
+                home.breedings
+                    .where(
+                      (b) =>
+                          !b.completed && b.farrowingCaretakerId == record.id,
+                    )
+                    .length,
+                tasks.activeTasks.length,
+              ),
               onCancelRequest: _cancelRequest,
             ),
           const SizedBox(height: 24),

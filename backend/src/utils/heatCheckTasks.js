@@ -15,15 +15,12 @@ const NOT_WAITING_MESSAGE = "This sow isn't waiting for a pregnancy check.";
 /** Pure: true for a Heat Check task row (snake_case tasks row). */
 const isHeatCheckTask = (row) => Boolean(row) && row.action === HEAT_CHECK_ACTION;
 
-/** Pure: the shape a Heat Check task must have — Heat Check category, a
- *  related sow, and either the sow's own caretaker or nobody (the Owner's
- *  own). Returns an error message or null. */
-const validateHeatCheckTask = ({ category, sowId, assignedTo, sowAssignedTo }) => {
+/** Pure: the shape a Heat Check task must have — Heat Check category and a
+ *  related sow; given to any active caretaker of the farm (the controller
+ *  checks that), or nobody (the Owner's own). Returns an error message or null. */
+const validateHeatCheckTask = ({ category, sowId }) => {
   if (category !== HEAT_CHECK_CATEGORY) return "A Heat Check task must use the Heat Check category.";
   if (!sowId) return "A Heat Check task needs a related sow.";
-  if (assignedTo && sowAssignedTo !== assignedTo) {
-    return "Assign the Heat Check task to the caretaker responsible for that sow.";
-  }
   return null;
 };
 
@@ -53,7 +50,7 @@ const openHeatCheckTaskOf = async (sowId, exec = pool) => {
 };
 
 /** Every open Heat Check task on the farm (for the forms and cards): who
- *  and when. `caretakerId`: only the ones on that caretaker's sows. */
+ *  and when. `caretakerId`: only the ones given to that caretaker. */
 const listOpenHeatCheckTasks = async (farmId, caretakerId = null, exec = pool) => {
   const { rows } = await exec.query(
     `SELECT t.id, t.sow_id, t.assigned_to, t.due_date::text AS due_date, t.due_time, c.email AS caretaker_email, u.display_name
@@ -61,7 +58,7 @@ const listOpenHeatCheckTasks = async (farmId, caretakerId = null, exec = pool) =
      LEFT JOIN caretakers c ON c.id = t.assigned_to
      LEFT JOIN users u ON u.uid = c.caretaker_uid
      WHERE t.farm_id = $1 AND t.action = 'heat_check' AND NOT t.completed
-       AND ($2::text IS NULL OR t.sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived))`,
+       AND ($2::text IS NULL OR t.assigned_to = $2)`,
     [farmId, caretakerId]
   );
   return rows.map((r) => ({

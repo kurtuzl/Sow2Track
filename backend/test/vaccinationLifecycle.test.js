@@ -293,11 +293,11 @@ test("view-only after weaning: Mark Done, Undo, Edit and Delete are all 409 (Own
     assert.equal(calls.some((c) => /UPDATE|DELETE/.test(c.sql)), false, name);
   }
 
-  // Caretaker endpoint, same rule.
+  // Caretaker endpoint, same rule (a plan given to them).
   const calls = queuePool([
     { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] },
-    { rows: [record()] },
-    { rows: [{ assigned_to: "c1" }] },
+    { rows: [record({ linked_task: { id: "t1", assigned_to: "c1", completed: false } })] },
+    { rows: [{ farm_id: "farm-1", archived: false }] },
   ]);
   const res = makeRes();
   await completeMyRecord({ user: { uid: "cg-1" }, userProfile: { displayName: "Ana" }, params: { id: "v1" }, body: {} }, res);
@@ -720,4 +720,30 @@ test("Weaning is locked like the pen plans (never edited or deleted), and never 
   const previous = [weaning, { type: "sow", timingKey: "4w-af", name: "Hog Cholera Vaccine", category: "vaccine" }];
   const items = rules.previousPlanSuggestions(previous, [weaning], plus(60), TODAY);
   assert.deepEqual(items.map((i) => i.name), ["Hog Cholera Vaccine"]);
+});
+
+test("planned care: a caretaker marks it done only when it's given to them (else the Owner's / the other caretaker's)", async () => {
+  const caretakerRow = { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] };
+  const sowRow = { rows: [{ farm_id: "farm-1", archived: false }] };
+  const req = { user: { uid: "cg-1" }, userProfile: { displayName: "Ana" }, params: { id: "v1" }, body: {} };
+
+  // Not given to anyone: the Owner's.
+  let calls = queuePool([caretakerRow, { rows: [record({ timing_key: "x" })] }, sowRow]);
+  let res = makeRes();
+  await completeMyRecord(req, res);
+  assert.equal(res.statusCode, 403);
+  assert.match(res.body.message, /Owner does this/);
+  assert.equal(calls.some((c) => /UPDATE/.test(c.sql)), false);
+
+  // Given to another caretaker: theirs.
+  calls = queuePool([
+    caretakerRow,
+    { rows: [record({ linked_task: { id: "t1", assigned_to: "c2", assignee_name: "Maria", completed: false } })] },
+    sowRow,
+  ]);
+  res = makeRes();
+  await completeMyRecord(req, res);
+  assert.equal(res.statusCode, 403);
+  assert.match(res.body.message, /given to Maria/);
+  assert.equal(calls.some((c) => /UPDATE/.test(c.sql)), false);
 });

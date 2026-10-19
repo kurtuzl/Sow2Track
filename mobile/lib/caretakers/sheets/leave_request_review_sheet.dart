@@ -22,7 +22,7 @@ import '../../shared/widgets/lucide_icons.dart';
 Future<void> openLeaveRequestReviewSheet(
   BuildContext context, {
   required Caretaker caretaker,
-  required int assignedSowCount,
+  required int farrowingCount,
   required int activeTaskCount,
 }) {
   return showAppBottomSheet<void>(
@@ -30,7 +30,7 @@ Future<void> openLeaveRequestReviewSheet(
     title: context.tRead('leaveRequestReviewTitle'),
     child: _LeaveRequestReviewBody(
       caretaker: caretaker,
-      assignedSowCount: assignedSowCount,
+      farrowingCount: farrowingCount,
       activeTaskCount: activeTaskCount,
     ),
   );
@@ -39,12 +39,12 @@ Future<void> openLeaveRequestReviewSheet(
 class _LeaveRequestReviewBody extends StatefulWidget {
   const _LeaveRequestReviewBody({
     required this.caretaker,
-    required this.assignedSowCount,
+    required this.farrowingCount,
     required this.activeTaskCount,
   });
 
   final Caretaker caretaker;
-  final int assignedSowCount;
+  final int farrowingCount;
   final int activeTaskCount;
 
   @override
@@ -100,7 +100,7 @@ class _LeaveRequestReviewBodyState extends State<_LeaveRequestReviewBody> {
   @override
   Widget build(BuildContext context) {
     final caretaker = widget.caretaker;
-    final hasRisk = widget.assignedSowCount > 0 || widget.activeTaskCount > 0;
+    final hasRisk = widget.farrowingCount > 0 || widget.activeTaskCount > 0;
     final requestedAt = caretaker.leaveRequest?.requestedAt;
 
     return Column(
@@ -149,9 +149,9 @@ class _LeaveRequestReviewBodyState extends State<_LeaveRequestReviewBody> {
           children: [
             Expanded(
               child: _StatBox(
-                value: '${widget.assignedSowCount}',
-                label: context.t('assignedSowsLabel'),
-                emphasize: widget.assignedSowCount > 0,
+                value: '${widget.farrowingCount}',
+                label: context.t('ctFarrowingsLabel'),
+                emphasize: widget.farrowingCount > 0,
               ),
             ),
             const SizedBox(width: 12),
@@ -189,7 +189,7 @@ class _LeaveRequestReviewBodyState extends State<_LeaveRequestReviewBody> {
                   child: Text(
                     context.t('leaveRequestWarningText', {
                       'name': caretaker.name,
-                      'sows': widget.assignedSowCount,
+                      'sows': widget.farrowingCount,
                       'tasks': widget.activeTaskCount,
                     }),
                     style: const TextStyle(fontSize: 12, color: AppColors.red700, height: 1.4),

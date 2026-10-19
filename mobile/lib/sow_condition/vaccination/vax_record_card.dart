@@ -69,6 +69,32 @@ bool viewerCanDoPenPrep(BuildContext context, VaccinationRecord r) {
   );
 }
 
+/// Whether the viewer may mark [r] done (or undo it): the Owner always; a
+/// caretaker only planned care given to them (pen cleaning / pen move: whoever
+/// farrows her) and care they recorded themselves. Same rule as the server.
+bool viewerCanDoPlan(BuildContext context, VaccinationRecord r) {
+  if (!viewerIsCaretaker(context)) return true;
+  if (isPenPrep(type: r.type, timingKey: r.timingKey, name: r.name)) {
+    return viewerCanDoPenPrep(context, r);
+  }
+  // Given to them (while their record loads, a task is taken as theirs —
+  // same as planAssigneeText; the server checks it anyway).
+  final me = context.watch<MyCaretakerController?>()?.record?.id;
+  if (r.task != null) return me == null || r.task!.assignedTo == me;
+  final uid = _viewerUid(context);
+  return uid != null && r.createdByUid == uid;
+}
+
+/// A pen job the viewer can't do: farrowed by another caretaker (else the
+/// Owner farrows her).
+bool penFarrowedByOther(BuildContext context, VaccinationRecord r) {
+  if (!viewerIsCaretaker(context)) return false;
+  final me = context.watch<MyCaretakerController?>()?.record?.id;
+  final breedings = context.watch<MyHomeController?>()?.breedings ?? const [];
+  final farrower = breedings.where((b) => b.id == r.breedingId).firstOrNull?.farrowingCaretakerId;
+  return farrower != null && farrower != me;
+}
+
 /// Whether the viewer may undo [r]'s completion: the Owner, or the caretaker
 /// who marked it done.
 bool viewerCanUndoRecord(BuildContext context, VaccinationRecord r) {
@@ -302,20 +328,20 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                       children: [
                         Row(
                           children: [
-                            Container(
-                              width: 26,
-                              height: 26,
-                              decoration: BoxDecoration(
-                                color: AppColors.white,
-                                shape: BoxShape.circle,
-                                border: Border.all(color: border),
-                              ),
-                              child: LucideIcon(
-                                r.completed ? Lucide.check : cat.icon,
-                                size: 14,
-                                color: r.completed
-                                    ? AppColors.emerald600
-                                    : AppColors.neutral500,
+                            // Same icons as Web: a check in a circle when
+                            // done, else the category's (syringe / pill / hand).
+                            SizedBox(
+                              key: const Key('vaxRecordIcon'),
+                              width: 18,
+                              height: 18,
+                              child: Center(
+                                child: LucideIcon(
+                                  r.completed ? Lucide.circleCheck : cat.icon,
+                                  size: r.completed ? 18 : 16,
+                                  color: r.completed
+                                      ? AppColors.emerald500
+                                      : AppColors.neutral500,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
@@ -496,10 +522,12 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
       name: r.name,
     );
     final penLocked = penPrep || weaning;
-    final canDo = viewerCanDoPenPrep(context, r);
+    final canDo = viewerCanDoPlan(context, r);
     // A caretaker changes only what they may (see viewerCanChangeRecord).
     final canChange = viewerCanChangeRecord(context, r) && !penLocked;
-    final canUndo = viewerCanUndoRecord(context, r) && canDo;
+    // Undo: their own completion (pen jobs: only whoever farrows her) —
+    // same as the server.
+    final canUndo = viewerCanUndoRecord(context, r) && (!penPrep || canDo);
     return Padding(
       padding: const EdgeInsets.only(top: 10),
       child: Column(
@@ -545,7 +573,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
             ),
             const SizedBox(height: 6),
           ],
-          if (!_readOnly && notYetCompletable) ...[
+          if (!_readOnly && notYetCompletable && canDo) ...[
             Row(
               key: const Key('vaxBlockedReason'),
               children: [
@@ -581,18 +609,24 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                               onPressed: busy ? null : widget.onUndo,
                               icon: const LucideIcon(
                                 Lucide.rotateCcw,
-                                size: 18,
+                                size: 16,
+                                color: AppColors.blue700,
                               ),
                               label: Text(
                                 context.t('undoCompletion'),
                                 overflow: TextOverflow.ellipsis,
                               ),
                               style: OutlinedButton.styleFrom(
-                                foregroundColor: AppColors.neutral700,
-                                side: const BorderSide(
-                                  color: AppColors.neutral200,
+                                foregroundColor: AppColors.blue700,
+                                side: const BorderSide(color: AppColors.blue200),
+                                backgroundColor: AppColors.blue50,
+                                textStyle: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                                backgroundColor: AppColors.white,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
                                 ),
@@ -627,6 +661,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                 if (canChange) ...[
                   const SizedBox(width: 8),
                   _IconAction(
+                    key: const Key('vaxEdit'),
                     icon: Lucide.pencil,
                     tooltip: context.t('edit'),
                     color: AppColors.neutral700,
@@ -636,6 +671,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                   ),
                   const SizedBox(width: 8),
                   _IconAction(
+                    key: const Key('vaxDelete'),
                     icon: Lucide.trash2,
                     tooltip: context.t('delete'),
                     color: AppColors.red600,
@@ -653,16 +689,29 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                 weaning
                     ? 'weaningLocked'
                     : penLocked
-                    ? (canDo ? 'penPrepLocked' : 'penOwnerDoes')
+                    ? (canDo
+                          ? 'penPrepLocked'
+                          : penFarrowedByOther(context, r)
+                          ? 'penOtherCaretakerDoes'
+                          : 'penOwnerDoes')
+                    // A caretaker, not given this one: whose it is.
+                    : !canDo && !r.completed && r.task?.assignedTo != null
+                    ? 'vaxGivenToOther'
+                    : !canDo && !r.completed
+                    ? 'vaxOwnerDoesPlan'
                     : r.task != null
                     ? 'vaxOwnerTaskLockedNote'
                     : 'vaxOwnerPlanLockedNote',
+                {
+                  'name':
+                      r.task?.assigneeName ?? context.t('caretakerRoleWord'),
+                },
               ),
               key: const Key('vaxOwnerTaskLockedNote'),
               style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
             ),
           ],
-          if (!_readOnly && r.completed && !canUndo && canDo) ...[
+          if (!_readOnly && r.completed && !canUndo && (canDo || !penPrep)) ...[
             const SizedBox(height: 6),
             Text(
               context.t('vaxUndoNotYoursNote'),
@@ -739,6 +788,7 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
 
 class _IconAction extends StatelessWidget {
   const _IconAction({
+    super.key,
     required this.icon,
     required this.tooltip,
     required this.color,
@@ -748,6 +798,8 @@ class _IconAction extends StatelessWidget {
   });
 
   final LucideGlyph icon;
+
+  /// Also the button's word ("Edit" / "Delete").
   final String tooltip;
   final Color color;
   final Color background;
@@ -756,29 +808,31 @@ class _IconAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Semantics(
-        button: true,
-        label: tooltip,
-        child: Material(
-          color: background,
-          borderRadius: BorderRadius.circular(12),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(12),
-            onTap: onTap,
-            child: Container(
-              width: 44,
-              height: 40,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: border),
-              ),
-              child: LucideIcon(
-                icon,
-                size: 18,
-                color: onTap == null ? color.withValues(alpha: 0.4) : color,
-              ),
+    final fg = onTap == null ? color.withValues(alpha: 0.4) : color;
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: Material(
+        color: background,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Container(
+            height: 40,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: border),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LucideIcon(icon, size: 16, color: fg),
+                const SizedBox(width: 6),
+                Text(tooltip, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: fg)),
+              ],
             ),
           ),
         ),

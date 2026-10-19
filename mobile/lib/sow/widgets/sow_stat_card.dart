@@ -51,21 +51,14 @@ class SowStatCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              pig != null ? PigIcon(pig!, size: 20, color: soft) : LucideIcon(icon, size: 20, color: soft),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: strong,
-                  ),
-                ),
-              ),
-            ],
+          // No icon — the card's colour says which group it is (same as Web).
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: strong,
+            ),
           ),
           const SizedBox(height: 8),
           Text(

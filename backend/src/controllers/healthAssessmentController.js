@@ -126,7 +126,7 @@ const resolveMyAssessableBreeding = async (req, breedingId) => {
   const breeding = breedingRows[0];
   if (!breeding) return null;
 
-  const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
+  const { rows: sowRows } = await pool.query(`SELECT farm_id, archived FROM sows WHERE id = $1`, [
     breeding.sow_id,
   ]);
   const sowRow = sowRows[0] || null;
@@ -148,7 +148,7 @@ const resolveMyOwnedAssessment = async (req, assessmentId) => {
   const current = rows[0];
   if (!current || current.farm_id !== caretaker.farm_id) return null;
 
-  const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
+  const { rows: sowRows } = await pool.query(`SELECT farm_id, archived FROM sows WHERE id = $1`, [
     current.sow_id,
   ]);
   const sowRow = sowRows[0] || null;
@@ -484,9 +484,9 @@ const getMyHealthAssessments = async (req, res) => {
     const { rows } = await pool.query(
       `SELECT ${LIST_COLUMNS} FROM health_assessments
        WHERE farm_id = $1 AND undone_at IS NULL
-         AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived)
+         AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND NOT archived)
        ORDER BY assessment_date DESC, created_at DESC`,
-      [caretaker.farm_id, caretaker.id]
+      [caretaker.farm_id]
     );
 
     res.json({ success: true, assessments: rows.map(serializeAssessment) });
@@ -767,15 +767,6 @@ const createAssessmentV2 = async (req, res, caretaker = null) => {
           sowNumber: target.sowNumber,
         });
       }
-      if (sow.assigned_to && sow.assigned_to !== task?.assigned_to) {
-        await notifyCaretaker(sow.assigned_to, sow.farm_id, "healthAssessmentCreatedByOwner", {
-          sowId: sow.id,
-          breedingId: breeding?.id ?? null,
-          healthAssessmentId: row.id,
-          sowNumber: target.sowNumber,
-          riskLevel: row.risk_level,
-        });
-      }
     }
   } catch (notifyError) {
     console.error(notifyError);
@@ -898,26 +889,8 @@ const createAssessment = async (req, res) => {
       }
     }
 
-    // Notify the sow's assigned Caretaker, if any. Never blocks the Owner's
-    // own response if it fails, and never fires when there is no assigned
-    // Caretaker to notify.
-    try {
-      const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
-        breeding.sow_id,
-      ]);
-      const assignedTo = sowRows[0]?.assigned_to ?? null;
-      if (assignedTo && assignedTo !== task?.assigned_to) {
-        await notifyCaretaker(assignedTo, breeding.farm_id ?? req.farmId, "healthAssessmentCreatedByOwner", {
-          sowId: breeding.sow_id,
-          breedingId: body.breedingId,
-          healthAssessmentId: row.id,
-          sowNumber: breeding.sow_number || "",
-          riskLevel: risk.riskLevel,
-        });
-      }
-    } catch (notifyError) {
-      console.error(notifyError);
-    }
+    // (No "sow's caretaker" any more — caretakers work on the whole farm and see
+    // every assessment on the sow's card.)
 
     res.status(201).json({ success: true, assessment: serializeAssessment(row), completedTaskId: taskId });
   } catch (error) {
@@ -1321,34 +1294,42 @@ const updateAssessment = async (req, res) => {
       return res.status(error.status).json({ success: false, message: error.message });
     }
 
-    // Notify the sow's assigned Caretaker, but only on a genuine, meaningful
-    // change — never for a no-op update (unchanged checklist/actionTaken) or
-    // a purely administrative notes/photos edit.
-    if (meaningfulChange) {
-      try {
-        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
-          current.sow_id,
-        ]);
-        const assignedTo = sowRows[0]?.assigned_to ?? null;
-        if (assignedTo) {
-          await notifyCaretaker(assignedTo, current.farm_id, "healthAssessmentUpdatedByOwner", {
-            sowId: current.sow_id,
-            breedingId: current.breeding_id,
-            healthAssessmentId: current.id,
-            sowNumber: current.sow_number,
-            riskLevel: row.risk_level,
-          });
-        }
-      } catch (notifyError) {
-        console.error(notifyError);
-      }
-    }
+    // (No "sow's caretaker" any more — caretakers work on the whole farm and see
+    // every assessment on the sow's card.)
 
     res.json({ success: true, assessment: serializeAssessment(row) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to update health assessment." });
   }
+};
+
+// The day an assessment was made ("YYYY-MM-DD", Philippine time).
+const assessmentDay = (value) => {
+  if (typeof value === "string") return value.slice(0, 10);
+  if (!(value instanceof Date)) return "";
+  return new Date(value.getTime() + 8 * 3_600_000).toISOString().slice(0, 10);
+};
+
+// What a Caretaker may change: their own check's answers, notes and photos —
+// only on the day they made it; "What was done" when nobody wrote it yet or
+// they wrote it. The Owner's (and other caretakers') records stay as written.
+const caretakerEditBlock = (body, current, uid) => {
+  const contentEdit = Object.keys(body).some((key) => key !== "actionTaken" && body[key] !== undefined);
+  if (contentEdit && (current.submitted_by !== uid || assessmentDay(current.assessment_date) !== manilaToday().string)) {
+    return {
+      code: "NOT_YOUR_CHECK_TODAY",
+      message: "You can only edit your own check, on the day you made it.",
+    };
+  }
+  const written = (current.action_taken || "").trim();
+  if (body.actionTaken !== undefined && written && current.action_taken_by_uid !== uid) {
+    return {
+      code: "ACTION_BY_SOMEONE_ELSE",
+      message: "Someone else wrote what was done. Only they or the Owner can change it.",
+    };
+  }
+  return null;
 };
 
 // PATCH /api/health-assessments/mine/:id — Caretaker-only.
@@ -1364,6 +1345,10 @@ const updateMyAssessment = async (req, res) => {
     }
 
     const body = req.body || {};
+    const blocked = caretakerEditBlock(body, current, req.user.uid);
+    if (blocked) {
+      return res.status(403).json({ success: false, code: blocked.code, message: blocked.message });
+    }
     const meaningfulChange = isMeaningfulAssessmentChange(body, current);
     const actionOnly = isActionTakenOnlyEdit(body, current);
 
@@ -1441,23 +1426,8 @@ const deleteAssessment = async (req, res) => {
       return res.status(404).json({ success: false, message: "Health assessment not found." });
     }
 
-    if (wasLatestForBreeding) {
-      try {
-        const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
-          current.sow_id,
-        ]);
-        const assignedTo = sowRows[0]?.assigned_to ?? null;
-        if (assignedTo) {
-          await notifyCaretaker(assignedTo, current.farm_id, "healthAssessmentDeletedByOwner", {
-            sowId: current.sow_id,
-            breedingId: current.breeding_id,
-            sowNumber: current.sow_number,
-          });
-        }
-      } catch (notifyError) {
-        console.error(notifyError);
-      }
-    }
+    // (No "sow's caretaker" any more — caretakers work on the whole farm and see
+    // every assessment on the sow's card.)
 
     res.json({ success: true, message: "Health assessment deleted." });
   } catch (error) {
@@ -1566,7 +1536,7 @@ const getMyAssessmentHistory = async (req, res) => {
     const sowId = req.query?.sowId;
     if (!breedingId && typeof sowId === "string" && sowId) {
       const caretaker = await findMyActiveCaretaker(req.user.uid);
-      const { rows } = await pool.query(`SELECT farm_id, assigned_to FROM sows WHERE id = $1`, [sowId]);
+      const { rows } = await pool.query(`SELECT farm_id, archived FROM sows WHERE id = $1`, [sowId]);
       if (!caretaker || !rows[0] || rows[0].farm_id !== caretaker.farm_id || !canSubmitHealthAssessment(rows[0], caretaker)) {
         return res.status(404).json({ success: false, message: "Sow not found." });
       }

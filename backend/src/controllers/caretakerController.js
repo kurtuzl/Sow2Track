@@ -415,9 +415,10 @@ const notifyRemovedCaretaker = async (caretakerUid, farmId, farmName, reason) =>
 };
 
 // DELETE /api/caretakers/:id — cancel a pending invitation, or remove an
-// active caretaker. Any task or sow assigned to this relationship is
-// unassigned (never deleted), then the relationship record itself is
-// deleted — all three writes in one transaction. (The schema's
+// active caretaker. Any task or (old) sow assignment of this relationship is
+// unassigned (never deleted), the pregnancies they were picked to farrow come
+// back to the Owner, then the relationship record itself is deleted — all in
+// one transaction. (The schema's
 // ON DELETE SET NULL on sows.assigned_to/tasks.assigned_to would achieve the
 // same unassignment automatically once the DELETE runs; done explicitly here
 // instead, in the same transaction, so it's visible in this code rather than
@@ -447,6 +448,12 @@ const removeCaretaker = async (req, res) => {
       );
       await client.query(
         `UPDATE tasks SET assigned_to = NULL, updated_at = now() WHERE farm_id = $1 AND assigned_to = $2`,
+        [req.farmId, req.params.id]
+      );
+      // The pregnancies the Owner picked them to farrow come back to the Owner.
+      await client.query(
+        `UPDATE breedings SET farrowing_caretaker_id = NULL, updated_at = now()
+         WHERE farm_id = $1 AND farrowing_caretaker_id = $2 AND NOT completed`,
         [req.farmId, req.params.id]
       );
       await client.query(`DELETE FROM caretakers WHERE id = $1`, [req.params.id]);
@@ -601,6 +608,8 @@ const buildOwnerNotification = (type, fields) => {
           caretakerName: fields.caretakerName || "",
           caretakerId: fields.caretakerId || null,
           assignedSowCount: fields.assignedSowCount ?? 0,
+          // No sow assignment any more: the pregnancies they were picked to farrow.
+          farrowingCount: fields.farrowingCount ?? 0,
           activeTaskCount: fields.activeTaskCount ?? 0,
         },
       };
@@ -902,8 +911,10 @@ const requestLeaveFarm = async (req, res) => {
     // controllers read it for their own farm-scoped queries). Never blocks
     // the caretaker's own request response if it fails.
     try {
-      const { rows: sowCountRows } = await pool.query(
-        `SELECT COUNT(*)::int AS count FROM sows WHERE farm_id = $1 AND assigned_to = $2`,
+      // No sow assignment any more: what they hold is their tasks and the
+      // pregnancies they were picked to farrow.
+      const { rows: farrowingCountRows } = await pool.query(
+        `SELECT COUNT(*)::int AS count FROM breedings WHERE farm_id = $1 AND farrowing_caretaker_id = $2 AND NOT completed`,
         [doc.farm_id, doc.id]
       );
       const { rows: taskCountRows } = await pool.query(
@@ -914,7 +925,8 @@ const requestLeaveFarm = async (req, res) => {
       await notifyOwner(doc.owner_id, doc.farm_id, "caretakerLeaveRequested", {
         caretakerName: actingCaretakerName(req),
         caretakerId: doc.id,
-        assignedSowCount: sowCountRows[0].count,
+        assignedSowCount: 0,
+        farrowingCount: farrowingCountRows[0].count,
         activeTaskCount: taskCountRows[0].count,
       });
     } catch (notifyError) {

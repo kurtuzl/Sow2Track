@@ -1,7 +1,6 @@
-// Sow Assignment responsibility flow — Mobile Owner-side CaretakerDetailScreen
-// shows a read-only Responsibilities section (assigning a sow makes the
-// caretaker responsible for its gestation monitoring and farrowing). The old
-// Farrowing Permission toggle is gone: no Switch, no permission API call.
+// No sow assignment — Mobile Owner-side CaretakerDetailScreen shows the
+// farrowings you gave them and a read-only "What {name} can do" list (no
+// permission switches, no Assign Sow). Same as Web.
 // Same MultiProvider + fake-API-subclass convention as
 // caretaker_tasks_screen_test.dart.
 
@@ -147,77 +146,27 @@ Future<_FakeCaretakerApi> _pump(WidgetTester tester) async {
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
-  group('CaretakerDetailScreen — Responsibilities', () {
-    testWidgets('explains that assigning a sow makes the caretaker responsible', (tester) async {
-      await _pump(tester);
-      await tester.scrollUntilVisible(find.text('Responsibilities'), 200);
-      expect(find.text('Responsibilities'), findsOneWidget);
-      expect(find.text('Assigning a sow makes this caretaker responsible for it.'), findsOneWidget);
-      expect(find.text('Gestation Monitoring'), findsOneWidget);
-      expect(find.text('Farrowing'), findsOneWidget);
-      expect(find.text('Assigned sows'), findsNWidgets(2));
-    });
-
-    testWidgets('has no Farrowing Permission toggle — the switches are Care Planning and Decide Pregnancy', (tester) async {
-      await _pump(tester);
-      expect(find.byType(Switch), findsNWidgets(2));
-      expect(find.byKey(const Key('carePlanningSwitch')), findsOneWidget);
-      expect(find.byKey(const Key('decidePregnancySwitch')), findsOneWidget);
-      expect(find.textContaining('Permission'), findsNothing);
-      expect(find.text('Allowed'), findsNothing);
-    });
-
-    testWidgets('Care Planning: off by default; turning it on saves it', (tester) async {
+  group('CaretakerDetailScreen — what they can do', () {
+    testWidgets('a read-only list — no switches, no permission calls', (tester) async {
       final api = await _pump(tester);
-      final toggle = find.byKey(const Key('carePlanningSwitch'));
-      await tester.ensureVisible(toggle);
-      await tester.pumpAndSettle();
-      expect(tester.widget<Switch>(toggle).value, isFalse);
-      expect(tester.widget<Switch>(toggle).onChanged, isNotNull);
-      expect(find.text('Care Planning'), findsOneWidget);
-
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
-      expect(api.carePermissionCalls, [true]);
-      expect(tester.widget<Switch>(toggle).value, isTrue);
+      final canDo = find.byKey(const Key('caretakerCanDo'));
+      await tester.scrollUntilVisible(canDo, 200);
+      expect(find.text('What Maria can do'), findsOneWidget);
+      expect(find.text('Do the tasks you give them'), findsOneWidget);
+      expect(find.text('Record heat checks from Day 18 — the ones you give them come with reminders; you confirm the pregnancy'), findsOneWidget);
+      expect(find.byType(Switch), findsNothing);
+      expect(api.carePermissionCalls, isEmpty);
+      expect(api.pregnancyPermissionCalls, isEmpty);
     });
 
-    testWidgets('says what they can do at a glance; Care Planning on updates it', (tester) async {
+    testWidgets('no Farrowings tile or list — the Tasks screen cards instead; no Assign Sow', (tester) async {
       await _pump(tester);
-      String line() => tester.widget<Text>(find.byKey(const Key('caretakerRulesSummary'))).data!;
-      expect(line(), 'Checks health any time · Marks care done · Plans care: Off · Decides pregnancy: Off');
-      final toggle = find.byKey(const Key('carePlanningSwitch'));
-      await tester.ensureVisible(toggle);
-      await tester.pumpAndSettle();
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
-      // Back up to the top, where the line is.
-      await tester.scrollUntilVisible(find.byKey(const Key('caretakerRulesSummary')), -300);
-      expect(line(), 'Checks health any time · Marks care done · Plans care: On · Decides pregnancy: Off');
-    });
-
-    testWidgets('Decide Pregnancy: off by default; turning it on saves it', (tester) async {
-      final api = await _pump(tester);
-      final toggle = find.byKey(const Key('decidePregnancySwitch'));
-      await tester.ensureVisible(toggle);
-      await tester.pumpAndSettle();
-      expect(tester.widget<Switch>(toggle).value, isFalse);
-      expect(find.text('Decide Pregnancy'), findsOneWidget);
-      await tester.tap(toggle);
-      await tester.pumpAndSettle();
-      expect(api.pregnancyPermissionCalls, [true]);
-      expect(tester.widget<Switch>(toggle).value, isTrue);
-    });
-
-    testWidgets('notes that Task Assignment is independent of Sow Assignment', (tester) async {
-      await _pump(tester);
-      await tester.scrollUntilVisible(find.textContaining('Tasks are assigned separately'), 200);
-      expect(find.textContaining('Tasks are assigned separately'), findsOneWidget);
-    });
-
-    testWidgets('still lists the assigned sow', (tester) async {
-      await _pump(tester);
-      expect(find.text('S-001'), findsOneWidget);
+      expect(find.byKey(const Key('farrowingsEmpty')), findsNothing);
+      expect(find.text('None given'), findsNothing);
+      expect(find.byKey(const Key('taskStat-completed')), findsOneWidget);
+      expect(find.text('Assign Sow'), findsNothing);
+      // The sow assigned in the old data is not listed as "theirs".
+      expect(find.text('S-001'), findsNothing);
     });
   });
 }

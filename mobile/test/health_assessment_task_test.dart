@@ -311,7 +311,8 @@ Future<_Harness> _pump(WidgetTester tester, Widget screen, {List<Task>? tasks}) 
   await tester.pumpWidget(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider<AuthController>.value(value: fakeAuthController()),
+        // Signed in as the caretaker who made the checks (Maria Santos).
+        ChangeNotifierProvider<AuthController>.value(value: fakeCaretakerAuthController(uid: 'ct-uid-1')),
         ChangeNotifierProvider<MyCaretakerController>.value(value: myCaretaker),
         ChangeNotifierProvider<MyTaskController>.value(value: taskController),
         ChangeNotifierProvider<MySowConditionController>.value(value: MySowConditionController(api: home)),
@@ -630,6 +631,8 @@ void main() {
     final h = await _pump(tester, const CaretakerHealthScreen(), tasks: [_task(completed: true)]);
     final entry = AssessmentHistoryEntry.fromJson({
       ..._assessmentJson('a2', taskId: 't1', actionTaken: 'Checked temperature.'),
+      // Written by this caretaker — theirs to change.
+      'actionTakenByUid': 'ct-uid-1',
       'completedAt': '2026-10-08T07:35:00.000Z',
       'completedByName': 'Maria Santos',
       'undone': false,
@@ -709,7 +712,7 @@ void main() {
 
     expect(h.home.updatedActions, ['Checked temperature and continued monitoring.']);
     expect(_inSheet(find.text('Checked temperature and continued monitoring.')), findsOneWidget);
-    expect(_inSheet(find.textContaining('Updated: Today · ')), findsOneWidget);
+    expect(_inSheet(find.textContaining(' · Today · ')), findsOneWidget);
     expect(_inSheet(find.textContaining('Not recorded yet', findRichText: true)), findsNothing);
     // The task: still completed, completion time untouched.
     expect(h.tasks.reopened, isEmpty);

@@ -1,12 +1,12 @@
 // Schedule recheck — from View Assessment, a follow-up Health Assessment task
-// (tasks.action = 'health_assessment') for the same sow, assigned to her
-// caretaker. It is an ordinary Health Assessment task: the caretaker is
-// notified, and submitting her next assessment completes it. Nothing new is
-// stored — "Recheck scheduled" is the sow's open Health Assessment task.
+// (tasks.action = 'health_assessment') for the same sow. It is an ordinary
+// Health Assessment task: whoever does it is notified, and submitting her
+// next assessment completes it. Nothing new is stored — "Recheck scheduled"
+// is the sow's open Health Assessment task.
 //
-// Who does it: the sow's caretaker, or — the Owner's choice — the Owner
-// ("Me": an unassigned Health Assessment task only the Owner sees; the
-// Owner's own assessment completes it). A caretaker's is always their own.
+// Who does it: the Owner picks — any active caretaker of the farm, or "Me"
+// (an unassigned Health Assessment task only the Owner sees; the Owner's own
+// assessment completes it). A caretaker who schedules one does it themself.
 //
 // Rules: only the sow's latest assessment, only Monitor / Needs Attention,
 // only while she can be assessed (in gestation, or after farrowing until
@@ -29,7 +29,7 @@ const REASON_MESSAGES = {
   normal: "A recheck is only for a Monitor or Needs Attention result.",
   notLatest: "Only the sow's latest assessment can schedule a recheck.",
   notAssessable: "This sow can't be assessed now (in gestation, or after farrowing until weaning).",
-  noCaretaker: "Assign a caretaker to this sow first, or do the recheck yourself.",
+  noCaretaker: "Pick who will do the recheck — a caretaker, or you.",
   scheduled: "This sow already has an open Health Assessment task.",
 };
 
@@ -38,15 +38,15 @@ const ASSESSMENT_COLUMNS = `id, farm_id, owner_id, breeding_id, sow_id, sow_numb
 
 /** Pure: why this assessment can't schedule a recheck (a REASON_MESSAGES
  *  key), or null. `latestId` is the sow's latest current assessment;
- *  `archived` whether the sow was archived; `caretakerId` her assigned caretaker
- *  (active in the farm); `openTask` her open Health Assessment task. */
-const recheckBlockReason = ({ assessment, latestId, archived = false, caretakerId, openTask }) => {
+ *  `archived` whether the sow was archived; `openTask` her open Health
+ *  Assessment task. Who does it is picked when scheduling (any caretaker, or
+ *  the Owner), so it never blocks here. */
+const recheckBlockReason = ({ assessment, latestId, archived = false, openTask }) => {
   if (!assessment || assessment.risk_level === "low") return "normal";
   if (assessment.undone_at || latestId !== assessment.id) return "notLatest";
   // Every active sow can be assessed, at any stage.
   if (archived) return "notAssessable";
   if (openTask) return "scheduled";
-  if (!caretakerId) return "noCaretaker";
   return null;
 };
 
@@ -67,7 +67,7 @@ const recheckDateError = (dueDate, today = manilaToday()) => {
 
 // Everything the rules need, loaded for one assessment row.
 const loadContext = async (assessment) => {
-  const [{ rows: latestRows }, archived, { rows: sowRows }, { rows: openRows }] = await Promise.all([
+  const [{ rows: latestRows }, archived, { rows: openRows }] = await Promise.all([
     pool.query(
       `SELECT id FROM health_assessments
        WHERE sow_id = $1 AND undone_at IS NULL
@@ -75,7 +75,6 @@ const loadContext = async (assessment) => {
       [assessment.sow_id]
     ),
     stageLoader.loadSowArchived(assessment.sow_id),
-    pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [assessment.sow_id]),
     pool.query(
       `SELECT t.id, t.title, t.due_date::text AS due_date, t.due_time, t.assigned_to, t.created_at
        FROM tasks t
@@ -84,17 +83,9 @@ const loadContext = async (assessment) => {
       [assessment.sow_id, HEALTH_ASSESSMENT_ACTION]
     ),
   ]);
-  const assignedTo = sowRows[0]?.assigned_to ?? null;
-  let caretakerId = null;
-  if (assignedTo) {
-    const { rows } = await pool.query(`SELECT id, farm_id, status FROM caretakers WHERE id = $1`, [assignedTo]);
-    const row = rows[0];
-    if (row && row.farm_id === assessment.farm_id && row.status === "active") caretakerId = row.id;
-  }
   return {
     latestId: latestRows[0]?.id ?? null,
     archived,
-    caretakerId,
     openTask: openRows[0] ?? null,
   };
 };
@@ -107,6 +98,17 @@ const caretakerName = async (caretakerId) => {
     [caretakerId]
   );
   return rows[0]?.display_name || rows[0]?.email || null;
+};
+
+/** The farm's active caretakers, for "Who will do it?". */
+const activeCaretakers = async (farmId) => {
+  const { rows } = await pool.query(
+    `SELECT c.id, COALESCE(u.display_name, split_part(c.email, '@', 1)) AS name
+     FROM caretakers c LEFT JOIN users u ON u.uid = c.caretaker_uid
+     WHERE c.farm_id = $1 AND c.status = 'active' ORDER BY name`,
+    [farmId]
+  );
+  return rows.map((r) => ({ id: r.id, name: r.name || "" }));
 };
 
 const serializeRecheck = async (task) =>
@@ -129,11 +131,13 @@ const describe = async (assessment, { forOwner }) => {
   const reason = recheckBlockReason({ assessment, ...context });
   return {
     recheck: await serializeRecheck(context.openTask),
-    canSchedule: reason === null || (forOwner && reason === "noCaretaker"),
+    canSchedule: reason === null,
     reason,
     lastDay: recheckLastDay(),
     today: manilaToday(),
-    caretakerName: await caretakerName(context.caretakerId),
+    // Who can do it: the Owner picks any active caretaker (or Me).
+    caretakers: forOwner ? await activeCaretakers(assessment.farm_id) : [],
+    caretakerName: null,
     canAssignToMe: forOwner,
   };
 };
@@ -143,7 +147,7 @@ const loadAssessment = async (id) => {
   return rows[0] ?? null;
 };
 
-// Owner: an assessment of the active farm. Caretaker: of a sow assigned to them.
+// Owner: an assessment of the active farm. Caretaker: of a sow of their farm.
 const resolveOwner = async (req) => {
   const assessment = await loadAssessment(req.params.id);
   if (!assessment || assessment.farm_id !== req.farmId || assessment.owner_id !== req.user.uid) return null;
@@ -155,7 +159,7 @@ const resolveCaretaker = async (req) => {
   if (!caretaker) return null;
   const assessment = await loadAssessment(req.params.id);
   if (!assessment || assessment.farm_id !== caretaker.farm_id) return null;
-  const { rows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [assessment.sow_id]);
+  const { rows } = await pool.query(`SELECT farm_id, archived FROM sows WHERE id = $1`, [assessment.sow_id]);
   if (!canSubmitHealthAssessment(rows[0] || null, caretaker)) return null;
   return { assessment, caretaker, forOwner: false };
 };
@@ -179,10 +183,24 @@ const scheduleRecheck = (resolve) => async (req, res) => {
     const body = req.body || {};
 
     const context = await loadContext(assessment);
-    // "Me" — the Owner does the recheck (no caretaker needed).
+    // Who does it: a caretaker's own is theirs; the Owner picks "me" or any
+    // active caretaker of the farm.
     const forMe = !caretaker && body.assignTo === "me";
-    const blocked = recheckBlockReason({ assessment, ...context });
-    const reason = forMe && blocked === "noCaretaker" ? null : blocked;
+    let assignee = caretaker ? caretaker.id : null;
+    if (!caretaker && !forMe) {
+      const picked = typeof body.assignTo === "string" ? body.assignTo : "";
+      const { rows: pickedRows } = picked
+        ? await pool.query(`SELECT id FROM caretakers WHERE id = $1 AND farm_id = $2 AND status = 'active'`, [
+            picked,
+            assessment.farm_id,
+          ])
+        : { rows: [] };
+      if (!pickedRows[0]) {
+        return res.status(400).json({ success: false, reason: "noCaretaker", message: REASON_MESSAGES.noCaretaker });
+      }
+      assignee = pickedRows[0].id;
+    }
+    const reason = recheckBlockReason({ assessment, ...context });
     if (reason) {
       return res.status(reason === "scheduled" ? 409 : 400).json({
         success: false,
@@ -190,10 +208,6 @@ const scheduleRecheck = (resolve) => async (req, res) => {
         message: REASON_MESSAGES[reason],
         recheck: await serializeRecheck(context.openTask),
       });
-    }
-    // A caretaker schedules it for themself — their sow, so the same person.
-    if (caretaker && context.caretakerId !== caretaker.id) {
-      return res.status(400).json({ success: false, reason: "noCaretaker", message: REASON_MESSAGES.noCaretaker });
     }
     const dateError = recheckDateError(body.dueDate);
     if (dateError) return res.status(400).json({ success: false, message: dateError });
@@ -214,7 +228,7 @@ const scheduleRecheck = (resolve) => async (req, res) => {
         assessment.farm_id,
         assessment.owner_id,
         assessment.sow_id,
-        forMe ? null : context.caretakerId,
+        forMe ? null : assignee,
         req.user.uid,
         title,
         description,
@@ -241,7 +255,7 @@ const scheduleRecheck = (resolve) => async (req, res) => {
           taskAction: "health_assessment",
         });
       } else {
-        await tasks.notifyCaretaker(context.caretakerId, assessment.farm_id, "taskAssigned", {
+        await tasks.notifyCaretaker(assignee, assessment.farm_id, "taskAssigned", {
           taskId: saved.id,
           taskTitle: title,
           sowId: assessment.sow_id,
@@ -264,7 +278,13 @@ module.exports = {
   getRecheck: getRecheck(resolveOwner),
   getMyRecheck: getRecheck(resolveCaretaker),
   scheduleRecheck: scheduleRecheck(resolveOwner),
-  scheduleMyRecheck: scheduleRecheck(resolveCaretaker),
+  // The Owner plans her next check — a caretaker only sees it.
+  scheduleMyRecheck: (req, res) =>
+    res.status(403).json({
+      success: false,
+      reason: "ownerPlans",
+      message: "The Owner plans her next check.",
+    }),
   // exported for unit tests (pure functions — no database call)
   recheckBlockReason,
   recheckLastDay,

@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { Bell, BellOff, ClipboardCheck, Trash2, User, UserPlus } from 'lucide-react'
+import { Bell, BellOff, ClipboardCheck, Trash2 } from 'lucide-react'
+import { WhoBox } from '../ui/WhoBox'
 import { HeatCheckModal } from './HeatCheckModal'
 import { useLanguage } from '../../hooks/useLanguage'
 import { formatReadableDate, formatTimeString12h, getTodayString } from '../../lib/dates'
@@ -238,73 +239,53 @@ export function PregnancyCheckPanel({
         </button>
       </div>
       {onAssign && !decided ? (
-        // Owner: who checks her — you, unless you give it to her caretaker.
-        // White = yours; green = given to her caretaker.
-        <div
-          data-testid="heat-who"
-          data-given={givenToCaretaker ? 'caretaker' : 'me'}
-          className={`mt-2 rounded-xl border px-3 py-2 ${
-            givenToCaretaker ? 'border-emerald-300 bg-emerald-50' : 'border-neutral-200 bg-white'
-          }`}
-        >
-          <p className={`text-xs font-semibold ${givenToCaretaker ? 'text-emerald-800' : 'text-neutral-600'}`}>
-            {t('heatWhoTitle')}
-          </p>
-          <div className="mt-1 flex items-center gap-2">
-            {givenToCaretaker && <User aria-hidden="true" className="size-4 flex-shrink-0 text-emerald-700" />}
-            <p
-              data-testid="heat-open-task"
-              data-late={lateDays > 0 ? 'yes' : undefined}
-              className={`min-w-0 flex-1 text-sm font-semibold ${
-                lateDays > 0 ? 'text-red-700' : givenToCaretaker ? 'text-emerald-800' : 'text-neutral-900'
-              }`}
-            >
-              {openTask
-                ? t(lateDays > 1 ? 'heatWhoLate' : lateDays === 1 ? 'heatWhoLateOne' : 'heatWhoLine', {
-                    name: openTask.assignedTo ? openTask.assigneeName || '—' : t('heatTaskYou'),
-                    date: short(openTask.dueDate),
-                    n: lateDays,
-                  })
-                : t('heatWhoNobody')}
-              {!openTask && !hasCaretaker && (
-                <span data-testid="heat-no-caretaker" className="font-normal text-neutral-500">
-                  {' · '}
-                  {t('heatNoCaretakerNote')}
-                </span>
-              )}
-            </p>
-            {openTask ? (
-              onChangeTask && (
-                <button
-                  type="button"
-                  data-testid="change-heat-task"
-                  onClick={onChangeTask}
-                  className="flex-shrink-0 rounded-lg border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 disabled:opacity-60"
-                >
-                  {t('changeLink')}
-                </button>
-              )
-            ) : (
-              hasCaretaker && (
-              <button
-                type="button"
-                onClick={onAssign}
-                data-testid="assign-heat-check"
-                className="flex flex-shrink-0 items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:opacity-60"
-              >
-                <UserPlus className="size-3.5" />
-                {caretakerName ? t('farrowingGiveTo', { name: caretakerName }) : t('heatWhoChoose')}
-              </button>
-              )
-            )}
-          </div>
-          {/* Always one note line — so every card's box is the same height. */}
-          <p
-            data-testid="heat-who-note"
-            className={`mt-0.5 text-[11px] ${givenToCaretaker ? 'text-emerald-700' : 'text-neutral-500'}`}
-          >
-            {givenToCaretaker ? t('heatGivenNote', { name: openTask?.assigneeName || '—' }) : t('heatMineNote')}
-          </p>
+        // Owner: who checks her — you, unless you give it to a caretaker.
+        // The shared box: white = yours; green = given to a caretaker. By
+        // WHO, not whether there's a task: You → green "Give to caretaker"
+        // (your own task moves to them — no second task); a caretaker →
+        // calm grey "Change". Same as "Next check" and "Farrows her".
+        <div className="mt-2">
+          <WhoBox
+            testId="heat-who"
+            title={t('heatWhoTitle')}
+            given={givenToCaretaker}
+            late={lateDays > 0}
+            valueTestId="heat-open-task"
+            value={
+              <>
+                {openTask
+                  ? t(lateDays > 1 ? 'heatWhoLate' : lateDays === 1 ? 'heatWhoLateOne' : 'heatWhoLine', {
+                      name: openTask.assignedTo ? openTask.assigneeName || '—' : t('heatTaskYou'),
+                      date: short(openTask.dueDate),
+                      n: lateDays,
+                    })
+                  : t('heatWhoNobody')}
+                {!openTask && !hasCaretaker && (
+                  <span data-testid="heat-no-caretaker" className="font-normal text-neutral-500">
+                    {' · '}
+                    {t('heatNoCaretakerNote')}
+                  </span>
+                )}
+              </>
+            }
+            noteTestId="heat-who-note"
+            // Giving it decides who is reminded; any caretaker can still record it.
+            note={givenToCaretaker ? t('heatGivenNoteAny', { name: openTask?.assigneeName || '—' }) : t('heatMineNoteAny')}
+            button={
+              openTask && (givenToCaretaker || !hasCaretaker)
+                ? onChangeTask
+                  ? { kind: 'change', label: t('changeLink'), onClick: onChangeTask, testId: 'change-heat-task' }
+                  : null
+                : hasCaretaker && (!openTask || onChangeTask)
+                  ? {
+                      kind: 'give',
+                      label: caretakerName ? t('farrowingGiveTo', { name: caretakerName }) : t('heatWhoChoose'),
+                      onClick: (openTask ? onChangeTask : onAssign) ?? (() => {}),
+                      testId: 'assign-heat-check',
+                    }
+                  : null
+            }
+          />
         </div>
       ) : (
         openTask &&

@@ -1,5 +1,5 @@
 import { useContext, useRef, useState } from 'react'
-import { AlertTriangle, Camera, ClipboardList, History, ImagePlus, X } from 'lucide-react'
+import { AlertTriangle, Camera, ClipboardList, History, ImagePlus, User, X } from 'lucide-react'
 import { AuthContext } from '../../context/auth-context'
 import { ActionPicksAndNote } from './ActionTaken'
 import { toast } from 'sonner'
@@ -14,7 +14,7 @@ import {
   type AssessmentFormV2,
 } from '../../lib/assessmentRules'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
-import { formatDate, getTodayString } from '../../lib/dates'
+import { formatDate, formatDateTime, getTodayString } from '../../lib/dates'
 import { gestationDay as gestationDayOf } from '../../lib/gestation'
 import { lactationOf } from '../../lib/vaccinationTimeline'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -314,11 +314,26 @@ export function HealthAssessmentModal({
                 >
                   {t(previousCfg.labelKey)}
                 </div>
-                {previousAssessment.riskIndicators.length > 0 && (
+                {previousAssessment.riskIndicators.length > 0 ? (
                   <p className="text-xs text-neutral-600">
                     {signsOf(previousAssessment, t).map((s) => s.label).join(' · ')}
                   </p>
+                ) : (
+                  // Normal: say what that means, not just a badge.
+                  <p data-testid="previous-normal-line" className="text-xs text-neutral-600">
+                    {t('prevNormalNoSigns')}
+                  </p>
                 )}
+                {/* Who checked her, and when. */}
+                <p data-testid="previous-assessed-by" className="mt-1.5 flex items-center gap-1 text-xs text-neutral-500">
+                  <User aria-hidden="true" className="size-3.5 flex-shrink-0" />
+                  {t('assessedByLine', {
+                    name: previousMine ? t('youLabel') : previousAssessment.submittedByName || '—',
+                    when: previousAssessment.createdAt
+                      ? formatDateTime(previousAssessment.createdAt)
+                      : formatDate(previousAssessment.assessmentDate),
+                  })}
+                </p>
                 {previousAssessment.actionTaken && (
                   <div className="mt-2 border-t border-neutral-200 pt-2">
                     <span className="text-xs font-semibold text-neutral-500">

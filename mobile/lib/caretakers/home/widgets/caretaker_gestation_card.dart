@@ -124,7 +124,7 @@ class CaretakerGestationCard extends StatelessWidget {
                     valueColor: AppColors.neutral800,
                   ),
                 const SizedBox(height: 12),
-                // Farrowed only when the Owner handed this farrowing to them.
+                // Farrowed: given to them, or open to all from 7 days before.
                 CaretakerFarrowingAction(
                   breeding: breeding,
                   onFarrowed: onFarrowed,

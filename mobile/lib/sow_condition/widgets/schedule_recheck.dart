@@ -6,11 +6,13 @@ import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../i18n/t.dart';
 import '../../models/assessment_recheck.dart';
+import '../../models/caretaker.dart';
 import '../../models/health_assessment.dart';
 import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/snack.dart';
 import '../../shared/widgets/time_field.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../../tasks/widgets/task_form_fields.dart';
 
 /// Quick choices for when the recheck is due, in days from today.
 const List<int> recheckPresetDays = [1, 3, 7];
@@ -30,7 +32,8 @@ String defaultRecheckDate(String riskLevel, String today, String? lastDay) {
 }
 
 /// Schedule recheck — under Action Taken for a Monitor / Needs Attention
-/// result: a follow-up Health Assessment task for the sow's caretaker. Shows
+/// result: a follow-up Health Assessment task (the caretaker who checked her,
+/// or — for the Owner — Me or any caretaker picked). Shows
 /// the sow's open Health Assessment task instead, once there is one. Nothing
 /// for Normal results, older assessments or a sow that can't be assessed now
 /// (the server decides). The "Check her again" item of View Assessment's
@@ -54,8 +57,11 @@ class _ScheduleRecheckState extends State<ScheduleRecheck> {
   bool _open = false;
   String _dueDate = '';
   String _dueTime = '08:00';
-  // Who does it: the sow's caretaker (default), or the Owner ('me').
-  String _assignTo = 'caretaker';
+
+  /// Today, at a time that has already passed: not allowed.
+  bool get _pastTime => _dueDate == todayString() && _dueTime.compareTo(nowTimeString()) <= 0;
+  // Who does it (Owner): 'me' (default) or a caretaker id.
+  String _assignTo = 'me';
   bool _saving = false;
 
   bool get _isNormal => widget.assessment.riskLevel == HealthAssessment.riskLow;
@@ -92,8 +98,7 @@ class _ScheduleRecheckState extends State<ScheduleRecheck> {
     setState(() {
       _dueDate = defaultRecheckDate(widget.assessment.riskLevel, s.today, s.lastDay);
       _dueTime = '08:00';
-      // No caretaker on the sow: only the Owner can do it.
-      _assignTo = s.caretakerName != null && s.reason != 'noCaretaker' ? 'caretaker' : 'me';
+      _assignTo = 'me';
       _open = true;
     });
   }
@@ -123,6 +128,7 @@ class _ScheduleRecheckState extends State<ScheduleRecheck> {
           lastDay: _state?.lastDay,
           today: _state?.today ?? '',
           caretakerName: _state?.caretakerName,
+          caretakers: _state?.caretakers ?? const [],
           canAssignToMe: _state?.canAssignToMe ?? false,
         );
         _open = false;
@@ -151,7 +157,7 @@ class _ScheduleRecheckState extends State<ScheduleRecheck> {
     // Owner: planned from her card, not here.
     if (widget.actions.planFromCard) {
       return Text(
-        context.t('nextCheckPlanFromCard'),
+        context.t(widget.actions.notPlannedKey),
         key: const Key('nextCheckNotPlanned'),
         style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
       );
@@ -240,6 +246,14 @@ class _ScheduleRecheckState extends State<ScheduleRecheck> {
               ),
             ],
           ),
+          if (_pastTime) ...[
+            const SizedBox(height: 6),
+            Text(
+              context.t('pickLaterTime'),
+              key: const Key('recheckPastTime'),
+              style: const TextStyle(fontSize: 12, color: AppColors.red600),
+            ),
+          ],
           if (s.lastDay != null) ...[
             const SizedBox(height: 6),
             Text(
@@ -254,17 +268,19 @@ class _ScheduleRecheckState extends State<ScheduleRecheck> {
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.neutral700),
             ),
             const SizedBox(height: 6),
-            Wrap(
+            KeyedSubtree(
               key: const Key('recheckWho'),
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                if (s.caretakerName != null && s.reason != 'noCaretaker')
-                  _whoChip('caretaker', context.t('recheckWhoCaretaker', {'name': s.caretakerName!})),
-                _whoChip('me', context.t('recheckWhoMe')),
-              ],
+              child: CaretakerAssigneeDropdown(
+                caretakers: [
+                  for (final c in s.caretakers)
+                    Caretaker.fromJson({'id': c.id, 'name': c.name, 'status': 'active'}),
+                ],
+                value: _assignTo == 'me' ? null : _assignTo,
+                enabled: !_saving,
+                onChanged: (v) => setState(() => _assignTo = v ?? 'me'),
+              ),
             ),
-            if (s.reason == 'noCaretaker') ...[
+            if (s.caretakers.isEmpty) ...[
               const SizedBox(height: 4),
               Text(
                 context.t('recheckNoCaretakerMeOnly'),
@@ -278,12 +294,14 @@ class _ScheduleRecheckState extends State<ScheduleRecheck> {
             children: [
               OutlinedButton(
                 onPressed: _saving ? null : () => setState(() => _open = false),
+                // Beside Schedule: not the theme's full width.
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40)),
                 child: Text(context.t('cancel')),
               ),
               const SizedBox(width: 8),
               FilledButton.icon(
                 key: const Key('confirmScheduleRecheck'),
-                onPressed: _dueDate.isEmpty || _saving ? null : _schedule,
+                onPressed: _dueDate.isEmpty || _saving || _pastTime ? null : _schedule,
                 icon: const LucideIcon(Lucide.calendarCheck, size: 16),
                 label: Text(_saving ? context.t('savingEllipsis') : context.t('recheckScheduleButton')),
                 style: FilledButton.styleFrom(backgroundColor: AppColors.emerald600),
@@ -324,25 +342,6 @@ class _ScheduleRecheckState extends State<ScheduleRecheck> {
           ),
         ),
       ),
-    );
-  }
-
-  Widget _whoChip(String value, String label) {
-    final selected = _assignTo == value;
-    return ChoiceChip(
-      key: Key('recheckWho-$value'),
-      label: Text(label),
-      selected: selected,
-      onSelected: _saving ? null : (_) => setState(() => _assignTo = value),
-      showCheckmark: false,
-      labelStyle: TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w500,
-        color: selected ? AppColors.emerald700 : AppColors.neutral600,
-      ),
-      selectedColor: AppColors.emerald50,
-      backgroundColor: AppColors.white,
-      side: BorderSide(color: selected ? AppColors.emerald600 : AppColors.neutral300),
     );
   }
 

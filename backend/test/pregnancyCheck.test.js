@@ -161,12 +161,12 @@ test("recordCheck: 404 for another farm's breeding; 400 for a bad check", async 
   assert.equal(res.statusCode, 400);
 });
 
-test("recordMyCheck (Caretaker): only on their own sow; the Owner is told (heatCheckRecorded)", async () => {
+test("recordMyCheck (Caretaker): any sow of their farm; the Owner is told (heatCheckRecorded)", async () => {
   const caretaker = [
     /FROM caretakers WHERE caretaker_uid/,
     { rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active" }] },
   ];
-  let calls = stubDb(routes([caretaker, [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }]]));
+  let calls = stubDb(routes([caretaker, [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }]]));
   let res = makeRes();
   const req = {
     params: { id: "b1" },
@@ -189,11 +189,23 @@ test("recordMyCheck (Caretaker): only on their own sow; the Owner is told (heatC
     day: 20,
   });
 
-  calls = stubDb(routes([caretaker, [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c2" }] }]]));
+  // Another farm's sow: not found.
+  calls = stubDb(routes([caretaker, [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-2", archived: false }] }]]));
   res = makeRes();
   await recordMyCheck(req, res);
   assert.equal(res.statusCode, 404);
   assert.equal(calls.some((c) => /INSERT INTO pregnancy_checks/.test(c.sql)), false);
+
+  // Given to another caretaker: still recordable — a heat check is an
+  // observation; recording it completes that task (whoever had it).
+  calls = stubDb(routes([
+    caretaker,
+    [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
+  ]));
+  res = makeRes();
+  await recordMyCheck(req, res);
+  assert.notEqual(res.statusCode, 403);
+  assert.equal(calls.some((c) => /FROM tasks ts+LEFT JOIN caretakers c/.test(c.sql)), false);
 });
 
 test("deleteCheck / listChecks: farm-scoped", async () => {

@@ -162,9 +162,9 @@ class PenCleaningLine extends StatelessWidget {
       valueKey: const Key('penCleaningHead'),
       valueColor: headColor,
       trailing: !canMark
-          // The Owner farrows her: the Owner does this.
+          // Not theirs: whoever farrows her does this (the Owner, or another caretaker).
           ? Text(
-              context.t('penOwnerDoes'),
+              context.t(breeding.farrowingCaretakerId != null ? 'penOtherDoesShort' : 'penOwnerDoesShort'),
               key: const Key('penCleaningOwnerDoes'),
               style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
             )

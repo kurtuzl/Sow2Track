@@ -35,7 +35,15 @@ class TaskStatCards extends StatelessWidget {
     required this.completed,
     required this.selected,
     required this.onTap,
+    this.padding = const EdgeInsets.fromLTRB(24, 20, 24, 4),
+    this.compact = false,
   });
+
+  /// Around the grid (the Tasks screen's by default).
+  final EdgeInsets padding;
+
+  /// The caretaker card's smaller cards.
+  final bool compact;
 
   final int dueToday;
   final int overdue;
@@ -77,13 +85,14 @@ class TaskStatCards extends StatelessWidget {
                               boxShadow: [BoxShadow(color: ring, spreadRadius: 2)],
                             )
                           : null,
-                      padding: const EdgeInsets.all(12),
+                      padding: EdgeInsets.symmetric(horizontal: 12, vertical: compact ? 8 : 12),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             '$count',
-                            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: text),
+                            key: Key('statValue-$key'),
+                            style: TextStyle(fontSize: compact ? 20 : 24, fontWeight: FontWeight.w700, color: text),
                           ),
                           const SizedBox(height: 4),
                           Text(
@@ -103,13 +112,14 @@ class TaskStatCards extends StatelessWidget {
                 );
               }),
             );
+    final gap = compact ? 8.0 : 12.0;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 20, 24, 4),
+      padding: padding,
       child: Column(
         children: [
-          Row(children: [cell(0), const SizedBox(width: 12), cell(1)]),
-          const SizedBox(height: 12),
-          Row(children: [cell(2), const SizedBox(width: 12), cell(3)]),
+          Row(children: [cell(0), SizedBox(width: gap), cell(1)]),
+          SizedBox(height: gap),
+          Row(children: [cell(2), SizedBox(width: gap), cell(3)]),
         ],
       ),
     );

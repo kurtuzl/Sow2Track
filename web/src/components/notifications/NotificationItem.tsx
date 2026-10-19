@@ -185,11 +185,16 @@ function useNotificationText(notification: AppNotification): { title: string; bo
       body = t('notifInvitationDeclinedBody', { name: data.caretakerName || '' })
       break
     case 'caretakerLeaveRequested': {
-      // "Still assigned to them: 8 sows, 7 tasks." — plain counts.
-      const sows = data.assignedSowCount ?? 0
+      // "Still theirs: 2 farrowings, 7 tasks." — plain counts. (Older
+      // notices counted assigned sows; there's no sow assignment any more.)
+      const farrowings = data.farrowingCount ?? 0
       const tasks = data.activeTaskCount ?? 0
       const what = [
-        sows > 0 ? (sows === 1 ? t('notifCountSowOne') : t('notifCountSows', { n: sows })) : '',
+        farrowings > 0
+          ? farrowings === 1
+            ? t('notifCountFarrowingOne')
+            : t('notifCountFarrowings', { n: farrowings })
+          : '',
         tasks > 0 ? (tasks === 1 ? t('notifCountTaskOne') : t('notifCountTasks', { n: tasks })) : '',
       ].filter(Boolean)
       body = t('notifCaretakerLeaveRequestedBody', { name: data.caretakerName || '' })

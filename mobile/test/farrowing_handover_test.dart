@@ -39,14 +39,15 @@ Caretaker _caretaker(String id, String name) => Caretaker.fromJson({
       'createdAt': '2026-01-01T00:00:00.000Z',
     });
 
-Breeding _breeding({String? handler}) => Breeding.fromJson({
+/// [dueIn]: days from today to her expected farrowing (30 = not close yet).
+Breeding _breeding({String? handler, int dueIn = 30}) => Breeding.fromJson({
       'id': 'b1',
       'sowId': 's1',
       'sowNumber': 'AUG 31',
       'breed': 'Landrace',
       'breedingDate': '2026-08-31',
       'gestationDays': 114,
-      'expectedFarrowingDate': '2026-12-23',
+      'expectedFarrowingDate': DateTime.now().add(Duration(days: dueIn)).toIso8601String().substring(0, 10),
       'boarId': '',
       'notes': '',
       'pregnancyStatus': 'confirmed',
@@ -76,9 +77,10 @@ class _FakeBreedingApi extends BreedingApi {
 }
 
 class _FakeCaretakerApi extends CaretakerApi {
-  _FakeCaretakerApi() : super(ApiClient(tokenProvider: _noToken));
+  _FakeCaretakerApi([List<Caretaker>? list]) : _list = list, super(ApiClient(tokenProvider: _noToken));
+  final List<Caretaker>? _list;
   @override
-  Future<List<Caretaker>> list() async => [_caretaker('c1', 'Kurtaker'), _caretaker('c2', 'Juan')];
+  Future<List<Caretaker>> list() async => _list ?? [_caretaker('c1', 'Kurtaker'), _caretaker('c2', 'Juan')];
 }
 
 void main() {
@@ -97,12 +99,19 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('caretaker: switch off → Farrowed shown but locked, with the note', (tester) async {
+  testWidgets('caretaker: not given to them → Farrowed locked: "The Owner farrows her."', (tester) async {
     await pumpCaretaker(tester, _breeding());
     expect(find.byKey(const Key('caretakerFarrowed')), findsNothing);
     final locked = tester.widget<TextButton>(find.byKey(const Key('caretakerFarrowedLocked')));
     expect(locked.onPressed, isNull);
-    expect(find.text('Only the Owner can farrow this sow.'), findsOneWidget);
+    expect(find.text('The Owner farrows her.'), findsOneWidget);
+  });
+
+  testWidgets('caretaker: given to someone else — even close to her date — stays locked', (tester) async {
+    await pumpCaretaker(tester, _breeding(handler: 'c2', dueIn: 3));
+    expect(find.byKey(const Key('caretakerFarrowed')), findsNothing);
+    expect(find.byKey(const Key('caretakerFarrowedLocked')), findsOneWidget);
+    expect(find.text('Another caretaker farrows her.'), findsOneWidget);
   });
 
   testWidgets('caretaker: handed to them → Farrowed (the card row "Farrows her" says You)', (tester) async {
@@ -116,8 +125,8 @@ void main() {
     expect(find.byKey(const Key('caretakerFarrowed')), findsNothing);
   });
 
-  testWidgets('owner card: Assigned + "Kurtaker can farrow this sow" switch (off by default)', (tester) async {
-    final sow = Sow.fromJson({'id': 's1', 'tagId': 'AUG 31', 'breed': 'L', 'status': 'In Gestation', 'assignedTo': 'c1'});
+  testWidgets('owner card: You by default; "Give to caretaker" opens the Who list', (tester) async {
+    final sow = Sow.fromJson({'id': 's1', 'tagId': 'AUG 31', 'breed': 'L', 'status': 'In Gestation'});
     final breedings = BreedingController(sowApi: _FakeSowApi([sow]), breedingApi: _FakeBreedingApi());
     await breedings.load();
     final caretakers = CaretakerController(caretakerApi: _FakeCaretakerApi());
@@ -133,17 +142,25 @@ void main() {
     await tester.pumpAndSettle();
     // No separate caretaker badge — the box names her.
     expect(find.text('Caretaker: Kurtaker'), findsNothing);
-    // "Farrows her" row — You by default, with "Give to Kurtaker".
+    // "Farrows her" row — You by default, with "Give to…" (two caretakers).
     expect(find.text('Farrows her'), findsOneWidget);
     expect(tester.widget<Text>(find.byKey(const Key('farrowingWhoValue-b1'))).data, 'You');
-    expect(find.text('Give to Kurtaker'), findsOneWidget);
+    expect(find.text('Give to caretaker'), findsOneWidget);
+    expect(find.text('You get the farrowing reminders'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('farrowingSwitch-b1')));
+    await tester.pumpAndSettle();
+    // The shared "Who will do it?" list — names only.
+    expect(find.byKey(const Key('who-me')), findsOneWidget);
+    expect(find.byKey(const Key('who-c1')), findsOneWidget);
+    expect(find.byKey(const Key('who-c2')), findsOneWidget);
+    expect(find.text('None yet'), findsNothing);
   });
 
-  testWidgets('owner card: not assigned → no switch, assign her first', (tester) async {
+  testWidgets('owner card: no caretakers on the farm → no line, it is yours', (tester) async {
     final sow = Sow.fromJson({'id': 's1', 'tagId': 'AUG 31', 'breed': 'L', 'status': 'In Gestation'});
     final breedings = BreedingController(sowApi: _FakeSowApi([sow]), breedingApi: _FakeBreedingApi());
     await breedings.load();
-    final caretakers = CaretakerController(caretakerApi: _FakeCaretakerApi());
+    final caretakers = CaretakerController(caretakerApi: _FakeCaretakerApi(const []));
     await caretakers.load();
     await tester.pumpWidget(MultiProvider(
       providers: [
@@ -154,7 +171,8 @@ void main() {
       child: MaterialApp(home: Scaffold(body: FarrowingHandlerLine(breeding: _breeding()))),
     ));
     await tester.pumpAndSettle();
+    // Nothing to give: the line isn't shown (it's yours).
+    expect(find.byKey(const Key('farrowingHandler-b1')), findsNothing);
     expect(find.byKey(const Key('farrowingSwitch-b1')), findsNothing);
-    expect(tester.widget<Text>(find.byKey(const Key('farrowingWhoValue-b1'))).data, 'You · She has no caretaker yet');
   });
 }

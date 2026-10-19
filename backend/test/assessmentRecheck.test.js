@@ -64,13 +64,16 @@ const OWNER_REQ = (body) => ({
   body,
 });
 
-// A farm where a1 is the sow's latest assessment and c1 is her caretaker.
+// A farm where a1 is the sow's latest assessment and c1 is an active caretaker.
 const routes = ({ assessment = ASSESSMENT, latest = "a1", openTask = null, caretakerUid = "ct-uid-1" } = {}) => [
   [/FROM health_assessments WHERE id/, { rows: assessment ? [assessment] : [] }],
   [/FROM health_assessments\s+WHERE sow_id/, { rows: latest ? [{ id: latest }] : [] }],
-  [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: "c1" }] }],
+  [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: "farm-1", archived: false }] }],
+  [/SELECT id FROM caretakers WHERE id = \$1 AND farm_id = \$2 AND status = 'active'/, (_sql, p) => ({
+    rows: p[0] === "c1" && p[1] === "farm-1" ? [{ id: "c1" }] : [],
+  })],
   [/FROM tasks t/, { rows: openTask ? [openTask] : [] }],
-  [/FROM caretakers c LEFT JOIN users/, { rows: [{ display_name: "Kurtaker" }] }],
+  [/FROM caretakers c LEFT JOIN users/, { rows: [{ id: "c1", name: "Kurtaker", display_name: "Kurtaker" }] }],
   [/FROM caretakers WHERE caretaker_uid/, { rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active" }] }],
   [/SELECT id, farm_id, status FROM caretakers/, { rows: [{ id: "c1", farm_id: "farm-1", status: "active" }] }],
   [/INSERT INTO tasks/, (_sql, p) => ({ rows: [{ id: "t9", title: p[5], due_date: p[8], due_time: p[9], assigned_to: p[3] }] })],
@@ -83,14 +86,13 @@ test.beforeEach(() => {
 });
 
 test("recheckBlockReason: only the latest Monitor / Needs Attention, while assessable", () => {
-  const base = { assessment: ASSESSMENT, latestId: "a1", archived: false, caretakerId: "c1", openTask: null };
+  const base = { assessment: ASSESSMENT, latestId: "a1", archived: false, openTask: null };
   assert.equal(recheckBlockReason(base), null);
   assert.equal(recheckBlockReason({ ...base, assessment: { ...ASSESSMENT, risk_level: "low" } }), "normal");
   assert.equal(recheckBlockReason({ ...base, latestId: "a2" }), "notLatest");
   // Any stage now — only an archived sow can't be rechecked.
   assert.equal(recheckBlockReason({ ...base, archived: true }), "notAssessable");
   assert.equal(recheckBlockReason({ ...base, openTask: { id: "t1" } }), "scheduled");
-  assert.equal(recheckBlockReason({ ...base, caretakerId: null }), "noCaretaker");
 });
 
 test("recheck dates: today or later — no weaning limit any more", () => {
@@ -101,10 +103,10 @@ test("recheck dates: today or later — no weaning limit any more", () => {
   assert.match(recheckDateError("15/10/2026", "2026-10-12"), /YYYY-MM-DD/);
 });
 
-test("Owner schedules a recheck: a Health Assessment task for her caretaker, who is notified", async () => {
+test("Owner schedules a recheck for the caretaker they pick, who is notified", async () => {
   const calls = stubDb(routes());
   const res = makeRes();
-  await scheduleRecheck(OWNER_REQ({ dueDate: "2099-01-01", dueTime: "08:00", title: "Recheck: AYUNS" }), res);
+  await scheduleRecheck(OWNER_REQ({ dueDate: "2099-01-01", dueTime: "08:00", title: "Recheck: AYUNS", assignTo: "c1" }), res);
   assert.equal(res.statusCode, 201);
   const insert = calls.find((c) => /INSERT INTO tasks/.test(c.sql));
   assert.deepEqual(
@@ -128,7 +130,7 @@ test("No second recheck while the sow has an open Health Assessment task", async
   const openTask = { id: "t1", title: "Health Assessment - AYUNS", due_date: "2099-01-01", due_time: "08:00", assigned_to: "c1" };
   const calls = stubDb(routes({ openTask }));
   const res = makeRes();
-  await scheduleRecheck(OWNER_REQ({ dueDate: "2099-01-01" }), res);
+  await scheduleRecheck(OWNER_REQ({ dueDate: "2099-01-01", assignTo: "c1" }), res);
   assert.equal(res.statusCode, 409);
   assert.equal(res.body.reason, "scheduled");
   assert.equal(res.body.recheck.taskId, "t1");
@@ -138,13 +140,13 @@ test("No second recheck while the sow has an open Health Assessment task", async
 test("Normal results and older assessments can't schedule a recheck", async () => {
   stubDb(routes({ assessment: { ...ASSESSMENT, risk_level: "low" } }));
   let res = makeRes();
-  await scheduleRecheck(OWNER_REQ({ dueDate: "2099-01-01" }), res);
+  await scheduleRecheck(OWNER_REQ({ dueDate: "2099-01-01", assignTo: "c1" }), res);
   assert.equal(res.statusCode, 400);
   assert.equal(res.body.reason, "normal");
 
   stubDb(routes({ latest: "a2" }));
   res = makeRes();
-  await scheduleRecheck(OWNER_REQ({ dueDate: "2099-01-01" }), res);
+  await scheduleRecheck(OWNER_REQ({ dueDate: "2099-01-01", assignTo: "c1" }), res);
   assert.equal(res.body.reason, "notLatest");
 });
 
@@ -163,28 +165,22 @@ test("GET tells the modal whether it can schedule, and the open recheck", async 
   assert.equal(res.body.reason, null);
   assert.equal(res.body.recheck, null);
   assert.equal(res.body.lastDay, null);
+  // Who can do it: any active caretaker of the farm (or Me).
+  assert.deepEqual(res.body.caretakers, [{ id: "c1", name: "Kurtaker" }]);
+  assert.equal(res.body.canAssignToMe, true);
 });
 
-test("Caretaker schedules a recheck for their own sow — assigned to themself, Owner notified", async () => {
+test("A caretaker can't schedule a recheck — the Owner plans her next check", async () => {
   const calls = stubDb(routes());
   const res = makeRes();
   await scheduleMyRecheck(
-    { params: { id: "a1" }, user: { uid: "ct-uid-1" }, userProfile: { displayName: "Kurtaker", role: "Caretaker" }, body: { dueDate: "2099-01-01" } },
+    { params: { id: "a1" }, user: { uid: "ct-uid-1" }, userProfile: { displayName: "Kurtaker" }, body: { dueDate: "2099-01-01" } },
     res
   );
-  assert.equal(res.statusCode, 201);
-  const insert = calls.find((c) => /INSERT INTO tasks/.test(c.sql));
-  assert.equal(insert.params[3], "c1");
-  assert.equal(insert.params[4], "ct-uid-1");
-  assert.equal(insert.params[5], "Health Assessment Recheck - AYUNS");
-  const notice = calls.find((c) => /INSERT INTO notifications/.test(c.sql));
-  assert.equal(notice.params[0], "taskCreated");
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.reason, "ownerPlans");
+  assert.equal(calls.some((c) => /INSERT INTO tasks/.test(c.sql)), false);
 });
-
-// ── The Owner does the recheck ("Me") ─────────────────────────────────────
-
-const { isTaskVisibleToCaretaker } = require("../src/utils/caretakerAccess");
-const { validateHealthAssessmentTask } = require("../src/utils/healthAssessmentTasks");
 
 test("Owner takes the recheck: an unassigned Health Assessment task, nobody notified", async () => {
   const calls = stubDb(routes());
@@ -198,20 +194,15 @@ test("Owner takes the recheck: an unassigned Health Assessment task, nobody noti
   assert.equal(res.body.recheck.assignedTo, null);
 });
 
-test("No caretaker on the sow: the Owner can still take it — but not send it to a caretaker", async () => {
-  const noCaretaker = routes().map(([re, resp]) =>
-    String(re) === String(/SELECT assigned_to FROM sows/) ? [re, { rows: [{ assigned_to: null }] }] : [re, resp]
-  );
-  stubDb(noCaretaker);
+test("The Owner must pick who does it: a caretaker of the farm, or Me", async () => {
+  stubDb(routes());
   let res = makeRes();
-  await getRecheck(OWNER_REQ(), res);
+  await scheduleRecheck(OWNER_REQ({ dueDate: "2099-01-01" }), res);
+  assert.equal(res.statusCode, 400);
   assert.equal(res.body.reason, "noCaretaker");
-  assert.equal(res.body.canSchedule, true);
-  assert.equal(res.body.canAssignToMe, true);
-  assert.equal(res.body.caretakerName, null);
 
   res = makeRes();
-  await scheduleRecheck(OWNER_REQ({ dueDate: "2099-01-01" }), res);
+  await scheduleRecheck(OWNER_REQ({ dueDate: "2099-01-01", assignTo: "someone-elses" }), res);
   assert.equal(res.statusCode, 400);
   assert.equal(res.body.reason, "noCaretaker");
 
@@ -220,30 +211,22 @@ test("No caretaker on the sow: the Owner can still take it — but not send it t
   assert.equal(res.statusCode, 201);
 });
 
-test("A caretaker can't take an Owner-only recheck: assignTo 'me' is ignored for them", async () => {
-  const calls = stubDb(routes());
-  const res = makeRes();
-  await scheduleMyRecheck(
-    { params: { id: "a1" }, user: { uid: "ct-uid-1" }, userProfile: { displayName: "Kurtaker" }, body: { dueDate: "2099-01-01", assignTo: "me" } },
-    res
-  );
-  assert.equal(res.statusCode, 201);
-  assert.equal(calls.find((c) => /INSERT INTO tasks/.test(c.sql)).params[3], "c1");
-});
+const { isTaskVisibleToCaretaker } = require("../src/utils/caretakerAccess");
+const { validateHealthAssessmentTask } = require("../src/utils/healthAssessmentTasks");
 
-test("The Owner's own Health Assessment task is never visible to the sow's caretaker", () => {
+test("The Owner's own Health Assessment task is never visible to a caretaker", () => {
   const caretaker = { id: "c1" };
   assert.equal(isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1", action: "health_assessment" }, caretaker, true), false);
-  // Other unassigned sow tasks a caretaker made: still shared.
+  // Only tasks given to them are theirs.
   assert.equal(
     isTaskVisibleToCaretaker({ assigned_to: null, sow_id: "s1", action: null, created_by: "ct-uid", owner_id: "o1" }, caretaker, true),
-    true,
+    false,
   );
   assert.equal(isTaskVisibleToCaretaker({ assignedTo: null, sowId: "s1", action: "health_assessment" }, caretaker, true), false);
 });
 
-test("validateHealthAssessmentTask: the Owner's own may stay unassigned; others still need the caretaker", () => {
-  const base = { category: "health-monitoring", sowId: "s1", assignedTo: null, sowAssignedTo: "c1" };
+test("validateHealthAssessmentTask: the Owner's own may stay unassigned; others need a caretaker", () => {
+  const base = { category: "health-monitoring", sowId: "s1", assignedTo: null };
   assert.equal(validateHealthAssessmentTask({ ...base, ownerOwn: true }), null);
   assert.match(validateHealthAssessmentTask(base), /assigned to a caretaker/);
 });

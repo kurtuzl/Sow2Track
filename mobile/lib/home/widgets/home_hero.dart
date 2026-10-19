@@ -173,7 +173,7 @@ class _StatCard extends StatelessWidget {
     required this.iconBackground,
   });
 
-  /// The icon in the top-right corner — same as Web's stat cards.
+  /// Kept for callers — the cards show no icon (same as Web).
   final Widget icon;
   final Color iconBackground;
 
@@ -210,30 +210,13 @@ class _StatCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Text(
-                  '$value',
-                  style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    color: valueColor,
-                  ),
-                ),
-              ),
-              Container(
-                width: 32,
-                height: 32,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: iconBackground,
-                  shape: BoxShape.circle,
-                ),
-                child: icon,
-              ),
-            ],
+          Text(
+            '$value',
+            style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              color: valueColor,
+            ),
           ),
           const SizedBox(height: 4),
           Text(

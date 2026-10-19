@@ -13,7 +13,6 @@ import '../../models/vaccination_record.dart';
 import '../../sow/widgets/stage_care_card.dart';
 import '../../state/vaccination_controller.dart';
 import '../sow_condition/caretaker_health_screen.dart';
-import '../../shared/widgets/pill.dart';
 import '../../sow/widgets/reproductive_history.dart';
 import '../../state/caretaker_sows_controller.dart';
 import '../../state/my_home_controller.dart';
@@ -240,10 +239,8 @@ class _MessageBox extends StatelessWidget {
 
 /// Header row (tagId + breed) + body — Owner's `_Header`/`_InfoCard` layout
 /// minus `_Actions` (no Edit/Archive/More menu: the Caretaker cannot modify
-/// or manage the sow record). A small, de-emphasized assignment badge may
-/// appear next to the breed — never a dominant banner — since every
-/// in-app path to this screen already implies "this is your sow"; it only
-/// says something different for the rare notification-deep-link edge case.
+/// or manage the sow record). No assignment badge: every caretaker sees
+/// every sow of the farm.
 class _ReadyBody extends StatelessWidget {
   const _ReadyBody({
     required this.sow,
@@ -255,34 +252,8 @@ class _ReadyBody extends StatelessWidget {
   final VoidCallback onBack;
   final Future<void> Function() onRefresh;
 
-  ({String text, Color fg, Color bg}) _assignmentChip(BuildContext context) {
-    switch (sow.assignmentStatus) {
-      case Sow.assignmentMine:
-        return (
-          text: context.t('assignedToYouChip'),
-          fg: AppColors.emerald700,
-          bg: AppColors.emerald50,
-        );
-      case Sow.assignmentOther:
-        return (
-          text: context.t('assignedToOtherChip', {
-            'name': sow.assignedToName ?? '',
-          }),
-          fg: AppColors.blue700,
-          bg: AppColors.blue50,
-        );
-      default:
-        return (
-          text: context.t('notAssignedChip'),
-          fg: AppColors.neutral600,
-          bg: AppColors.neutral100,
-        );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final chip = _assignmentChip(context);
 
     return RefreshIndicator(
       onRefresh: onRefresh,
@@ -323,12 +294,6 @@ class _ReadyBody extends StatelessWidget {
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Pill(
-                      text: chip.text,
-                      foreground: chip.fg,
-                      background: chip.bg,
                     ),
                   ],
                 ),

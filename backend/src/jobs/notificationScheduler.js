@@ -109,7 +109,9 @@ const runCaretakerGeneration = async (today, now) => {
   }
 
   for (const [farmId, caretakers] of caretakersByFarm) {
-    const { rows: sowRows } = await pool.query(`SELECT id, assigned_to FROM sows WHERE farm_id = $1`, [farmId]);
+    // Every caretaker works on the whole farm (no sow assignment any more).
+    const { rows: sowRows } = await pool.query(`SELECT id FROM sows WHERE farm_id = $1 AND NOT archived`, [farmId]);
+    const farmSowIds = new Set(sowRows.map((r) => r.id));
     const { rows: breedingRows } = await pool.query(
       `SELECT id, sow_id, sow_number, expected_farrowing_date::text AS expected_farrowing_date, farrowing_caretaker_id
        FROM breedings WHERE farm_id = $1 AND NOT completed AND pregnancy_status = 'confirmed'`,
@@ -130,9 +132,10 @@ const runCaretakerGeneration = async (today, now) => {
 
     for (const caretaker of caretakers) {
       const settings = await settingsFor(caretaker.caretakerUid);
-      const assignedSowIds = new Set(
-        sowRows.filter((r) => r.assigned_to === caretaker.id).map((r) => r.id)
-      );
+      // "Their sows" = the farm's: a "Sow needs attention" alert reaches every
+      // caretaker; farrowing and task reminders still follow who was given
+      // the work (the farrower / the task's assignee).
+      const assignedSowIds = farmSowIds;
 
       await generateMyFarrowingReminders(caretaker, settings, today, assignedSowIds, breedingRows);
       await generateMyTaskNotifications(caretaker, settings, today, assignedSowIds, now, taskRows);

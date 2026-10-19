@@ -4,9 +4,13 @@ import 'package:intl/intl.dart';
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import '../../models/caretaker.dart';
-import '../../models/sow.dart';
-import 'assigned_sows_tabs.dart';
+import '../../models/breeding.dart';
+import '../../models/task.dart';
+import '../../core/date_utils.dart';
+import '../../core/owner_work.dart';
+import 'caretaker_summary.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../../tasks/widgets/task_stat_cards.dart';
 
 String _formatDateTime(DateTime? value) {
   if (value == null) return '';
@@ -149,437 +153,386 @@ class PendingCaretakerCard extends StatelessWidget {
   }
 }
 
-/// The Owner's Team Members card — adapted from the current Web Caretaker
-/// Team Member card (`web/src/components/caretakers/TeamMemberCard.tsx`),
-/// which is this widget's visual source of truth: gradient avatar + inline
-/// Active badge, a single divider, one unified 4-stat row (Assigned Sows /
-/// Active Tasks / Overdue Tasks / Completed — icons above each figure,
-/// hairline dividers instead of four separate colored boxes), an ASSIGNED
-/// SOWS section with a small "Assign Sow" pill button and compact sow cards
-/// (tag/breed/status-dot, matching `SowListCard`'s language — no
-/// pink-dominant chips), compact neutral/emerald Assign Task + New Task
-/// buttons (no purple), then View Full Details and a subtle destructive
-/// Remove. The old inline Approve/Decline leave banner is gone — the banner
-/// now just links to the review sheet ([onReviewLeaveRequest]), matching the
-/// separate Leave Requests section above Team Members. Farrowing is an
-/// Owner-granted permission (Phase 3 of the Caretaker Access redesign — see
-/// CaretakerDetailScreen's own Permissions section, where it lives,
-/// independent of sow assignment), kept off this compact card to avoid a
-/// duplicate toggle in two places.
+/// The Owner's Team Members card — the same card as Web's `TeamMemberCard`:
+/// a coloured edge when they're behind (amber due today, red overdue), who
+/// on a soft green band with a status pill (On track / Due today / N
+/// overdue), three small stat cards (Farrowings, To do, Completed), their
+/// next task and the last one they finished, then New Task, Give My Task and
+/// View details. Tapping the card opens the details too.
 class ActiveCaretakerCard extends StatelessWidget {
   const ActiveCaretakerCard({
     super.key,
     required this.caretaker,
     required this.busy,
-    required this.assignedSows,
-    required this.activeTaskCount,
-    required this.overdueTaskCount,
-    required this.completedTaskCount,
-    required this.onRemove,
+    required this.farrowings,
+    required this.tasks,
+    this.penWork = const [],
     required this.onCreateTask,
     required this.onAssignTask,
-    required this.onAssignSows,
     required this.onViewDetails,
     this.onReviewLeaveRequest,
     this.onTap,
+    this.onViewOverdue,
+    this.onViewTile,
   });
 
   final Caretaker caretaker;
   final bool busy;
 
-  /// Non-archived sows currently assigned to this caretaker.
-  final List<Sow> assignedSows;
-  final int activeTaskCount;
-  final int overdueTaskCount;
-  final int completedTaskCount;
+  /// The farrowings you gave this caretaker, soonest first (no sow
+  /// assignment any more — every caretaker sees the whole farm).
+  final List<Breeding> farrowings;
 
-  final VoidCallback onRemove;
+  /// Their tasks (open and done).
+  final List<Task> tasks;
+
+  /// Their pen cleaning / pen move for the sows they farrow — counted with
+  /// their tasks, as on their phone and on Web.
+  final List<PlanWork> penWork;
+
+  /// Tapping the "N overdue" pill: their details, on the overdue tasks.
+  final VoidCallback? onViewOverdue;
+
+  /// Tapping a stat card: their details, on that list.
+  final ValueChanged<TaskStat>? onViewTile;
+
   final VoidCallback onCreateTask;
   final VoidCallback onAssignTask;
-  final VoidCallback onAssignSows;
   final VoidCallback onViewDetails;
 
   /// Only called when [caretaker] has a pending leave request (the amber
   /// banner's "Review" link).
   final VoidCallback? onReviewLeaveRequest;
-
-  /// Optional — tapping the card body itself also opens the detail screen,
-  /// matching Figma's whole-card tap target (the explicit "View Full
-  /// Details" button at the bottom remains the primary, always-visible way
-  /// in for users who don't know the card is tappable).
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final hasPendingLeave = caretaker.leaveRequest?.isPending ?? false;
+    final today = todayString();
+    final open = [
+      for (final t in tasks)
+        if (!t.completed) t,
+    ]..sort((a, b) => '${a.dueDate} ${a.dueTime}'.compareTo('${b.dueDate} ${b.dueTime}'));
+    final done = [
+      for (final t in tasks)
+        if (t.completed) t,
+    ]..sort((a, b) => (b.completedAt ?? '').compareTo(a.completedAt ?? ''));
+    final counts = CaretakerCounts(tasks: tasks, pen: penWork, today: today);
+    final tone = counts.tone;
+    // Next: the soonest of their open tasks and pen jobs.
+    final penNext = ([for (final w in penWork) if (penIsOpen(w)) w]..sort((a, b) => a.date.compareTo(b.date)))
+        .firstOrNull;
+    final taskNext = open.isEmpty ? null : open.first;
+    final next = penNext != null && (taskNext == null || penNext.date.compareTo(taskNext.dueDate) < 0)
+        ? (title: penNext.record.name, dueDate: penNext.date, dueTime: '')
+        : taskNext == null
+            ? null
+            : (title: taskNext.title, dueDate: taskNext.dueDate, dueTime: taskNext.dueTime);
+    final lastDone = done.isEmpty ? null : done.first;
+    String short(String d) => context.fmtDate(d);
 
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
-      child: _CardShell(
-        borderColor: hasPendingLeave ? AppColors.amber200 : AppColors.neutral100,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (hasPendingLeave) ...[
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.amber50,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.amber200),
+      child: Container(
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: hasPendingLeave ? AppColors.amber200 : AppColors.neutral200),
+          boxShadow: const [BoxShadow(color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1))],
+        ),
+        child: Container(
+          // The coloured edge — only when someone needs attention.
+          decoration: tone == CaretakerTone.ok
+              ? null
+              : BoxDecoration(
+                  border: Border(
+                    left: BorderSide(
+                      color: tone == CaretakerTone.late ? AppColors.red500 : AppColors.amber500,
+                      width: 4,
+                    ),
+                  ),
                 ),
-                child: Row(
-                  children: [
-                    const LucideIcon(Lucide.circleAlert, size: 16, color: AppColors.amber700),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        context.t('leaveRequestPendingOwnerLabel'),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.amber700,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (hasPendingLeave)
+                Container(
+                  color: AppColors.amber50,
+                  padding: const EdgeInsets.fromLTRB(16, 8, 12, 8),
+                  child: Row(
+                    children: [
+                      const LucideIcon(Lucide.circleAlert, size: 14, color: AppColors.amber600),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          context.t('leaveRequestBannerText', {'name': caretaker.name}),
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.amber800),
                         ),
                       ),
-                    ),
-                    TextButton(
-                      onPressed: onReviewLeaveRequest,
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.amber700,
-                        padding: EdgeInsets.zero,
-                        minimumSize: const Size(0, 0),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: Text(
-                        context.t('reviewButton'),
-                        style: const TextStyle(fontWeight: FontWeight.w700, decoration: TextDecoration.underline),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-            ],
-
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 52,
-                  height: 52,
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [AppColors.emerald500, AppColors.emerald600],
-                    ),
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    caretaker.name.isNotEmpty ? caretaker.name[0].toUpperCase() : '?',
-                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.white),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              caretaker.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.neutral900),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          const _ActiveBadge(),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        caretaker.email,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+                      InkWell(
+                        onTap: onReviewLeaveRequest,
+                        child: Text(
+                          '${context.t('reviewButton')} →',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.amber700),
+                        ),
                       ),
                     ],
                   ),
                 ),
-              ],
-            ),
-
-            const SizedBox(height: 14),
-            const Divider(height: 1, color: AppColors.neutral100),
-            const SizedBox(height: 12),
-
-            // One unified stat row (icon + value + label per cell, hairline
-            // dividers) — matches Web's `CaretakerMetricsRow`, not four
-            // separate colored boxes.
-            Container(
-              decoration: BoxDecoration(
-                color: AppColors.neutral50,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _StatCell(
-                      icon: Lucide.piggyBank,
-                      value: '${assignedSows.length}',
-                      label: context.t('assignedSowsLabel'),
-                    ),
+              // Who — on a soft green band.
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [Color(0xCCECFDF5), Color(0x4DECFDF5), AppColors.white],
                   ),
-                  const _StatDivider(),
-                  Expanded(
-                    child: _StatCell(
-                      icon: Lucide.clipboardList,
-                      value: '$activeTaskCount',
-                      label: context.t('activeTasksLabel'),
-                    ),
-                  ),
-                  const _StatDivider(),
-                  Expanded(
-                    child: _StatCell(
-                      icon: Lucide.circleAlert,
-                      value: '$overdueTaskCount',
-                      label: context.t('overdueTasksLabel'),
-                      iconColor: overdueTaskCount > 0 ? AppColors.red500 : AppColors.neutral300,
-                      valueColor: overdueTaskCount > 0 ? AppColors.red600 : AppColors.neutral900,
-                      labelColor: overdueTaskCount > 0 ? AppColors.red500 : AppColors.neutral500,
-                    ),
-                  ),
-                  const _StatDivider(),
-                  Expanded(
-                    child: _StatCell(
-                      icon: Lucide.circleCheck,
-                      value: '$completedTaskCount',
-                      label: context.t('completedLabel'),
-                      iconColor: AppColors.emerald500,
-                      valueColor: AppColors.emerald700,
-                      labelColor: AppColors.emerald600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 16),
-
-            // Assigned Sows — small "Assign Sow(s)" pill beside the section
-            // label (a real button, not a giant full-width one), then
-            // compact sow cards matching the Caretaker Sow Management
-            // card language (tag / breed / status dot) instead of pink
-            // chips.
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Row(
+                  border: Border(bottom: BorderSide(color: Color(0x99D1FAE5))),
+                ),
+                child: Row(
                   children: [
-                    const LucideIcon(Lucide.piggyBank, size: 14, color: AppColors.neutral400),
-                    const SizedBox(width: 6),
-                    Text(
-                      context.t('assignedSowsLabel').toUpperCase(),
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.4,
-                        color: AppColors.neutral400,
+                    CaretakerAvatar(name: caretaker.name),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            caretaker.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+                          ),
+                          Text(
+                            [
+                              caretaker.email,
+                              if (caretaker.joinedAt != null)
+                                context.t('joinedLabel', {
+                                  'date': DateFormat('MMM d, yyyy').format(caretaker.joinedAt!.toLocal()),
+                                }),
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-                TextButton.icon(
-                  onPressed: busy ? null : onAssignSows,
-                  style: TextButton.styleFrom(
-                    backgroundColor: AppColors.emerald50,
-                    foregroundColor: AppColors.emerald700,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      side: const BorderSide(color: AppColors.emerald200),
-                    ),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  icon: const LucideIcon(Lucide.userPlus, size: 15),
-                  label: Text(
-                    context.t('assignSows'),
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-                  ),
+              ),
+              // Workload — the Tasks screen's stat cards, small; each opens its list.
+              TaskStatCards(
+                compact: true,
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+                dueToday: counts.dueToday,
+                overdue: counts.overdue,
+                upcoming: counts.upcoming,
+                completed: counts.done,
+                selected: null,
+                onTap: (s) => onViewTile != null ? onViewTile!(s) : onViewDetails(),
+              ),
+              // Next task · last done.
+              Container(
+                margin: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                decoration: BoxDecoration(
+                  color: AppColors.neutral50,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.neutral100),
                 ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            if (assignedSows.isEmpty)
-              Text(
-                context.t('noSowsAssignedTitle'),
-                style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
-              )
-            else
-              // In Gestation / Awaiting Check / After Farrowing / Open — same
-              // groups as Sows & Boars.
-              AssignedSowsTabs(sows: assignedSows),
-
-            const SizedBox(height: 14),
-            const Divider(height: 1, color: AppColors.neutral100),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: busy ? null : onAssignTask,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.neutral100,
-                      foregroundColor: AppColors.neutral600,
-                    ),
-                    icon: const LucideIcon(Lucide.clipboardList, size: 16),
-                    label: Text(
-                      context.t('assignTaskButton'),
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton.tonalIcon(
-                    onPressed: busy ? null : onCreateTask,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.emerald50,
-                      foregroundColor: AppColors.emerald700,
-                    ),
-                    icon: const LucideIcon(Lucide.plus, size: 16),
-                    label: Text(
-                      context.t('newTaskButton'),
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton(
-                onPressed: onViewDetails,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
+                child: Column(
                   children: [
-                    Text(context.t('viewFullDetails')),
-                    const SizedBox(width: 4),
-                    const LucideIcon(Lucide.chevronRight, size: 16),
+                    _InfoLine(
+                      key: const Key('team-member-next'),
+                      icon: Lucide.calendarClock,
+                      iconColor: AppColors.emerald600,
+                      label: context.t('ctNextTaskLabel'),
+                      text: next?.title ?? context.t('ctNoOpenTasks'),
+                      strong: next != null,
+                      trailing: next == null
+                          ? null
+                          : '${next.dueDate == today ? context.t('planCheckToday') : short(next.dueDate)}'
+                              '${next.dueTime.isNotEmpty ? ', ${formatTimeString12h(next.dueTime)}' : ''}',
+                      trailingRed: next != null && next.dueDate.compareTo(today) < 0,
+                    ),
+                    const Divider(height: 1, color: AppColors.neutral100),
+                    _InfoLine(
+                      key: const Key('team-member-last-done'),
+                      icon: Lucide.rotateCcwClock,
+                      iconColor: AppColors.neutral400,
+                      label: context.t('ctLastDoneLabel'),
+                      text: lastDone?.title ?? context.t('ctNothingDoneYet'),
+                      strong: lastDone != null,
+                      trailing: lastDone?.completedAt == null
+                          ? null
+                          : DateFormat('MMM d, h:mm a').format(DateTime.parse(lastDone!.completedAt!).toLocal()),
+                    ),
                   ],
                 ),
               ),
-            ),
-            const SizedBox(height: 4),
-            SizedBox(
-              width: double.infinity,
-              child: TextButton.icon(
-                onPressed: busy ? null : onRemove,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.red600,
+              // Actions — New Task first.
+              Container(
+                padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                decoration: const BoxDecoration(
+                  color: Color(0x66FAFAFA),
+                  border: Border(top: BorderSide(color: AppColors.neutral100)),
                 ),
-                icon: const LucideIcon(Lucide.userMinus, size: 16),
-                label: Text(context.t('removeCaretaker')),
+                child: Row(
+                  children: [
+                    _SmallButton(
+                      primary: true,
+                      icon: Lucide.plus,
+                      label: context.t('newTaskButton'),
+                      onPressed: busy ? null : onCreateTask,
+                    ),
+                    const SizedBox(width: 8),
+                    _SmallButton(
+                      icon: Lucide.hand,
+                      label: context.t('assignTaskButton'),
+                      onPressed: busy ? null : onAssignTask,
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      key: const Key('team-member-details'),
+                      onPressed: onViewDetails,
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.emerald700,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: const Size(0, 36),
+                        textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(context.t('ctViewDetails')),
+                          const LucideIcon(Lucide.chevronRight, size: 16, color: AppColors.emerald700),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _ActiveBadge extends StatelessWidget {
-  const _ActiveBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      decoration: BoxDecoration(
-        color: AppColors.emerald50,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        context.t('activeChip'),
-        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.emerald700),
-      ),
-    );
-  }
-}
-
-/// One cell of the unified stat row — icon above a bold value above a small
-/// label, all centered. Matches Web's `CaretakerMetricsRow` cells (icon +
-/// value + label, status color only on Overdue>0/Completed).
-class _StatCell extends StatelessWidget {
-  const _StatCell({
+/// "Next task · Clean pen · Oct 23, 9:00 AM" — one line of the small box.
+class _InfoLine extends StatelessWidget {
+  const _InfoLine({
+    super.key,
     required this.icon,
-    required this.value,
+    required this.iconColor,
     required this.label,
-    this.iconColor = AppColors.neutral400,
-    this.valueColor = AppColors.neutral900,
-    this.labelColor = AppColors.neutral500,
+    required this.text,
+    required this.strong,
+    this.trailing,
+    this.trailingRed = false,
   });
 
   final LucideGlyph icon;
-  final String value;
-  final String label;
   final Color iconColor;
-  final Color valueColor;
-  final Color labelColor;
+  final String label;
+  final String text;
+  final bool strong;
+  final String? trailing;
+  final bool trailingRed;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
-      child: Column(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      child: Row(
         children: [
-          LucideIcon(icon, size: 16, color: iconColor),
-          const SizedBox(height: 4),
-          Text(value, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: valueColor)),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 10, color: labelColor),
+          LucideIcon(icon, size: 14, color: iconColor),
+          const SizedBox(width: 6),
+          SizedBox(
+            width: 72,
+            child: Text(label, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
           ),
+          Expanded(
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: strong ? FontWeight.w500 : FontWeight.w400,
+                color: strong ? AppColors.neutral900 : AppColors.neutral500,
+              ),
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 8),
+            Text(
+              trailing!,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: trailingRed ? FontWeight.w500 : FontWeight.w400,
+                color: trailingRed ? AppColors.red600 : AppColors.neutral500,
+              ),
+            ),
+          ],
         ],
       ),
     );
   }
 }
 
-/// Hairline vertical separator between stat cells — the same "divide-x"
-/// treatment Web uses instead of four separate colored boxes.
-class _StatDivider extends StatelessWidget {
-  const _StatDivider();
+/// The card's two action buttons — green New Task, white Give My Task.
+class _SmallButton extends StatelessWidget {
+  const _SmallButton({required this.icon, required this.label, required this.onPressed, this.primary = false});
+
+  final LucideGlyph icon;
+  final String label;
+  final VoidCallback? onPressed;
+  final bool primary;
 
   @override
   Widget build(BuildContext context) {
-    return const SizedBox(
-      height: 44,
-      child: VerticalDivider(width: 1, thickness: 1, color: AppColors.neutral200),
-    );
+    const size = Size(0, 36);
+    const padding = EdgeInsets.symmetric(horizontal: 12);
+    const text = TextStyle(fontSize: 13, fontWeight: FontWeight.w600);
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
+    return primary
+        ? FilledButton.icon(
+            onPressed: onPressed,
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.emerald600,
+              foregroundColor: AppColors.white,
+              minimumSize: size,
+              padding: padding,
+              textStyle: text,
+              shape: shape,
+            ),
+            icon: const LucideIcon(Lucide.plus, size: 16, color: AppColors.white),
+            label: Text(label),
+          )
+        : OutlinedButton.icon(
+            onPressed: onPressed,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.neutral700,
+              backgroundColor: AppColors.white,
+              side: const BorderSide(color: AppColors.neutral200),
+              minimumSize: size,
+              padding: padding,
+              textStyle: text,
+              shape: shape,
+            ),
+            icon: LucideIcon(icon, size: 16, color: AppColors.emerald600),
+            label: Text(label),
+          );
   }
 }
 
 class _CardShell extends StatelessWidget {
-  const _CardShell({required this.child, this.borderColor = AppColors.neutral100});
+  const _CardShell({required this.child});
 
   final Widget child;
-  final Color borderColor;
 
   @override
   Widget build(BuildContext context) {
@@ -588,7 +541,7 @@ class _CardShell extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: borderColor),
+        border: Border.all(color: AppColors.neutral100),
         boxShadow: const [
           BoxShadow(color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1)),
         ],

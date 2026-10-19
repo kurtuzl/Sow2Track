@@ -165,36 +165,65 @@ class _GestationListsState extends State<GestationLists> {
           // Who farrows — only when the farm has a caretaker. Same chips as
           // the Calendar's.
           if (hasCaretaker) ...[
-            Wrap(
+            Column(
               key: const Key('farrowFilter'),
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   context.t('whoFarrowsLabel').toUpperCase(),
                   style: const TextStyle(
                       fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.5, color: AppColors.neutral400),
                 ),
-                for (final (key, label) in [
-                  ('all', '${context.t('filterAll')} (${widget.confirmed.length})'),
-                  (
-                    'caretaker',
-                    context.t('caretakerRecordsGroup',
-                        {'n': widget.confirmed.where((b) => b.farrowingCaretakerId != null).length})
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(color: AppColors.neutral100, borderRadius: BorderRadius.circular(10)),
+                  child: Row(
+                    children: [
+                      for (final (key, label) in [
+                        ('all', '${context.t('filterAll')} (${widget.confirmed.length})'),
+                        (
+                          'caretaker',
+                          context.t('farrowFilterCaretaker',
+                              {'n': widget.confirmed.where((b) => b.farrowingCaretakerId != null).length})
+                        ),
+                        (
+                          'owner',
+                          context.t('farrowFilterMe',
+                              {'n': widget.confirmed.where((b) => b.farrowingCaretakerId == null).length})
+                        ),
+                      ])
+                        Expanded(
+                          child: GestureDetector(
+                            key: Key('farrowFilter-$key'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => setState(() => _farrowFilter = key),
+                            child: Container(
+                              alignment: Alignment.center,
+                              padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
+                              decoration: BoxDecoration(
+                                color: _farrowFilter == key ? AppColors.white : Colors.transparent,
+                                borderRadius: BorderRadius.circular(8),
+                                boxShadow: _farrowFilter == key
+                                    ? const [BoxShadow(color: Color(0x14000000), blurRadius: 2, offset: Offset(0, 1))]
+                                    : null,
+                              ),
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: _farrowFilter == key ? AppColors.emerald700 : AppColors.neutral500,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                  (
-                    'owner',
-                    context.t('youRecordGroup',
-                        {'n': widget.confirmed.where((b) => b.farrowingCaretakerId == null).length})
-                  ),
-                ])
-                  SoftFilterChip(
-                    key: Key('farrowFilter-$key'),
-                    label: label,
-                    active: _farrowFilter == key,
-                    onTap: () => setState(() => _farrowFilter = key),
-                  ),
+                ),
               ],
             ),
             const SizedBox(height: 12),
@@ -278,7 +307,7 @@ class GestationViewTab extends StatelessWidget {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
-        alignment: Alignment.center,
+        alignment: Alignment.topCenter,
         padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
         decoration: BoxDecoration(
           color: active ? AppColors.white : Colors.transparent,
@@ -311,12 +340,19 @@ class GestationViewTab extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 2),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: color),
+            // Always two lines' room, so all four tabs are even.
+            SizedBox(
+              height: 30,
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12, height: 1.25, fontWeight: FontWeight.w600, color: color),
+                ),
+              ),
             ),
           ],
         ),

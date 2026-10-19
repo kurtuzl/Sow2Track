@@ -238,8 +238,8 @@ const getMySows = async (req, res) => {
     }
 
     const { rows } = await pool.query(
-      `SELECT * FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived ORDER BY created_at DESC`,
-      [caretaker.farm_id, caretaker.id]
+      `SELECT * FROM sows WHERE farm_id = $1 AND NOT archived ORDER BY created_at DESC`,
+      [caretaker.farm_id]
     );
 
     res.json({ success: true, sows: rows.map(serializeSow) });
@@ -281,11 +281,9 @@ const FARM_VISIBLE_SOW_JOIN = `FROM sows s
   LEFT JOIN caretakers c ON c.id = s.assigned_to
   LEFT JOIN users u ON u.uid = c.caretaker_uid`;
 
-// GET /api/sows/farm-visible — Caretaker-only. The non-archived sows in the
-// CALLER's own farm that are ASSIGNED to them (canViewSow: Sow Assignment is
-// the single rule for a Caretaker opening a sow — an unassigned sow, or one
-// assigned to another Caretaker, is never returned). Same rows as
-// /sows/mine, kept for its annotated response shape. The caretaker's farm is
+// GET /api/sows/farm-visible — Caretaker-only. Every non-archived sow in the
+// CALLER's own farm (canViewSow — caretakers work on the whole farm). Same
+// rows as /sows/mine, kept for its annotated response shape. The caretaker's farm is
 // always resolved server-side from their verified uid, never from a
 // client-supplied farm id.
 const getFarmVisibleSows = async (req, res) => {
@@ -301,7 +299,7 @@ const getFarmVisibleSows = async (req, res) => {
     const { rows } = await pool.query(
       `SELECT ${FARM_VISIBLE_SOW_COLUMNS}
        ${FARM_VISIBLE_SOW_JOIN}
-       WHERE s.farm_id = $1 AND NOT s.archived AND s.assigned_to = $2
+       WHERE s.farm_id = $1 AND NOT s.archived
        ORDER BY s.created_at DESC`,
       [caretaker.farm_id, caretaker.id]
     );

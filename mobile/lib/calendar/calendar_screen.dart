@@ -325,18 +325,13 @@ class _CalendarScreenState extends State<CalendarScreen> {
           .breedings
           .where((b) => b.id == heat.breedingId)
           .firstOrNull;
-      final sow = taskC.sowById(heat.sowId);
-      final caretaker = caretakerC.byId(sow?.assignedTo);
-      final active =
-          caretaker != null && caretaker.status == CaretakerStatus.active
-          ? caretaker
-          : null;
       openHeatWindowSheet(
         context,
         heat: heat,
         breeding: breeding,
-        caretakerId: active?.id,
-        caretakerName: active?.name,
+        hasCaretaker: caretakerC.caretakers.any(
+          (c) => c.status == CaretakerStatus.active,
+        ),
         checks: context.read<PregnancyCheckController?>()?.checks ?? const [],
         canRecord: true,
         canAssign: true,

@@ -15,28 +15,27 @@ import '../shared/widgets/snack.dart';
 import '../state/caretaker_controller.dart';
 import '../state/pregnancy_check_controller.dart';
 import '../state/task_controller.dart';
+import '../tasks/widgets/task_form_fields.dart';
 
-/// "Give to caretaker" (Owner): a Heat Check task for the sow's caretaker,
-/// due on the next window's first day. Nobody chosen = the Owner checks her
+/// "Give to caretaker" (Owner): a Heat Check task for the caretaker you pick
+/// (any active one — no sow assignment), due on the next window's first day. Nobody chosen = the Owner checks her
 /// (already on their Tasks screen), so there's no "Me" here. Recording the
 /// check completes it. Same as Web.
 Future<void> openAssignHeatCheckSheet(
   BuildContext context, {
   required Breeding breeding,
-  required String? sowCaretakerId,
   required List<PregnancyCheck> checks,
 }) =>
     showAppBottomSheet<void>(
       context,
       title: '${context.tRead('assignHeatCheck')} · ${breeding.sowNumber}',
-      child: _AssignHeatCheck(breeding: breeding, sowCaretakerId: sowCaretakerId, checks: checks),
+      child: _AssignHeatCheck(breeding: breeding, checks: checks),
     );
 
 class _AssignHeatCheck extends StatefulWidget {
-  const _AssignHeatCheck({required this.breeding, required this.sowCaretakerId, required this.checks});
+  const _AssignHeatCheck({required this.breeding, required this.checks});
 
   final Breeding breeding;
-  final String? sowCaretakerId;
   final List<PregnancyCheck> checks;
 
   @override
@@ -45,6 +44,8 @@ class _AssignHeatCheck extends StatefulWidget {
 
 class _AssignHeatCheckState extends State<_AssignHeatCheck> {
   late String _dueDate;
+  // The caretaker picked (one caretaker on the farm: them).
+  String? _pickedId;
   bool _saving = false;
 
   @override
@@ -93,8 +94,11 @@ class _AssignHeatCheckState extends State<_AssignHeatCheck> {
   @override
   Widget build(BuildContext context) {
     final caretakers = context.watch<CaretakerController>();
-    final caretaker = caretakers.byId(widget.sowCaretakerId);
-    final active = caretaker != null && caretaker.status == CaretakerStatus.active ? caretaker : null;
+    final all = [
+      for (final c in caretakers.caretakers)
+        if (c.status == CaretakerStatus.active) c,
+    ];
+    final active = all.where((c) => c.id == _pickedId).firstOrNull ?? (all.length == 1 ? all.first : null);
 
     return Column(
       key: const Key('assignHeatCheckForm'),
@@ -104,17 +108,16 @@ class _AssignHeatCheckState extends State<_AssignHeatCheck> {
         Text(context.t('recheckWhoLabel'),
             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral800)),
         const SizedBox(height: 8),
-        if (active != null)
-          Container(
+        if (all.isNotEmpty)
+          KeyedSubtree(
             key: const Key('assignHeatCaretaker'),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-            decoration: BoxDecoration(
-              color: AppColors.emerald50,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.emerald600, width: 2),
+            child: CaretakerAssigneeDropdown(
+              caretakers: all,
+              value: active?.id,
+              allowMe: false,
+              enabled: !_saving,
+              onChanged: (v) => setState(() => _pickedId = v),
             ),
-            child: Text(active.name,
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.emerald800)),
           )
         else if (caretakers.initialised)
           Text(context.t('heatNoCaretakerNote'),

@@ -389,9 +389,9 @@ class PenTransferLine extends StatelessWidget {
       valueKey: const Key('penTransferHead'),
       valueColor: headColor,
       trailing: !canMark
-          // The Owner farrows her: the Owner does this.
+          // Not theirs: whoever farrows her does this (the Owner, or another caretaker).
           ? Text(
-              context.t('penOwnerDoes'),
+              context.t(breeding.farrowingCaretakerId != null ? 'penOtherDoesShort' : 'penOwnerDoesShort'),
               key: const Key('penTransferOwnerDoes'),
               style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
             )

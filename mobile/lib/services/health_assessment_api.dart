@@ -136,14 +136,15 @@ class HealthAssessmentApi {
     return AssessmentRecheckState.fromJson(data);
   }
 
-  /// Creates the follow-up Health Assessment task for the sow's caretaker.
+  /// Creates the follow-up Health Assessment task.
   Future<AssessmentRecheck> scheduleRecheck(
     String id, {
     required String dueDate,
     required String dueTime,
     required String title,
     required String description,
-    // 'me': the Owner does it (their own task); else the sow's caretaker.
+    // Owner: 'me' (their own task) or a caretaker id. A caretaker caller
+    // gets it themself (leave it null).
     String? assignTo,
   }) async {
     final data = await _client.post('/api/health-assessments/$id/recheck', body: {

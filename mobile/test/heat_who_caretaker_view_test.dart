@@ -150,8 +150,8 @@ void main() {
     expect(_text(tester, 'heatOpenTask'), startsWith('You · 3 days late (was due '));
     expect(tester.widget<Text>(find.byKey(const Key('heatOpenTask'))).style!.color, AppColors.red700);
     expect(find.byKey(const Key('heatReminderLine')), findsNothing);
-    // The owner can still change it.
-    expect(find.byKey(const Key('changeHeatTask')), findsOneWidget);
+    // The owner can still give it (or move it): "Give to caretaker".
+    expect(find.byKey(const Key('assignHeatCheck')), findsOneWidget);
     expect(find.text('The owner confirms her pregnancy.'), findsNothing);
   });
 }

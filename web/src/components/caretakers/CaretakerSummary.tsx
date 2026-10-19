@@ -1,3 +1,4 @@
+import type { ButtonHTMLAttributes } from 'react'
 import { useLanguage } from '../../hooks/useLanguage'
 import { caretakerTone, type CaretakerTone } from '../../lib/caretakerTasks'
 
@@ -25,8 +26,10 @@ export function CaretakerStatusPill({ overdue, dueToday, testId }: { overdue: nu
   )
 }
 
-/** The thin coloured edge on the left of a card — who's behind, at a glance. */
+/** The thin coloured edge on the left of a card — only when someone needs
+ *  attention (amber due today, red overdue); on-track cards stay clean. */
 export function CaretakerStripe({ overdue, dueToday }: { overdue: number; dueToday: number }) {
+  if (caretakerTone(overdue, dueToday) === 'ok') return null
   return (
     <span
       aria-hidden="true"
@@ -35,85 +38,42 @@ export function CaretakerStripe({ overdue, dueToday }: { overdue: number; dueTod
   )
 }
 
-/** Tasks done as a green ring with the percentage inside. */
-export function ProgressRing({ done, total, size = 56 }: { done: number; total: number; size?: number }) {
-  const pct = total === 0 ? 0 : Math.round((done / total) * 100)
-  const stroke = size >= 64 ? 7 : 6
-  const r = (size - stroke) / 2
-  const c = 2 * Math.PI * r
-  return (
-    <div data-testid="progress-ring" className="relative flex-shrink-0" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90" aria-hidden="true">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-emerald-100" />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={c}
-          strokeDashoffset={c - (c * pct) / 100}
-          className="stroke-emerald-500 transition-[stroke-dashoffset] duration-500"
-        />
-      </svg>
-      <span className="absolute inset-0 flex items-center justify-center text-sm font-semibold text-emerald-800">
-        {pct}%
-      </span>
-    </div>
-  )
-}
-
-/** Sows · Open · Done — numbers in one row, no boxes; Open amber when
- *  something is due today, red when overdue; Done green. */
-export function CaretakerStats({
-  sows,
-  open,
-  done,
-  overdue,
-  dueToday = 0,
-}: {
-  sows: number
-  open: number
-  done: number
-  overdue: number
-  dueToday?: number
-}) {
-  const { t } = useLanguage()
-  const tone = caretakerTone(overdue, dueToday)
-  const cells = [
-    { key: 'sows', value: sows, label: t('assignedSowsLabel'), num: 'text-neutral-900' },
-    {
-      key: 'tasks',
-      value: open,
-      label: t('navTasks'),
-      num: tone === 'late' ? 'text-red-600' : tone === 'today' ? 'text-amber-600' : 'text-neutral-900',
-    },
-    { key: 'completed', value: done, label: t('taskStatCompleted'), num: 'text-emerald-700' },
-  ]
-  return (
-    <div className="grid flex-1 grid-cols-3 divide-x divide-neutral-100">
-      {cells.map((c) => (
-        <div key={c.key} className="min-w-0 px-3 first:pl-0">
-          <div data-testid={`stat-${c.key}`} className={`text-xl font-semibold leading-none ${c.num}`}>
-            {c.value}
-          </div>
-          <div className="mt-1 truncate text-xs text-neutral-500">{c.label}</div>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 /** The green circle with their first letter (a soft green ring). */
-export function CaretakerAvatar({ name, size = 'md' }: { name: string; size?: 'md' | 'lg' }) {
+export function CaretakerAvatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' | 'lg' }) {
   return (
     <div
-      className={`flex flex-shrink-0 items-center justify-center rounded-full bg-emerald-600 font-semibold text-white ring-4 ring-white ${
-        size === 'lg' ? 'size-12 text-lg' : 'size-10 text-base'
+      className={`flex flex-shrink-0 items-center justify-center rounded-full bg-emerald-600 font-semibold text-white ring-white ${
+        size === 'lg' ? 'size-12 text-lg ring-4' : size === 'sm' ? 'size-8 text-sm ring-2' : 'size-10 text-base ring-4'
       }`}
     >
       {name.charAt(0).toUpperCase()}
     </div>
+  )
+}
+
+const CT_BUTTON: Record<'primary' | 'secondary' | 'danger', string> = {
+  primary: 'bg-emerald-600 text-white shadow-sm hover:bg-emerald-700',
+  secondary:
+    'border border-neutral-200 bg-white text-neutral-700 shadow-sm hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 [&>svg]:text-emerald-600',
+  danger: 'border border-red-200 bg-white text-red-600 hover:border-red-300 hover:bg-red-50 hover:text-red-700',
+}
+
+/** The card's and details' buttons — one height (36px), one radius, one icon
+ *  size: green New Task, white secondary (green icon), red-outlined Remove. */
+export function CtButton({
+  variant = 'secondary',
+  className = '',
+  type = 'button',
+  children,
+  ...props
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: 'primary' | 'secondary' | 'danger' }) {
+  return (
+    <button
+      {...props}
+      type={type}
+      className={`inline-flex h-9 flex-shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3.5 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 disabled:cursor-not-allowed disabled:opacity-60 [&>svg]:size-4 ${CT_BUTTON[variant]} ${className}`}
+    >
+      {children}
+    </button>
   )
 }

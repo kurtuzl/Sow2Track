@@ -50,7 +50,7 @@ beforeEach(() => {
 })
 
 describe('Edit — Heat Check / Health Assessment task', () => {
-  it('a Heat Check task: sow locked, "Me" for your own, her caretaker offered; no category or sow fields', async () => {
+  it('a Heat Check task: sow locked, "Me" or any caretaker; no category or sow fields', async () => {
     const onUpdated = vi.fn()
     render(
       <LanguageContext.Provider value={lang}>
@@ -60,9 +60,9 @@ describe('Edit — Heat Check / Health Assessment task', () => {
     expect(screen.getByText(en.editHeatTaskTitle)).toBeTruthy()
     expect(screen.getByText(en.taskSowLockedNote)).toBeTruthy()
     expect(screen.queryByLabelText(en.categoryLabel)).toBeNull()
-    expect(screen.getByTestId('edit-who-me').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByTestId('who-me').getAttribute('aria-checked')).toBe('true')
     expect(screen.getByTestId('auto-task-name').textContent).toContain('Heat check - BELLA')
-    fireEvent.click(screen.getByTestId('edit-who-c1'))
+    fireEvent.click(screen.getByTestId('who-c1'))
     fireEvent.click(screen.getByRole('button', { name: en.saveChanges }))
     await waitFor(() =>
       expect(tasksApi.taskApi.update).toHaveBeenCalledWith('t1', {
@@ -71,7 +71,7 @@ describe('Edit — Heat Check / Health Assessment task', () => {
     )
   })
 
-  it('a Health Assessment task for her caretaker: her caretaker selected; "Me" can take it back', () => {
+  it('a Health Assessment task given to Maria: Maria selected; "Me" can take it back', () => {
     render(
       <LanguageContext.Provider value={lang}>
         <EditTaskModal
@@ -84,7 +84,7 @@ describe('Edit — Heat Check / Health Assessment task', () => {
       </LanguageContext.Provider>,
     )
     expect(screen.getByText(en.editHealthTaskTitle)).toBeTruthy()
-    expect(screen.getByTestId('edit-who-me').getAttribute('aria-pressed')).toBe('false')
-    expect(screen.getByTestId('edit-who-c1').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByTestId('who-me').getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByTestId('who-c1').getAttribute('aria-checked')).toBe('true')
   })
 })

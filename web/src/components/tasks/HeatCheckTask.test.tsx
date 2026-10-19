@@ -76,17 +76,17 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('heatCheckSowIneligibility', () => {
-  it('only a sow waiting for her check; with a caretaker chosen, only theirs', () => {
+  it('only a sow waiting for her check — for any caretaker chosen (no sow assignment)', () => {
     expect(heatCheckSowIneligibility(BELLA, null, 'awaiting')).toBeNull()
     expect(heatCheckSowIneligibility(BELLA, 'c1', 'awaiting')).toBeNull()
-    expect(heatCheckSowIneligibility(BELLA, 'c9', 'awaiting')).toBe('sowNotThisCaretaker')
+    expect(heatCheckSowIneligibility(BELLA, 'c9', 'awaiting')).toBeNull()
     expect(heatCheckSowIneligibility(CORA, null, 'none')).toBe('heatSowNotWaiting')
     expect(heatCheckSowIneligibility(BELLA, null, 'gestation')).toBe('heatSowNotWaiting')
   })
 })
 
 describe('Assign heat check (Awaiting Check card)', () => {
-  it("gives it to the sow's caretaker, due on the next window's first day", async () => {
+  it("one caretaker on the farm: picked for you, due on the next window's first day", async () => {
     const bred = shift(TODAY, -10)
     render(
       <LanguageContext.Provider value={lang}>
@@ -94,7 +94,8 @@ describe('Assign heat check (Awaiting Check card)', () => {
       </LanguageContext.Provider>,
     )
     expect(await screen.findByTestId('assign-heat-caretaker')).toBeTruthy()
-    expect(screen.getByTestId('assign-heat-caretaker').textContent).toBe('Maria Santos')
+    expect(screen.getByTestId('who-c1').getAttribute('aria-checked')).toBe('true')
+    expect(screen.queryByTestId('who-me')).toBeNull()
     fireEvent.click(screen.getByTestId('create-heat-check-task'))
     await waitFor(() =>
       expect(tasksApi.taskApi.create).toHaveBeenCalledWith(
@@ -103,7 +104,8 @@ describe('Assign heat check (Awaiting Check card)', () => {
     )
   })
 
-  it('a sow without a caretaker: nothing to give — she is yours (no "Me" option)', async () => {
+  it('no caretakers on the farm: nothing to give (no "Me" option)', async () => {
+    vi.mocked(caretakersApi.caretakerApi.list).mockResolvedValue([])
     render(
       <LanguageContext.Provider value={lang}>
         <AssignHeatCheckModal

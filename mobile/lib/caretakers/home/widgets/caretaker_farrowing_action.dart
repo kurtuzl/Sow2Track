@@ -7,9 +7,9 @@ import '../../../models/breeding.dart';
 import '../../../state/my_caretaker_controller.dart';
 import '../../../shared/widgets/lucide_icons.dart';
 
-/// The caretaker's Farrowed button — only when the Owner handed THIS
-/// farrowing to them on the gestation card ("You record this farrowing").
-/// Otherwise a quiet note: the Owner records it. The server checks the same.
+/// The caretaker's Farrowed button — only when the Owner gave THIS farrowing
+/// to them (that's why it's given: they handle it). Otherwise a quiet note
+/// saying whose it is. The server checks the same.
 class CaretakerFarrowingAction extends StatelessWidget {
   const CaretakerFarrowingAction({super.key, required this.breeding, required this.onFarrowed});
 
@@ -22,9 +22,12 @@ class CaretakerFarrowingAction extends StatelessWidget {
     return me != null && breeding.farrowingCaretakerId == me;
   }
 
+  /// Whether the signed-in caretaker may record [breeding]'s farrowing.
+  static bool canRecord(BuildContext context, Breeding breeding) => isMine(context, breeding);
+
   @override
   Widget build(BuildContext context) {
-    if (!isMine(context, breeding)) {
+    if (!canRecord(context, breeding)) {
       // Still shown, but locked: only the Owner can record it.
       return Column(
         key: const Key('farrowingOwnerRecords'),
@@ -44,7 +47,7 @@ class CaretakerFarrowingAction extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Text(context.t('farrowingOnlyOwner'),
+          Text(context.t(breeding.farrowingCaretakerId != null ? 'farrowingOtherCaretaker' : 'farrowingOnlyOwner'),
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
         ],

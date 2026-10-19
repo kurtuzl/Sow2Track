@@ -172,9 +172,12 @@ describe('Health — a caretaker task pending on the sow', () => {
     vi.mocked(caretakersApi.caretakerApi.list).mockResolvedValue([{ id: 'c1', name: 'Kurtaker' }] as never)
     renderPage()
 
-    // "Next check: Oct 12, 2026 · Kurtaker [Change]"
+    // "Next check: Kurtaker · N days late (was due Oct 12, 2026) [Change]" —
+    // the green box (given to a caretaker), red because it's past due.
     const value = await screen.findByTestId('sow-next-check-value-s1')
-    expect(value.textContent).toBe('Oct 12, 2026 · Kurtaker')
+    expect(value.textContent).toMatch(/^Kurtaker · \d+ days? late \(was due Oct 12, 2026, \d{1,2}:\d{2} [AP]M\)$/)
+    expect(screen.getByTestId('sow-next-check-s1').getAttribute('data-given')).toBe('caretaker')
+    expect(screen.getByTestId('sow-next-check-s1').textContent).toContain("It's on Kurtaker's task list")
     expect(screen.getByTestId('plan-check-s1').textContent).toBe(translations.en.changeLink)
     fireEvent.click(screen.getByRole('button', { name: translations.en.startAssessment }))
     expect(await screen.findByRole('heading', { level: 2, name: translations.en.healthAssessmentTitle })).toBeTruthy()
@@ -275,7 +278,7 @@ describe("Health — the Owner's own recheck", () => {
     ] as never)
     renderPage()
     const value = await screen.findByTestId('sow-next-check-value-s1')
-    expect(value.textContent).toBe('Oct 15, 2099 · You')
+    expect(value.textContent).toBe('Oct 15, 2099, 8:00 AM · You')
   })
 })
 
@@ -350,7 +353,7 @@ describe('Health — "Next check" on a sow card: Plan check / Change', () => {
     vi.mocked(tasksApi.taskApi.update).mockReset().mockResolvedValue({} as never)
   })
 
-  it('not planned: "Plan check" — her caretaker by default, or Me', async () => {
+  it('not planned: "Plan check" — Me by default, or any caretaker', async () => {
     const a = pregnant('s1', 'AYUN', 'c1')
     vi.mocked(sowsApi.sowApi.list).mockResolvedValue([a.sow] as never)
     vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([a.breeding] as never)
@@ -364,8 +367,8 @@ describe('Health — "Next check" on a sow card: Plan check / Change', () => {
     expect(screen.queryByTestId('assign-health-s1')).toBeNull()
     fireEvent.click(screen.getByTestId('plan-check-s1'))
     expect(await screen.findByTestId('plan-check-form')).toBeTruthy()
-    expect(screen.getByTestId('plan-check-caretaker').getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(screen.getByTestId('plan-check-me'))
+    expect(screen.getByTestId('who-me').getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByTestId('who-c1'))
     fireEvent.click(screen.getByTestId('plan-check-save'))
     await waitFor(() =>
       expect(tasksApi.taskApi.create).toHaveBeenCalledWith(
@@ -374,13 +377,13 @@ describe('Health — "Next check" on a sow card: Plan check / Change', () => {
           category: 'health-monitoring',
           action: 'health_assessment',
           sowId: 's1',
-          assignedTo: null,
+          assignedTo: 'c1',
         }),
       ),
     )
   })
 
-  it('a sow without a caretaker: only Me', async () => {
+  it('no caretakers on the farm: only Me', async () => {
     const b = pregnant('s2', 'BELLA', null)
     vi.mocked(sowsApi.sowApi.list).mockResolvedValue([b.sow] as never)
     vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([b.breeding] as never)
@@ -390,11 +393,11 @@ describe('Health — "Next check" on a sow card: Plan check / Change', () => {
     renderPage()
     fireEvent.click(await screen.findByTestId('plan-check-s2'))
     expect(await screen.findByTestId('plan-check-form')).toBeTruthy()
-    expect(screen.queryByTestId('plan-check-caretaker')).toBeNull()
-    expect(screen.getByTestId('plan-check-me').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getAllByRole('radio').length).toBe(1)
+    expect(screen.getByTestId('who-me').getAttribute('aria-checked')).toBe('true')
   })
 
-  it('planned: "Change" moves it to her caretaker', async () => {
+  it('planned: "Change" moves it to a caretaker', async () => {
     const a = pregnant('s1', 'AYUN', 'c1')
     vi.mocked(sowsApi.sowApi.list).mockResolvedValue([a.sow] as never)
     vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([a.breeding] as never)
@@ -408,10 +411,10 @@ describe('Health — "Next check" on a sow card: Plan check / Change', () => {
       },
     ] as never)
     renderPage()
-    expect((await screen.findByTestId('sow-next-check-value-s1')).textContent).toBe('Jan 5, 2099 · You')
+    expect((await screen.findByTestId('sow-next-check-value-s1')).textContent).toBe('Jan 5, 2099, 8:00 AM · You')
     fireEvent.click(screen.getByTestId('plan-check-s1'))
-    expect(screen.getByTestId('plan-check-me').getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(screen.getByTestId('plan-check-caretaker'))
+    expect(screen.getByTestId('who-me').getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(screen.getByTestId('who-c1'))
     fireEvent.click(screen.getByTestId('plan-check-save'))
     await waitFor(() =>
       expect(tasksApi.taskApi.update).toHaveBeenCalledWith('mine', { dueDate: '2099-01-05', dueTime: '08:00', assignedTo: 'c1' }),

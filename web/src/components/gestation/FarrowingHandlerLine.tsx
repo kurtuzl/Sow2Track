@@ -1,38 +1,57 @@
 import { useState } from 'react'
-import { User } from 'lucide-react'
 import { toast } from 'sonner'
 import { useLanguage } from '../../hooks/useLanguage'
 import { breedingApi } from '../../lib/api/breedings'
+import { Modal, ModalFooter } from '../ui/Modal'
+import { Button } from '../ui/Button'
+import { WhoPicker } from '../tasks/WhoPicker'
+import { WhoBox } from '../ui/WhoBox'
 import type { Breeding, Caretaker } from '../../lib/types'
 
 interface FarrowingSwitchProps {
   breeding: Breeding
-  /** Her assigned caretaker (null: not assigned). */
-  assignedTo: string | null
+  /** Kept for callers (no sow assignment any more — any caretaker can farrow her). */
+  assignedTo?: string | null
   caretakers: Caretaker[]
+  /** Kept for callers. */
+  breedings?: Breeding[]
   onChanged: () => void
 }
 
-/** "Who will farrow her?" — You (default), unless you give it to her
- *  caretaker: then they get the farrowing reminders and can record it.
- *  "Take back" makes it yours again. With no caretaker it's just yours.
- *  Same look as "Who will check her for heat?". */
-export function FarrowingSwitch({ breeding, assignedTo, caretakers, onChanged }: FarrowingSwitchProps) {
+/** "Who will farrow her?" — You (default), unless you give it to a caretaker
+ *  (any active one of the farm): then they get the farrowing reminders and
+ *  can record it. One button ("Give to caretaker ›" / "Change ›") opens the
+ *  same "Who will do it?" window as everywhere else; picking Me takes it
+ *  back. With no caretakers it's just yours. */
+export function FarrowingSwitch({ breeding, caretakers, onChanged }: FarrowingSwitchProps) {
   const { t } = useLanguage()
+  const [open, setOpen] = useState(false)
+  const [who, setWho] = useState('')
   const [saving, setSaving] = useState(false)
-  const caretaker = caretakers.find((c) => c.id === assignedTo && c.status === 'active') ?? null
-  const on = Boolean(caretaker) && breeding.farrowingCaretakerId === caretaker!.id
+  const active = caretakers.filter((c) => c.status === 'active')
+  const farrower = active.find((c) => c.id === breeding.farrowingCaretakerId) ?? null
 
-  async function toggle() {
-    if (!caretaker) return
+  function start() {
+    setWho(farrower?.id ?? '')
+    setOpen(true)
+  }
+
+  async function save() {
+    const picked = active.find((c) => c.id === who) ?? null
+    // Nothing changed: just close.
+    if ((picked?.id ?? null) === (farrower?.id ?? null)) {
+      setOpen(false)
+      return
+    }
     setSaving(true)
     try {
-      await breedingApi.setFarrowingHandler(breeding.id, on ? null : caretaker.id)
+      await breedingApi.setFarrowingHandler(breeding.id, picked ? picked.id : null)
       toast.success(
-        on
-          ? t('farrowingTakenToast', { sow: breeding.sowNumber })
-          : t('farrowingHandedToast', { name: caretaker.name, sow: breeding.sowNumber }),
+        picked
+          ? t('farrowingHandedToast', { name: picked.name, sow: breeding.sowNumber })
+          : t('farrowingTakenToast', { sow: breeding.sowNumber }),
       )
+      setOpen(false)
       onChanged()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotUpdateSow'))
@@ -42,46 +61,74 @@ export function FarrowingSwitch({ breeding, assignedTo, caretakers, onChanged }:
   }
 
   return (
-    // One plain row on the card's list (no box): who farrows her, and one
-    // small button. Her caretaker's name is green once it's given to her.
-    <div
-      data-testid={`farrowing-who-${breeding.id}`}
-      data-given={on ? 'caretaker' : 'me'}
-      className="flex items-center gap-2.5 px-1 py-2"
-    >
-      <User aria-hidden="true" className={`size-4 flex-shrink-0 ${on ? 'text-emerald-600' : 'text-neutral-400'}`} />
-      <div className="min-w-0 flex-1">
-        <p className="text-xs text-neutral-500">{t('farrowingWhoLabel')}</p>
-        <p
-          data-testid={`farrowing-who-value-${breeding.id}`}
-          className={`truncate text-sm font-semibold ${on ? 'text-emerald-700' : 'text-neutral-900'}`}
-        >
-          {on && caretaker ? t('heatWhoHer', { name: caretaker.name }) : t('heatWhoNobody')}
-          {!caretaker && (
-            <span className="font-normal text-neutral-500">
-              {' · '}
-              {t('heatNoCaretakerNote')}
-            </span>
-          )}
-        </p>
-      </div>
-      {caretaker && (
-        <button
-          type="button"
-          data-testid={`farrowing-switch-${breeding.id}`}
-          disabled={saving}
-          onClick={() => void toggle()}
-          className={`flex-shrink-0 rounded-lg border bg-white px-2.5 py-1 text-xs font-semibold transition-colors disabled:opacity-60 ${on ? 'border-neutral-200 text-neutral-600 hover:bg-neutral-50' : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50'}`}
-        >
-          {on ? t('farrowingTakeBack') : t('farrowingGiveTo', { name: caretaker.name })}
-        </button>
+    // The shared "who" box: white = yours, green = given to a caretaker.
+    // Green "Give to caretaker" (something to do); calm grey "Change" once
+    // given — like the heat check and Next check.
+    <div className="py-1.5">
+      <WhoBox
+        testId={`farrowing-who-${breeding.id}`}
+        title={t('farrowingWhoLabel')}
+        given={Boolean(farrower)}
+        valueTestId={`farrowing-who-value-${breeding.id}`}
+        value={
+          <>
+            {farrower ? farrower.name : t('heatWhoNobody')}
+            {active.length === 0 && (
+              <span className="font-normal text-neutral-500">
+                {' · '}
+                {t('heatNoCaretakerNote')}
+              </span>
+            )}
+          </>
+        }
+        note={farrower ? t('farrowGivenNote', { name: farrower.name }) : t('farrowMineNote')}
+        button={
+          farrower || active.length > 0
+            ? {
+                kind: farrower ? 'change' : 'give',
+                label: farrower ? t('changeLink') : t('heatWhoChoose'),
+                onClick: start,
+                testId: `farrowing-switch-${breeding.id}`,
+              }
+            : null
+        }
+      />
+
+      {open && (
+        <Modal open onClose={() => setOpen(false)} title={t('farrowingWhoTitle')} description={breeding.sowNumber}>
+          <div className="space-y-3 p-6" data-testid={`farrowing-give-${breeding.id}`}>
+            <WhoPicker
+              caretakers={active.map((c) => ({ id: c.id, name: c.name }))}
+              value={who}
+              onChange={setWho}
+              disabled={saving}
+            />
+            <p className="text-xs text-neutral-500">{t('farrowingGiveHelp')}</p>
+            <ModalFooter>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  className="flex-1"
+                  loading={saving}
+                  disabled={saving}
+                  onClick={() => void save()}
+                  data-testid={`farrowing-save-${breeding.id}`}
+                >
+                  {t('save')}
+                </Button>
+                <Button type="button" variant="ghost" className="flex-1" onClick={() => setOpen(false)}>
+                  {t('cancel')}
+                </Button>
+              </div>
+            </ModalFooter>
+          </div>
+        </Modal>
       )}
     </div>
   )
 }
 
-/** On a gestation card: who looks after her (Assigned — set on the Caretaker
- *  page) and the switch for who can record THIS farrowing. */
+/** On a gestation card: who will farrow THIS sow. */
 export function FarrowingHandlerLine(props: FarrowingSwitchProps) {
   return (
     <div data-testid={`farrowing-handler-${props.breeding.id}`}>

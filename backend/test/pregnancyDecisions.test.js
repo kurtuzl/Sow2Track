@@ -71,12 +71,13 @@ const TASK_ROW = {
 
 // ── Heat Check tasks ─────────────────────────────────────────────────────
 
-test("validateHeatCheckTask: Heat Check category, a sow, and her caretaker or nobody (the Owner's own)", () => {
-  assert.equal(validateHeatCheckTask({ category: "heat-check", sowId: "s1", assignedTo: "c1", sowAssignedTo: "c1" }), null);
-  assert.equal(validateHeatCheckTask({ category: "heat-check", sowId: "s1", assignedTo: null, sowAssignedTo: "c1" }), null);
+test("validateHeatCheckTask: Heat Check category, a sow; any caretaker of the farm, or nobody (the Owner's own)", () => {
+  assert.equal(validateHeatCheckTask({ category: "heat-check", sowId: "s1", assignedTo: "c1" }), null);
+  assert.equal(validateHeatCheckTask({ category: "heat-check", sowId: "s1", assignedTo: null }), null);
+  // No sow assignment any more: any caretaker the Owner picks.
+  assert.equal(validateHeatCheckTask({ category: "heat-check", sowId: "s1", assignedTo: "c2" }), null);
   assert.match(validateHeatCheckTask({ category: "general", sowId: "s1" }), /Heat Check category/);
   assert.match(validateHeatCheckTask({ category: "heat-check", sowId: null }), /related sow/);
-  assert.match(validateHeatCheckTask({ category: "heat-check", sowId: "s1", assignedTo: "c2", sowAssignedTo: "c1" }), /responsible/);
 });
 
 test("an unassigned Heat Check task is the Owner's own — never shown to the sow's caretaker", () => {
@@ -199,12 +200,12 @@ test("removing a check reopens its Heat Check task; undoing the task removes its
 
 // ── Caretaker decisions ──────────────────────────────────────────────────
 
-const decisionRoutes = ({ allowed = true, assigned = "c1", breeding = BREEDING } = {}) => [
+const decisionRoutes = ({ allowed = true, farm = "farm-1", breeding = BREEDING } = {}) => [
   [/FROM caretakers WHERE caretaker_uid/, {
     rows: [{ id: "c1", farm_id: "farm-1", owner_id: "owner-1", status: "active", can_decide_pregnancy: allowed }],
   }],
   [/FROM breedings WHERE id/, { rows: [breeding] }],
-  [/SELECT assigned_to FROM sows/, { rows: [{ assigned_to: assigned }] }],
+  [/SELECT farm_id, archived FROM sows/, { rows: [{ farm_id: farm, archived: false }] }],
   [/UPDATE breedings SET pregnancy_status/, (_s, p) => ({
     rows: [{ ...breeding, pregnancy_status: p[0], pregnancy_decided_by_uid: p[2], pregnancy_decided_by_name: p[3],
       pregnancy_decided_by_role: p[4], pregnancy_decided_at: new Date("2026-10-12T01:00:00Z"), breeding_attempts: [] }],
@@ -235,8 +236,8 @@ test("caretaker Confirm: refused without the Owner's switch; with it, saved as t
   assert.ok(calls.some((c) => /UPDATE sows SET status/.test(c.sql) && c.params.includes("In Gestation")));
 });
 
-test("caretaker Unsuccessful: only their own sow, only while waiting", async () => {
-  stubDb(decisionRoutes({ assigned: "c2" }));
+test("caretaker Unsuccessful: only a sow of their farm, only while waiting", async () => {
+  stubDb(decisionRoutes({ farm: "farm-2" }));
   let res = makeRes();
   await markMyUnsuccessful(CT_REQ, res);
   assert.equal(res.statusCode, 404);

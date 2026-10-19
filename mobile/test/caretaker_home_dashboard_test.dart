@@ -188,7 +188,7 @@ void main() {
     ]);
 
     expect(find.text('Sows in Gestation'), findsOneWidget);
-    expect(find.text('No Sows Assigned Yet'), findsOneWidget);
+    expect(find.text('No Sows Yet'), findsOneWidget);
     expect(find.text("Today's Summary"), findsNothing);
     expect(find.text('Upcoming Farrowing'), findsNothing);
     expect(find.text('Tasks Due'), findsNothing);
@@ -206,7 +206,7 @@ void main() {
       tasks: [_task('t1', 'Overdue chore', dueDate: _inDays(-1))],
     );
 
-    expect(find.text('No Sows Assigned Yet'), findsNothing);
+    expect(find.text('No Sows Yet'), findsNothing);
     // One gestation card per assigned sow — no second listing elsewhere.
     expect(find.text('S-001'), findsOneWidget);
     expect(find.text('S-002'), findsOneWidget);

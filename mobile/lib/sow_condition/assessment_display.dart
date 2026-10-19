@@ -9,6 +9,7 @@ import '../i18n/t.dart';
 import '../models/health_assessment.dart';
 import '../state/auth_controller.dart';
 import '../shared/widgets/lucide_icons.dart';
+import 'action_taken.dart';
 
 /// The signs to show, translated, with whether each can be normal for her
 /// stage. Falls back to the stored English labels (older records).
@@ -282,6 +283,9 @@ class CardFollowUpLine extends StatelessWidget {
         ? (AppColors.neutral50, AppColors.neutral500, '•', context.t('noChecksThisCycle'))
         : a.riskLevel == HealthAssessment.riskLow
         ? (AppColors.emerald50, AppColors.emerald700, '✓', context.t('noFollowUpNeeded'))
+        // "Nothing yet" isn't done — amber with an hourglass, no ✓.
+        : isNothingYetAction(context, a.actionTaken)
+        ? (AppColors.amber50, AppColors.amber800, '', '${context.t('actionRecordedShort')} ${a.actionTaken}')
         : (AppColors.emerald50, AppColors.emerald800, '✓', '${context.t('actionRecordedShort')} ${a.actionTaken.replaceAll('; ', ' · ')}');
     return Container(
       key: Key('sowFollowUp-$sowId'),
@@ -289,7 +293,10 @@ class CardFollowUpLine extends StatelessWidget {
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(8)),
       child: Row(
         children: [
-          Text(lead, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg)),
+          if (lead.isEmpty)
+            LucideIcon(Lucide.hourglass, size: 12, color: fg)
+          else
+            Text(lead, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: fg)),
           const SizedBox(width: 6),
           Expanded(
             child: Text(

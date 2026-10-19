@@ -6,7 +6,7 @@ import { TextField } from '../ui/TextField'
 import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { taskApi } from '../../lib/api/tasks'
-import { getTodayString } from '../../lib/dates'
+import { getTodayString, isPastTimeToday, nextFullHour } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
 import { useSowStages } from '../../hooks/useSowStages'
 import { sowStageLabelKey } from '../../lib/sowStageLabels'
@@ -25,9 +25,15 @@ import {
 import type { Caretaker, Sow, Task, TaskCategory, VaccinationRecord } from '../../lib/types'
 import { FieldNote, StillNeeded } from '../ui/FormNotes'
 import { TaskKindsGuide } from '../tasks/TaskKindsGuide'
+import { WhoPicker } from '../tasks/WhoPicker'
 
 interface Props {
-  caretaker: Caretaker
+  /** The caretaker it's for (from their card) — or, with [chooseFrom], none:
+   *  "Who will do it?" is picked right here. */
+  caretaker?: Caretaker
+  /** Give a plan to a caretaker (Vaccination & Care): pick who in the form —
+   *  one caretaker is picked already; with several, nobody until you choose. */
+  chooseFrom?: Caretaker[]
   sows: Sow[]
   onClose: () => void
   onCreated: (task: Task) => void
@@ -43,8 +49,12 @@ interface Props {
 // Caretakers page. Same fields as the Tasks page's own CreateTaskModal, but a
 // single Related Sow (not a multi-select, since this always creates exactly
 // one task) and `assignedTo` fixed to this caretaker's relationship id.
-export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, preset }: Props) {
+export function CreateCaretakerTaskModal({ caretaker: fixed, chooseFrom, sows, onClose, onCreated, preset }: Props) {
   const { t } = useLanguage()
+  const [pickedId, setPickedId] = useState(chooseFrom ? (chooseFrom.length === 1 ? chooseFrom[0].id : '') : '')
+  // Who gets it: the card's caretaker, or the one picked here (none yet = '').
+  const caretaker: Caretaker | null = chooseFrom ? (chooseFrom.find((c) => c.id === pickedId) ?? null) : (fixed ?? null)
+  const caretakerId = caretaker?.id ?? ''
   const activeSows = sows.filter((s) => !s.archived)
   const stageOf = useSowStages()
   const presetPlan = preset && 'plan' in preset ? preset.plan : null
@@ -62,7 +72,8 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
       : 'general'
   const [sowId, setSowId] = useState(presetHealthSow?.id ?? '')
   const [dueDate, setDueDate] = useState(getTodayString())
-  const [dueTime, setDueTime] = useState('09:00')
+  // 9:00 AM — or, today and that has passed, the next full hour.
+  const [dueTime, setDueTime] = useState(() => (isPastTimeToday(getTodayString(), '09:00') ? nextFullHour() : '09:00'))
   const [submitting, setSubmitting] = useState(false)
   const [errors, setErrors] = useState<{ title?: string; dueDate?: string; sow?: string }>({})
   // Health Assessment task — the caretaker completes it by submitting the
@@ -103,15 +114,18 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
   const liveTitle =
     title.trim() ||
     (healthAssessment && liveSow ? t('healthAssessmentTaskDefaultTitle', { sow: liveSow.tagId }) : '')
-  const liveSowError = healthAssessment && sowId ? healthAssessmentTaskError(activeSows, [sowId], caretaker.id) : null
+  const liveSowError = healthAssessment && sowId ? healthAssessmentTaskError(activeSows, [sowId], caretakerId) : null
   const pastDue = !isVaccination && Boolean(dueDate && dueDate < todayStr)
+  // Today, at a time that has already passed.
+  const pastTime = !isVaccination && !pastDue && isPastTimeToday(dueDate, dueTime)
   const stillNeeded = [
     ...(!liveTitle && !manyPlans ? [t('taskTitleLabel')] : []),
     ...(healthAssessment && !sowId ? [t('sow')] : []),
     ...(isVaccination && plans.length === 0 ? [t('plannedCareItem')] : []),
     ...(!isVaccination && !dueDate ? [t('dueDate')] : []),
+    ...(!caretaker ? [t('assignTo')] : []),
   ]
-  const createBlocked = stillNeeded.length > 0 || Boolean(liveSowError) || pastDue
+  const createBlocked = stillNeeded.length > 0 || Boolean(liveSowError) || pastDue || pastTime
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -126,12 +140,12 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
     if (!finalTitle && !manyPlans) nextErrors.title = t('taskTitleRequired')
     if (!dueDate) nextErrors.dueDate = t('dueDateRequired')
     if (healthAssessment) {
-      const invalid = healthAssessmentTaskError(activeSows, sowId ? [sowId] : [], caretaker.id)
+      const invalid = healthAssessmentTaskError(activeSows, sowId ? [sowId] : [], caretakerId)
       if (invalid) nextErrors.sow = t(invalid.key, { sow: invalid.sow ?? '' })
     }
-    // A plan is required; its sow must be this caretaker's.
+    // A plan is required (any sow of the farm — no sow assignment any more).
     const planSow = activeSows.find((s) => s.id === vaxSowId)
-    if (isVaccination && (plans.length === 0 || !planSow || planSow.assignedTo !== caretaker.id)) {
+    if (isVaccination && (plans.length === 0 || !planSow)) {
       nextErrors.sow = t('vaxTaskChoosePlan')
     }
     if (Object.keys(nextErrors).length > 0) {
@@ -153,7 +167,7 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
             sowId: vaxSowId,
             dueDate: p.scheduledDate ?? dueDate,
             dueTime,
-            assignedTo: caretaker.id,
+            assignedTo: caretakerId,
             action: VACCINATION_RECORD_ACTION,
             vaccinationRecordId: p.id,
           }),
@@ -183,7 +197,7 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
         sowId: (isVaccination ? vaxSowId : sowId) || null,
         dueDate,
         dueTime,
-        assignedTo: caretaker.id,
+        assignedTo: caretakerId,
         ...(healthAssessment ? { action: 'health_assessment' as const } : {}),
         // A plan's task: due on the plan's date (the server sets it too).
         ...(isVaccination && plan
@@ -205,7 +219,11 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
   }
 
   return (
-    <Modal open onClose={onClose} title={t('createTaskForCaretakerTitle', { name: caretaker.name })}>
+    <Modal
+      open
+      onClose={onClose}
+      title={chooseFrom ? t('heatWhoChoose') : t('createTaskForCaretakerTitle', { name: caretaker?.name ?? '' })}
+    >
       <form onSubmit={handleSubmit} className="space-y-5 p-6" noValidate>
         {manyPlans ? (
           <div data-testid="vax-many-titles">
@@ -239,8 +257,21 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
         {isVaccination && (
           <VaxPlanTaskFields
             sows={activeSows}
-            caretakers={[caretaker]}
-            fixedCaretakerId={caretaker.id}
+            caretakers={caretaker ? [caretaker] : []}
+            fixedCaretakerId={chooseFrom ? undefined : caretakerId}
+            whoSlot={
+              chooseFrom ? (
+                <div data-testid="vax-task-who">
+                  <WhoPicker
+                    caretakers={chooseFrom.map((c) => ({ id: c.id, name: c.name }))}
+                    value={pickedId}
+                    onChange={setPickedId}
+                    allowMe={false}
+                    disabled={submitting}
+                  />
+                </div>
+              ) : undefined
+            }
             lockedPlan={presetPlan}
             stageOf={stageOf}
             sowId={vaxSowId}
@@ -316,26 +347,25 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
               className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
             >
               {healthAssessment ? (
-                // A Health Assessment task: this caretaker's sows — the ones
-                // that can be assessed now first, the rest greyed with why.
+                // A Health Assessment task: any sow of the farm — the ones that
+                // can be assessed now first, the rest greyed with why.
                 <>
                   <option value="">{t('selectSow')}</option>
                   {(['ok', 'no'] as const).map((group) => {
-                    const mine = activeSows.filter((s) => s.assignedTo === caretaker.id)
-                    const list = mine.filter(
-                      (s) => (taskSowIneligibility(s, true, caretaker.id, stageDetails(s.id).stage) === null) === (group === 'ok'),
+                    const list = activeSows.filter(
+                      (s) => (taskSowIneligibility(s, true, caretakerId, stageDetails(s.id).stage) === null) === (group === 'ok'),
                     )
                     if (list.length === 0) return null
                     return (
                       <optgroup key={group} label={t(group === 'ok' ? 'healthCanBeAssessed' : 'healthNotAssessable')}>
                         {list.map((sow) => {
                           const info = stageDetails(sow.id)
-                          const reason = taskSowIneligibility(sow, true, caretaker.id, info.stage)
+                          const reason = taskSowIneligibility(sow, true, caretakerId, info.stage)
                           return (
                             <option key={sow.id} value={sow.id} disabled={reason !== null}>
                               {sow.tagId} — {sow.breed || '—'} ·{' '}
                               {reason
-                                ? t(reason, { name: caretaker.name })
+                                ? t(reason, { name: caretaker?.name ?? '' })
                                 : info.stage === 'lactating'
                                   ? t('healthSowLactationDay', { day: info.day ?? '—' })
                                   : t('healthSowGestationDay', { day: info.day ?? '—' })}
@@ -349,37 +379,18 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
               ) : (
                 <option value="">{t('noSpecificSow')}</option>
               )}
-              {/* A plain task: this caretaker's sows first, then the others
-                  (they can still do a farm task on any sow). */}
+              {/* A plain task: any sow of the farm. */}
               {!healthAssessment &&
-                (['mine', 'other'] as const).map((group) => {
-                  const list = activeSows.filter((s) => (s.assignedTo === caretaker.id) === (group === 'mine'))
-                  if (list.length === 0) return null
-                  return (
-                    <optgroup
-                      key={group}
-                      label={t(group === 'mine' ? 'caretakersSowsGroup' : 'otherSowsGroup', { name: caretaker.name })}
-                    >
-                      {list.map((sow) => (
-                        <option key={sow.id} value={sow.id}>
-                          {sow.tagId} — {sow.breed || '—'} ·{' '}
-                          {stageOf(sow.id)
-                            ? t(sowStageLabelKey(stageOf(sow.id)!))
-                            : t(sow.status === 'In Gestation' ? 'inGestation' : 'openStatus')}
-                        </option>
-                      ))}
-                    </optgroup>
-                  )
-                })}
+                activeSows.map((sow) => (
+                  <option key={sow.id} value={sow.id}>
+                    {sow.tagId} — {sow.breed || '—'} ·{' '}
+                    {stageOf(sow.id)
+                      ? t(sowStageLabelKey(stageOf(sow.id)!))
+                      : t(sow.status === 'In Gestation' ? 'inGestation' : 'openStatus')}
+                  </option>
+                ))}
             </select>
             {errors.sow && <p role="alert" className="mt-1.5 text-xs text-red-600">{errors.sow}</p>}
-            {!healthAssessment && liveSow && liveSow.assignedTo !== caretaker.id && (
-              <div className="mt-2">
-                <FieldNote tone="info" testId="task-not-their-sow">
-                  {t('notTheirSowNote', { sow: liveSow.tagId, name: caretaker.name })}
-                </FieldNote>
-              </div>
-            )}
           </div>
         )}
 
@@ -391,6 +402,11 @@ export function CreateCaretakerTaskModal({ caretaker, sows, onClose, onCreated, 
         {pastDue && (
           <FieldNote tone="error" testId="task-past-due">
             {t('dueDateFromToday')}
+          </FieldNote>
+        )}
+        {pastTime && (
+          <FieldNote tone="error" testId="task-past-time">
+            {t('pickLaterTime')}
           </FieldNote>
         )}
         <ModalFooter>

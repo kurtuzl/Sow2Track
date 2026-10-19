@@ -21,8 +21,7 @@ Future<void> openHeatWindowSheet(
   BuildContext context, {
   required HeatWindowEntry heat,
   required Breeding? breeding,
-  required String? caretakerId,
-  required String? caretakerName,
+  required bool hasCaretaker,
   required List<PregnancyCheck> checks,
   required bool canRecord,
   required bool canAssign,
@@ -35,8 +34,7 @@ Future<void> openHeatWindowSheet(
   child: _HeatWindowDetail(
     heat: heat,
     breeding: breeding,
-    caretakerId: caretakerId,
-    caretakerName: caretakerName,
+    hasCaretaker: hasCaretaker,
     checks: checks,
     canRecord: canRecord && checkController != null,
     canAssign: canAssign,
@@ -51,8 +49,7 @@ class _HeatWindowDetail extends StatelessWidget {
   const _HeatWindowDetail({
     required this.heat,
     required this.breeding,
-    required this.caretakerId,
-    required this.caretakerName,
+    required this.hasCaretaker,
     required this.checks,
     required this.canRecord,
     required this.canAssign,
@@ -67,8 +64,9 @@ class _HeatWindowDetail extends StatelessWidget {
 
   final HeatWindowEntry heat;
   final Breeding? breeding;
-  final String? caretakerId;
-  final String? caretakerName;
+
+  /// Any active caretaker on the farm (one can be given her check).
+  final bool hasCaretaker;
   final List<PregnancyCheck> checks;
   final bool canRecord;
   final bool canAssign;
@@ -91,8 +89,8 @@ class _HeatWindowDetail extends StatelessWidget {
     String short(String d) =>
         context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
     final round = context.t(heat.round == 1 ? 'heatRowFirst' : 'heatRowSecond');
-    // You check her unless you give it to her caretaker (none: nothing to give).
-    final showAssign = waiting && b != null && canAssign && caretakerId != null;
+    // You check her unless you give it to a caretaker (none: nothing to give).
+    final showAssign = waiting && b != null && canAssign && hasCaretaker;
     final showRecord =
         waiting && b != null && canRecord && heat.state != 'upcoming';
     return CalDetail(
@@ -160,12 +158,7 @@ class _HeatWindowDetail extends StatelessWidget {
             key: const Key('calHeatAssign'),
             onPressed: () {
               Navigator.of(context).pop();
-              openAssignHeatCheckSheet(
-                context,
-                breeding: b,
-                sowCaretakerId: caretakerId,
-                checks: checks,
-              );
+              openAssignHeatCheckSheet(context, breeding: b, checks: checks);
             },
             icon: const LucideIcon(Lucide.userPlus, size: 16),
             label: Text(context.t('assignHeatCheck')),

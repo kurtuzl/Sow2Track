@@ -45,17 +45,19 @@ void main() {
         openTasks: const [],
         selectedIds: selected,
         onChanged: (ids) => setState(() => selected = ids),
-        who: 'caretaker',
+        who: null,
         onWho: (_) {},
         windowHint: null,
         dayOf: (_) => 20,
       ),
     )));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('heatWho-me')), findsNothing);
+    expect(find.byKey(const Key('who-me')), findsNothing);
     await tester.tap(find.byKey(const Key('heatSow-s1')));
     await tester.pumpAndSettle();
-    expect(find.text('Juan (her caretaker)'), findsOneWidget);
-    expect(find.text('Me'), findsOneWidget);
+    // Me (default) or any caretaker.
+    expect(find.byKey(const Key('who-me')), findsOneWidget);
+    expect(find.byKey(const Key('who-c1')), findsOneWidget);
+    expect(find.text('Juan'), findsOneWidget);
   });
 }

@@ -334,20 +334,17 @@ class _VaccinationTabState extends State<VaccinationTab> {
     }
   }
 
+  /// "Give to caretaker": any active caretaker (no sow assignment), picked
+  /// in the same sheet as the task. Same as Web.
   Future<void> _assign(VaccinationRecord r) async {
-    final sowCaretaker = widget.sows
-        .where((s) => s.id == r.sowId)
-        .map((s) => s.assignedTo)
-        .firstOrNull;
     final caretakers = context.read<CaretakerController>();
     if (!caretakers.initialised) await caretakers.load();
     if (!mounted) return;
-    final caretaker = caretakers.caretakers
-        .where(
-          (c) => c.id == sowCaretaker && c.status == CaretakerStatus.active,
-        )
-        .firstOrNull;
-    if (caretaker == null) {
+    final active = [
+      for (final c in caretakers.caretakers)
+        if (c.status == CaretakerStatus.active) c,
+    ];
+    if (active.isEmpty) {
       showSnack(
         context,
         context.tRead('vaxTaskSowHasNoCaretaker'),
@@ -355,7 +352,8 @@ class _VaccinationTabState extends State<VaccinationTab> {
       );
       return;
     }
-    await openCreateTaskForCaretakerSheet(context, caretaker, plan: r);
+    // One sheet: who (picked there) and the task for this plan.
+    await openGiveCareSheet(context, caretakers: active, plan: r);
     // Show "Assigned to …" on the plan.
     if (mounted) await context.read<VaccinationController>().load();
   }
@@ -1341,15 +1339,6 @@ class _VaccinationTabState extends State<VaccinationTab> {
                     // Owner only: a caretaker can't give tasks.
                     onAssign: sec.editable && !viewerIsCaretaker(context)
                         ? _assign
-                        : null,
-                    // She needs a caretaker first — said on the card, not after a tap.
-                    assignBlockedReasonOf: (r) =>
-                        widget.sows
-                                .where((s) => s.id == r.sowId)
-                                .firstOrNull
-                                ?.assignedTo ==
-                            null
-                        ? context.t('vaxAssignNoCaretaker')
                         : null,
                     onUnassign: sec.editable && !viewerIsCaretaker(context)
                         ? _unassign

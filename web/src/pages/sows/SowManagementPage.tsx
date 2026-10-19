@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Archive, Circle, Clock, Plus, Search } from 'lucide-react'
-import { BoarHeadIcon, SowHeadIcon, SowWithPigletIcon } from '../../components/icons/PigIcons'
+import { Archive, Plus, Search } from 'lucide-react'
+import { BoarHeadIcon } from '../../components/icons/PigIcons'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { SowCard } from '../../components/sows/SowCard'
@@ -280,52 +280,27 @@ export function SowManagementPage() {
         {activeTab === 'sows' ? (
           <div data-testid="sow-stats" className="grid grid-cols-2 gap-4 lg:grid-cols-4 xl:grid-cols-5">
           <div className="rounded-xl border-2 border-emerald-200 bg-emerald-50 p-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="text-2xl font-bold text-emerald-700">{sowCounts.inGestation}</div>
-              <span className="flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-                <SowHeadIcon className="size-5" aria-hidden="true" />
-              </span>
-            </div>
+            <div className="text-2xl font-bold text-emerald-700">{sowCounts.inGestation}</div>
             <div className="mt-1 text-sm font-semibold text-emerald-700">{t('inGestation')}</div>
             <div className="mt-0.5 text-xs leading-snug text-neutral-500">{t('activePregnanciesCaption')}</div>
           </div>
           <div className="rounded-xl border-2 border-amber-200 bg-amber-50 p-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="text-2xl font-bold text-amber-700">{sowCounts.awaiting}</div>
-              <span className="flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-600">
-                <Clock className="size-4" aria-hidden="true" />
-              </span>
-            </div>
+            <div className="text-2xl font-bold text-amber-700">{sowCounts.awaiting}</div>
             <div className="mt-1 text-sm font-semibold text-amber-700">{t('awaitingCheckGroup')}</div>
             <div className="mt-0.5 text-xs leading-snug text-neutral-500">{t('awaitingCheckCaption')}</div>
           </div>
           <div className="rounded-xl border-2 border-pink-200 bg-pink-50 p-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="text-2xl font-bold text-pink-700">{sowCounts.lactating}</div>
-              <span className="flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-pink-100 text-pink-600">
-                <SowWithPigletIcon className="size-5" aria-hidden="true" />
-              </span>
-            </div>
+            <div className="text-2xl font-bold text-pink-700">{sowCounts.lactating}</div>
             <div className="mt-1 text-sm font-semibold text-pink-700">{t('lactatingSectionTitle')}</div>
             <div className="mt-0.5 text-xs leading-snug text-neutral-500">{t('nursingPigletsCaption')}</div>
           </div>
           <div className="rounded-xl border-2 border-blue-200 bg-blue-50 p-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="text-2xl font-bold text-blue-700">{sowCounts.open}</div>
-              <span className="flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-blue-100 text-blue-600">
-                <Circle className="size-4" aria-hidden="true" />
-              </span>
-            </div>
+            <div className="text-2xl font-bold text-blue-700">{sowCounts.open}</div>
             <div className="mt-1 text-sm font-semibold text-blue-700">{t('openStatus')}</div>
             <div className="mt-0.5 text-xs leading-snug text-neutral-500">{t('readyForBreeding')}</div>
           </div>
           <div className="rounded-xl border-2 border-neutral-200 bg-white p-3 hidden xl:block">
-            <div className="flex items-start justify-between gap-2">
-              <div className="text-2xl font-bold text-neutral-700">{activeSows.length}</div>
-              <span className="flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-500">
-                <SowHeadIcon className="size-5" aria-hidden="true" />
-              </span>
-            </div>
+            <div className="text-2xl font-bold text-neutral-700">{activeSows.length}</div>
             <div className="mt-1 text-sm font-semibold text-neutral-700">{t('totalActive')}</div>
             <div className="mt-0.5 text-xs leading-snug text-neutral-500">{t('allActiveSowsCaption')}</div>
           </div>

@@ -4,7 +4,6 @@ import {
   Calendar,
   CheckCircle2,
   Circle,
-  ClipboardCheck,
   Pencil,
   Plus,
   Save,
@@ -22,7 +21,7 @@ import { compareWithPrevious } from '../../lib/assessmentTrend'
 import type { HealthAssessment, HealthAssessmentHistoryEntry } from '../../lib/types'
 import { AssessmentTaskContext } from './AssessmentAuditInfo'
 import { ActionPicksAndNote, SavedActionText, SavedAsYouHint } from './ActionTaken'
-import { actionRecordedByText, assessmentDayText } from '../../lib/actionTaken'
+import { actionRecordedByText, assessmentDayText, isNothingYetAction } from '../../lib/actionTaken'
 import { RISK_STYLES } from './riskStyles'
 import { NextCheckNote, type NextCheckStatus } from './NextCheckNote'
 import { signsOf } from '../../lib/assessmentRules'
@@ -164,25 +163,14 @@ export function AssessmentDetails({ assessment, onChanged }: Props) {
   )
 
   const savedAction = (
-    <div className="space-y-2">
-      <div className="flex items-start gap-2.5">
-        <ClipboardCheck className="mt-0.5 size-4 flex-shrink-0 text-emerald-600" />
-        <SavedActionText text={action.text} />
-      </div>
+    <div className="space-y-1.5">
+      <SavedActionText text={action.text} />
+      {/* One grey line: "Recorded by You · Today, 4:45 AM". */}
       {(recordedBy || action.at) && (
-        <div
-          data-testid="action-recorded-by"
-          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-neutral-200 pt-1 text-xs text-neutral-500"
-        >
-          {recordedBy && (
-            <span className="flex items-center gap-1.5">
-              <User className="size-3 text-neutral-400" />
-              {recordedBy}
-            </span>
-          )}
-          {action.at && (
-            <span>{t('actionTakenUpdatedAt', { when: formatRecentDateTime(action.at, t('today')) })}</span>
-          )}
+        <div data-testid="action-recorded-by" className="text-xs text-neutral-500">
+          {[recordedBy, action.at ? formatRecentDateTime(action.at, t('today')) : '']
+            .filter(Boolean)
+            .join(' · ')}
         </div>
       )}
     </div>
@@ -190,7 +178,8 @@ export function AssessmentDetails({ assessment, onChanged }: Props) {
 
   // Follow-up: "What was done?" — her next check is planned from her card
   // (shown below, read-only).
-  const followUpComplete = Boolean(action.text)
+  // "Nothing yet" is written down, but not done.
+  const followUpComplete = Boolean(action.text) && !isNothingYetAction(action.text, t)
 
   const checkIcon = (done: boolean) =>
     done ? (
@@ -355,17 +344,19 @@ export function AssessmentDetails({ assessment, onChanged }: Props) {
                 <div className="space-y-2.5 px-4 py-3.5" data-testid="follow-up-action">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 text-sm font-semibold text-neutral-800">
-                      {checkIcon(Boolean(action.text))}
+                      {checkIcon(followUpComplete)}
                       {t('followUpWhatWasDone')}
                     </div>
-                    {!editingAction && action.text && (
+                    {/* One button style: Record action / Edit. */}
+                    {!editingAction && (
                       <button
                         type="button"
+                        data-testid={action.text ? 'edit-action' : 'record-action'}
                         onClick={() => setEditingAction(true)}
-                        className="flex items-center gap-1 text-xs text-neutral-500 transition-colors hover:text-neutral-700"
+                        className="flex flex-shrink-0 items-center gap-1 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
                       >
-                        <Pencil className="size-3" />
-                        {t('edit')}
+                        {action.text ? <Pencil className="size-3" /> : <Plus className="size-3.5" />}
+                        {action.text ? t('edit') : t('recordActionButton')}
                       </button>
                     )}
                   </div>
@@ -376,17 +367,7 @@ export function AssessmentDetails({ assessment, onChanged }: Props) {
                       savedAction
                     ) : (
                       // Not an error — a follow-up not done yet.
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-sm text-neutral-500">{t('actionTakenNotRecorded')}</span>
-                        <button
-                          type="button"
-                          onClick={() => setEditingAction(true)}
-                          className="flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
-                        >
-                          <Plus className="size-3.5" />
-                          {t('recordActionButton')}
-                        </button>
-                      </div>
+                      <span className="text-sm text-neutral-500">{t('actionTakenNotRecorded')}</span>
                     )}
                   </div>
                 </div>

@@ -15,7 +15,7 @@ import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
 import { SowTaskEditModal } from './SowTaskEditModal'
 import { WhoPicker } from './WhoPicker'
 import { FieldNote, StillNeeded } from '../ui/FormNotes'
-import { getTodayString } from '../../lib/dates'
+import { getTodayString, isPastTimeToday } from '../../lib/dates'
 
 interface EditTaskModalProps {
   task: Task
@@ -94,6 +94,9 @@ function GeneralEditTaskModal({
   // overdue task keeps its date when only other fields change.
   const todayStr = getTodayString()
   const pastDue = Boolean(dueDate && dueDate !== task.dueDate && dueDate < todayStr)
+  // A changed date / time: not today at a time that has already passed.
+  const pastTime =
+    !pastDue && (dueDate !== task.dueDate || dueTime !== (task.dueTime || '09:00')) && isPastTimeToday(dueDate, dueTime)
   const stillNeeded = [...(title.trim() ? [] : [t('taskTitleLabel')]), ...(dueDate ? [] : [t('dueDate')])]
 
   async function handleSubmit(event: FormEvent) {
@@ -229,9 +232,14 @@ function GeneralEditTaskModal({
             {t('dueDateFromToday')}
           </FieldNote>
         )}
+        {pastTime && (
+          <FieldNote tone="error" testId="task-past-time">
+            {t('pickLaterTime')}
+          </FieldNote>
+        )}
         <ModalFooter>
           <StillNeeded items={stillNeeded} />
-          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={stillNeeded.length > 0 || pastDue}>
+          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={stillNeeded.length > 0 || pastDue || pastTime}>
             {t('updateTask')}
           </Button>
         </ModalFooter>

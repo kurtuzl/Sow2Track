@@ -11,11 +11,9 @@ bool canBeAssessed(Sow sow, [SowStage? stage]) => !sow.archived;
 
 /// Why a sow can't be a Health Assessment task's related sow (a translation
 /// key), or null when it can — same rule as Web's `taskSowIneligibility`.
-/// A Health Assessment task is only for a caretaker's own assigned sows
-/// (with a caretaker selected, only sows assigned to that caretaker), and
-/// only for an active sow — at any stage.
-/// Any other task (the switch off, or another category) keeps free selection
-/// (always null).
+/// A Health Assessment task is for any active sow — at any stage — and any
+/// caretaker can be given it (no sow assignment). Any other task keeps free
+/// selection (always null). [caretakerId] / [stage] are kept for callers.
 String? taskSowIneligibility(
   Sow sow,
   bool healthAssessment,
@@ -23,29 +21,19 @@ String? taskSowIneligibility(
   SowStage? stage,
 ]) {
   if (!healthAssessment) return null;
-  if (caretakerId != null &&
-      caretakerId.isNotEmpty &&
-      sow.assignedTo != caretakerId) {
-    return 'sowNotThisCaretaker';
-  }
   if (sow.archived) return 'healthSowNotInGestation';
   return null;
 }
 
 /// Why a sow can't be a Heat Check task's sow (a translation key), or null:
-/// she must be waiting for her pregnancy check and, with a caretaker chosen,
-/// be that caretaker's sow. No caretaker = the Owner's own task. Same as Web.
+/// she must be waiting for her pregnancy check. Any caretaker can be given
+/// it (no sow assignment); no caretaker = the Owner's own task. Same as Web.
 String? heatCheckSowIneligibility(
   Sow sow,
   String? caretakerId,
   SowStage? stage,
 ) {
   if (sow.archived || stage != SowStage.awaiting) return 'heatSowNotWaiting';
-  if (caretakerId != null &&
-      caretakerId.isNotEmpty &&
-      sow.assignedTo != caretakerId) {
-    return 'sowNotThisCaretaker';
-  }
   return null;
 }
 

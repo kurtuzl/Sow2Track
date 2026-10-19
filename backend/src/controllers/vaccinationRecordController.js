@@ -164,7 +164,7 @@ const resolveMyAssessableBreeding = async (req, breedingId) => {
   const breeding = breedingRows[0];
   if (!breeding) return null;
 
-  const { rows: sowRows } = await pool.query(`SELECT id, assigned_to FROM sows WHERE id = $1`, [
+  const { rows: sowRows } = await pool.query(`SELECT id, farm_id, archived FROM sows WHERE id = $1`, [
     breeding.sow_id,
   ]);
   const sow = sowRows[0] || null;
@@ -176,13 +176,12 @@ const resolveMyAssessableBreeding = async (req, breedingId) => {
 // Resolves the caller's active caretaker relationship and verifies a sow
 // (with NO breeding cycle given — the sow-type-only "no cycle" creation
 // path, see parseCreateBody's piglet-requires-breedingId rule) is both in
-// their farm and currently assigned to them. Returns { caretaker, sow } on
-// success or null.
+// their farm (and not archived). Returns { caretaker, sow } on success or null.
 const resolveMySow = async (req, sowId) => {
   const caretaker = await findMyActiveCaretaker(req.user.uid);
   if (!caretaker) return null;
 
-  const { rows } = await pool.query(`SELECT id, farm_id, owner_id, assigned_to FROM sows WHERE id = $1`, [
+  const { rows } = await pool.query(`SELECT id, farm_id, owner_id, archived FROM sows WHERE id = $1`, [
     sowId,
   ]);
   const sow = rows[0];
@@ -192,8 +191,8 @@ const resolveMySow = async (req, sowId) => {
 };
 
 // Resolves the caller's active caretaker relationship and verifies a single
-// existing vaccination record both belongs to their farm and is for a sow
-// assigned to them. Returns { caretaker, current } on success or null.
+// existing vaccination record both belongs to their farm and is for a sow of
+// their farm. Returns { caretaker, current } on success or null.
 const resolveMyOwnedRecord = async (req, recordId) => {
   const caretaker = await findMyActiveCaretaker(req.user.uid);
   if (!caretaker) return null;
@@ -204,7 +203,7 @@ const resolveMyOwnedRecord = async (req, recordId) => {
   const current = rows[0];
   if (!current || current.farm_id !== caretaker.farm_id) return null;
 
-  const { rows: sowRows } = await pool.query(`SELECT assigned_to FROM sows WHERE id = $1`, [
+  const { rows: sowRows } = await pool.query(`SELECT farm_id, archived FROM sows WHERE id = $1`, [
     current.sow_id,
   ]);
   const sowRow = sowRows[0] || null;
@@ -389,35 +388,11 @@ const notifyCareChange = (req, caretaker, record, action) =>
     );
   });
 
-// ── Caretaker notification: the Owner planned / changed / gave / undid /
-// removed care on a sow the caretaker looks after (when no task of theirs
-// already says so). Same "careUpdatedByCaretaker" type (the bell already
-// knows it), sent to the caretaker with `byOwner` and the Owner's name.
-const notifyCaretakerOfOwnerCare = (req, record, action, count = 1) =>
-  notifySafely(async () => {
-    if (!record?.sow_id || rules.isPenPrep(recordOf(record))) return;
-    const { rows } = await pool.query(
-      `SELECT s.tag_id, s.assigned_to FROM sows s
-       JOIN caretakers c ON c.id = s.assigned_to AND c.status = 'active'
-       WHERE s.id = $1 AND NOT s.archived`,
-      [record.sow_id]
-    );
-    const sow = rows?.[0];
-    if (!sow?.assigned_to) return;
-    const data = {
-      action,
-      byOwner: true,
-      ownerName: req.userProfile?.displayName || req.userProfile?.email || "",
-      name: record.name || "",
-      category: record.category || "",
-      sowNumber: sow.tag_id || "",
-      count,
-    };
-    await pool.query(
-      `INSERT INTO notifications (type, farm_id, caretaker_id, sow_id, data) VALUES ('careUpdatedByCaretaker', $1, $2, $3, $4)`,
-      [record.farm_id ?? req.farmId, sow.assigned_to, record.sow_id, JSON.stringify(data)]
-    );
-  });
+// ── The Owner planned / changed / gave / undid / removed care: there is no
+// "sow's caretaker" any more (caretakers work on the whole farm and see her
+// care on her card); a plan given as a task tells its caretaker by that task.
+// Kept as a no-op so the callers stay unchanged.
+const notifyCaretakerOfOwnerCare = async () => {};
 
 // GET /api/vaccination-records — Owner-scoped, whole farm. Mirrors
 // listAssessments: the frontend filters by breedingId/sowId/type client-side,
@@ -450,9 +425,9 @@ const getMyRecords = async (req, res) => {
 
     const { rows } = await pool.query(
       `SELECT ${SELECT_COLUMNS} FROM vaccination_records
-       WHERE farm_id = $1 AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND assigned_to = $2 AND NOT archived)
+       WHERE farm_id = $1 AND sow_id IN (SELECT id FROM sows WHERE farm_id = $1 AND NOT archived)
        ORDER BY scheduled_date ASC NULLS LAST, created_at ASC`,
-      [caretaker.farm_id, caretaker.id]
+      [caretaker.farm_id]
     );
 
     res.json({ success: true, records: rows.map(serializeRecord) });
@@ -1025,11 +1000,25 @@ const penPrepError = async (caretaker, current) => {
   return "The Owner farrows her, so the Owner does this.";
 };
 
+/** Planned care is done only by the caretaker it was given to (or the
+ *  Owner): not given to anyone, it's the Owner's; given to another caretaker,
+ *  it's theirs. (Pen cleaning / moving follow penPrepError instead.) Null
+ *  when allowed, else the message. */
+const notGivenError = (caretaker, current) => {
+  if (rules.isPenPrep(recordOf(current))) return null;
+  const task = current.linked_task;
+  if (task && task.assigned_to === caretaker.id) return null;
+  // Care they recorded themselves (e.g. given to a sick sow): theirs.
+  if (!task && caretaker.caretaker_uid && current.created_by_uid === caretaker.caretaker_uid) return null;
+  if (task && task.assigned_to) return `This is given to ${task.assignee_name || "another caretaker"}.`;
+  return "The Owner does this — or gives it to a caretaker.";
+};
+
 const completeMyRecord = async (req, res) => {
   try {
     const resolved = await resolveMyOwnedRecord(req, req.params.id);
     if (!resolved) return res.status(404).json({ success: false, message: "Record not found." });
-    const notMine = await penPrepError(resolved.caretaker, resolved.current);
+    const notMine = (await penPrepError(resolved.caretaker, resolved.current)) || notGivenError(resolved.caretaker, resolved.current);
     if (notMine) return res.status(403).json({ success: false, message: notMine });
     const { error, row } = await applyComplete(req, resolved.current);
     if (error) return res.status(error.status).json({ success: false, message: error.message });

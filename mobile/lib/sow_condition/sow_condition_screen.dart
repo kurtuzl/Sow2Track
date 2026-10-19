@@ -237,23 +237,18 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
     }
   }
 
-  /// Her active caretaker, or null.
-  Caretaker? _assignCaretaker(ConditionRow row) {
-    final c = context.watch<CaretakerController?>()?.byId(row.sow?.assignedTo);
-    return c != null && c.status == CaretakerStatus.active ? c : null;
-  }
-
   /// "Next check · Plan check / Change" on her card: when, and who checks
-  /// her — her caretaker or Me (a Health Assessment task either way).
+  /// her — Me or any caretaker (a Health Assessment task either way).
   VoidCallback? _planAction(ConditionRow row) {
     final sow = row.sow;
     final tasks = context.read<TaskController?>();
     if (sow == null || tasks == null) return null;
-    final caretaker = _assignCaretaker(row);
+    final caretakers =
+        context.read<CaretakerController?>()?.caretakers ?? const <Caretaker>[];
     return () => openPlanHealthCheckSheet(
       context,
       sow: sow,
-      caretaker: caretaker,
+      caretakers: caretakers,
       task: _pendingTaskFor(row.sowId),
       riskLevel: row.latest?.riskLevel,
       tasks: tasks,
@@ -261,7 +256,7 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
   }
 
   /// "Oct 23 · Kurtaker" — her open Health Assessment task — or null.
-  ({String text, bool late})? _nextCheck(String sowId) {
+  ({String text, bool late, bool given, String who})? _nextCheck(String sowId) {
     // Watched so the line updates once the task changes or is done.
     context.watch<TaskController?>();
     final task = _pendingTaskFor(sowId);
@@ -271,10 +266,29 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
         : context.watch<CaretakerController?>()?.byId(task.assignedTo)?.name ??
               context.t('caretakerRoleWord');
     final today = todayString();
-    final when = task.dueDate == today
-        ? context.t('planCheckToday')
-        : context.fmtDate(task.dueDate);
-    return (text: '$when · $who', late: task.dueDate.compareTo(today) < 0);
+    final time = task.dueTime.isNotEmpty ? ', ${formatTimeString12h(task.dueTime)}' : '';
+    final when = '${task.dueDate == today ? context.t('planCheckToday') : context.fmtDate(task.dueDate)}$time';
+    // Red once its day — or its time today — has passed.
+    final late = isPastDue(task.dueDate, task.dueTime);
+    final lateDays = task.dueDate.compareTo(today) < 0
+        ? DateTime.parse(today).difference(DateTime.parse(task.dueDate)).inDays
+        : 0;
+    return (
+      // Days late: "Kurtaker · 2 days late (was due Oct 17, 8:00 AM)" — like
+      // the heat check; late today: "Today, 8:00 AM · Kurtaker · late".
+      text: lateDays > 0
+          ? context.t(lateDays == 1 ? 'heatWhoLateOne' : 'heatWhoLate', {
+              'name': who,
+              'n': lateDays,
+              'date': '${context.fmtDate(task.dueDate)}$time',
+            })
+          : late
+              ? '$when · $who · ${context.t('lateTag')}'
+              : '$when · $who',
+      late: late,
+      given: task.assignedTo != null,
+      who: who,
+    );
   }
 
   @override

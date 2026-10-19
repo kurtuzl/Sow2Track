@@ -14,7 +14,7 @@ import '../../shared/widgets/lucide_icons.dart';
 enum HistoryViewer { owner, caretaker }
 
 String _when(DateTime? at) =>
-    at == null ? '—' : DateFormat('MM/dd/yyyy · h:mm a').format(at.toLocal());
+    at == null ? '—' : DateFormat('MMM d, yyyy · h:mm a').format(at.toLocal());
 
 /// "Undone" chip next to an undone assessment's risk badge in History.
 class HistoryUndoneChip extends StatelessWidget {
@@ -328,13 +328,13 @@ class AssessmentTaskContext extends StatelessWidget {
   }
 }
 
-/// "Today · 8:00 AM", or "10/07/2026 · 8:00 AM" for an earlier day.
+/// "Today · 8:00 AM", or "Oct 7, 2026 · 8:00 AM" for an earlier day.
 String formatRecentDateTime(BuildContext context, DateTime at) {
   final local = at.toLocal();
   final now = DateTime.now();
   final sameDay = local.year == now.year && local.month == now.month && local.day == now.day;
   final time = DateFormat('h:mm a').format(local);
-  return sameDay ? '${context.t('today')} · $time' : '${DateFormat('MM/dd/yyyy').format(local)} · $time';
+  return sameDay ? '${context.t('today')} · $time' : '${DateFormat('MMM d, yyyy').format(local)} · $time';
 }
 
 /// Quiet "From task" line at the bottom of View Assessment — the task this

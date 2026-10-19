@@ -65,7 +65,7 @@ void main() {
     expect(chose, 1);
   });
 
-  testWidgets('no caretaker: "You · She has no caretaker yet" — no button', (tester) async {
+  testWidgets('no caretakers on the farm: "You · No caretakers on the farm yet" — no button', (tester) async {
     await _pump(
       tester,
       PregnancyCheckPanel(
@@ -76,7 +76,7 @@ void main() {
         hasCaretaker: false,
       ),
     );
-    expect(find.text('You · She has no caretaker yet'), findsOneWidget);
+    expect(find.text('You · No caretakers on the farm yet'), findsOneWidget);
     expect(find.byKey(const Key('assignHeatCheck')), findsNothing);
   });
 
@@ -96,9 +96,11 @@ void main() {
     expect(find.byKey(const Key('changeHeatTask')), findsOneWidget);
     expect(find.byKey(const Key('assignHeatCheck')), findsNothing);
     // Green box = given to her caretaker, with what it means.
-    final box = tester.widget<Container>(find.byKey(const Key('heatWho'))).decoration! as BoxDecoration;
+    final box = tester
+        .widget<Container>(find.descendant(of: find.byKey(const Key('heatWho')), matching: find.byType(Container)).first)
+        .decoration! as BoxDecoration;
     expect(box.color, AppColors.emerald50);
-    expect(find.text("It's on Kurtaker's task list"), findsOneWidget);
+    expect(find.text("It's on Kurtaker's task list — any caretaker can also record it"), findsOneWidget);
   });
 
 }

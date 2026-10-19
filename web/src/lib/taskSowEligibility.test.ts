@@ -10,13 +10,13 @@ const sow = (assignedTo: string | null, status: string, archived = false): Sow =
   ({ id: 's', tagId: 'S', breed: '', weight: '', status, notes: '', archived, assignedTo, createdAt: '' }) as Sow
 
 describe('taskSowIneligibility', () => {
-  it('Health Assessment + caretaker: their sows, at any stage', () => {
+  it('Health Assessment + any caretaker: any active sow of the farm, at any stage (no sow assignment)', () => {
     expect(taskSowIneligibility(sow('c1', 'In Gestation'), true, 'c1', 'gestation')).toBeNull()
     expect(taskSowIneligibility(sow('c1', 'Open'), true, 'c1', 'lactating')).toBeNull()
     expect(taskSowIneligibility(sow('c1', 'Open'), true, 'c1', 'none')).toBeNull()
     expect(taskSowIneligibility(sow('c1', 'In Gestation'), true, 'c1', 'awaiting')).toBeNull()
-    expect(taskSowIneligibility(sow('c2', 'In Gestation'), true, 'c1', 'gestation')).toBe('sowNotThisCaretaker')
-    expect(taskSowIneligibility(sow(null, 'In Gestation'), true, 'c1', 'gestation')).toBe('sowNotThisCaretaker')
+    expect(taskSowIneligibility(sow('c2', 'In Gestation'), true, 'c1', 'gestation')).toBeNull()
+    expect(taskSowIneligibility(sow(null, 'In Gestation'), true, 'c1', 'gestation')).toBeNull()
   })
 
   it('no caretaker yet: any active sow; an archived one is not available', () => {

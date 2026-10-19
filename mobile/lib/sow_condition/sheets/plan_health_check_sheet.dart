@@ -13,16 +13,17 @@ import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/snack.dart';
 import '../../shared/widgets/time_field.dart';
 import '../../state/task_controller.dart';
+import '../../tasks/widgets/task_form_fields.dart';
 import '../widgets/schedule_recheck.dart' show addDaysIso, recheckPresetDays;
 
-/// "Plan check" / "Change" on a Health card: when, and who checks her — her
-/// caretaker or Me. One Health Assessment task (assessing her completes it):
+/// "Plan check" / "Change" on a Health card: when, and who checks her — Me
+/// or any active caretaker (no sow assignment). One Health Assessment task (assessing her completes it):
 /// mine shows on my Tasks screen, the caretaker's on theirs. Same as Web's
 /// `PlanHealthCheckModal`.
 Future<void> openPlanHealthCheckSheet(
   BuildContext context, {
   required Sow sow,
-  required Caretaker? caretaker,
+  required List<Caretaker> caretakers,
   required Task? task,
   required String? riskLevel,
   required TaskController tasks,
@@ -30,21 +31,21 @@ Future<void> openPlanHealthCheckSheet(
   return showAppBottomSheet<void>(
     context,
     title: '${context.tRead('planCheckTitle')} · ${sow.tagId}',
-    child: _PlanHealthCheck(sow: sow, caretaker: caretaker, task: task, riskLevel: riskLevel, tasks: tasks),
+    child: _PlanHealthCheck(sow: sow, caretakers: caretakers, task: task, riskLevel: riskLevel, tasks: tasks),
   );
 }
 
 class _PlanHealthCheck extends StatefulWidget {
   const _PlanHealthCheck({
     required this.sow,
-    required this.caretaker,
+    required this.caretakers,
     required this.task,
     required this.riskLevel,
     required this.tasks,
   });
 
   final Sow sow;
-  final Caretaker? caretaker;
+  final List<Caretaker> caretakers;
   final Task? task;
   final String? riskLevel;
   final TaskController tasks;
@@ -57,7 +58,11 @@ class _PlanHealthCheckState extends State<_PlanHealthCheck> {
   final String _today = todayString();
   late String _dueDate;
   late String _dueTime;
-  late String _who;
+
+  /// Today, at a time that has already passed: not allowed.
+  bool get _pastTime => _dueDate == _today && _dueTime.compareTo(nowTimeString()) <= 0;
+  // The caretaker picked, or null = Me.
+  String? _who;
   bool _saving = false;
 
   @override
@@ -72,16 +77,20 @@ class _PlanHealthCheckState extends State<_PlanHealthCheck> {
             : 0;
     _dueDate = task != null && task.dueDate.compareTo(_today) >= 0 ? task.dueDate : addDaysIso(_today, days);
     _dueTime = task != null && task.dueTime.isNotEmpty ? task.dueTime : '08:00';
-    _who = task != null
-        ? (task.assignedTo != null && widget.caretaker != null ? 'caretaker' : 'me')
-        : (widget.caretaker != null ? 'caretaker' : 'me');
+    // Today and that time has passed: the next full hour instead.
+    if (_dueDate == _today && _dueTime.compareTo(nowTimeString()) <= 0) _dueTime = nextFullHour();
+    _who = task?.assignedTo;
   }
 
-  String get _choice => widget.caretaker != null ? _who : 'me';
+  /// Active caretakers (plus the task's current one).
+  List<Caretaker> get _options => [
+        for (final c in widget.caretakers)
+          if (c.status == CaretakerStatus.active || c.id == widget.task?.assignedTo) c,
+      ];
 
   Future<void> _save() async {
     setState(() => _saving = true);
-    final assignedTo = _choice == 'caretaker' ? widget.caretaker?.id : null;
+    final assignedTo = _who;
     final api = widget.tasks.taskApi;
     try {
       final task = widget.task;
@@ -138,7 +147,7 @@ class _PlanHealthCheckState extends State<_PlanHealthCheck> {
   @override
   Widget build(BuildContext context) {
     const heading = TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral800);
-    final caretaker = widget.caretaker;
+    final options = _options;
     return Column(
       key: const Key('planCheckForm'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -157,7 +166,10 @@ class _PlanHealthCheckState extends State<_PlanHealthCheck> {
                         ? context.t('recheckTomorrow')
                         : context.t('recheckInDays', {'n': n}),
                 _dueDate == addDaysIso(_today, n),
-                () => setState(() => _dueDate = addDaysIso(_today, n)),
+                () => setState(() {
+                  _dueDate = addDaysIso(_today, n);
+                  if (n == 0 && _dueTime.compareTo(nowTimeString()) <= 0) _dueTime = nextFullHour();
+                }),
                 Key('planCheckPreset-$n'),
               ),
           ],
@@ -186,21 +198,24 @@ class _PlanHealthCheckState extends State<_PlanHealthCheck> {
             ),
           ],
         ),
+        if (_pastTime) ...[
+          const SizedBox(height: 6),
+          Text(
+            context.t('pickLaterTime'),
+            key: const Key('planCheckPastTime'),
+            style: const TextStyle(fontSize: 12, color: AppColors.red600),
+          ),
+        ],
         const SizedBox(height: 20),
         Text(context.t('planCheckWhoLabel'), style: heading),
         const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            if (caretaker != null)
-              _pill(caretaker.name, _choice == 'caretaker', () => setState(() => _who = 'caretaker'),
-                  const Key('planCheckWho-caretaker')),
-            _pill(context.t('recheckWhoMe'), _choice == 'me', () => setState(() => _who = 'me'),
-                const Key('planCheckWho-me')),
-          ],
+        CaretakerAssigneeDropdown(
+          caretakers: options,
+          value: _who,
+          enabled: !_saving,
+          onChanged: (v) => setState(() => _who = v),
         ),
-        if (caretaker == null) ...[
+        if (options.isEmpty) ...[
           const SizedBox(height: 6),
           Text(
             context.t('recheckNoCaretakerMeOnly'),
@@ -210,7 +225,7 @@ class _PlanHealthCheckState extends State<_PlanHealthCheck> {
         const SizedBox(height: 24),
         FilledButton(
           key: const Key('planCheckSave'),
-          onPressed: _saving || _dueDate.isEmpty ? null : _save,
+          onPressed: _saving || _dueDate.isEmpty || _pastTime ? null : _save,
           style: FilledButton.styleFrom(
             backgroundColor: AppColors.emerald600,
             minimumSize: const Size.fromHeight(48),

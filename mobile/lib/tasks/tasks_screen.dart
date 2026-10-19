@@ -15,7 +15,6 @@ import '../core/task_sow_eligibility.dart';
 import '../core/task_categories.dart';
 import '../i18n/t.dart';
 import '../models/breeding.dart';
-import '../models/caretaker.dart';
 import '../models/notification.dart';
 import '../models/task.dart';
 import '../models/vaccination_record.dart';
@@ -287,11 +286,6 @@ class _TasksScreenState extends State<TasksScreen> {
   }
 
   /// Her active caretaker (for "Who will do it?"), or null.
-  Caretaker? _caretakerOf(String? id) {
-    final ct = context.read<CaretakerController>().byId(id);
-    return ct != null && ct.status == CaretakerStatus.active ? ct : null;
-  }
-
   /// Record her heat check right here (her name is on the form).
   void _recordHeat(TaskController c, Breeding breeding) {
     final checks = context.read<PregnancyCheckController?>();
@@ -794,7 +788,9 @@ class _TasksScreenState extends State<TasksScreen> {
                           cycleAnchor: w.refDate,
                           owner: (
                             sowLabel: w.sow.tagId,
-                            caretaker: _caretakerOf(w.sow.assignedTo),
+                            caretakers: context
+                                .read<CaretakerController>()
+                                .caretakers,
                             tasks: c,
                           ),
                         );
@@ -805,9 +801,9 @@ class _TasksScreenState extends State<TasksScreen> {
                         openHeatWorkEditSheet(
                           context,
                           work: w,
-                          caretaker: _caretakerOf(
-                            c.sowById(w.heat.sowId)?.assignedTo,
-                          ),
+                          caretakers: context
+                              .read<CaretakerController>()
+                              .caretakers,
                           tasks: c,
                         );
                       }

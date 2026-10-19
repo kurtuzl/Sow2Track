@@ -296,7 +296,7 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
   const [deletingId, setDeletingId] = useState<string | null>(null)
   // The plan whose caretaker task is being unassigned (confirm first).
   const [unassigning, setUnassigning] = useState<VaccinationRecord | null>(null)
-  // "Assign to caretaker" on a plan: Create Task opened for it.
+  // "Give to caretaker" on a plan: one window — who (any caretaker) and the task.
   const [assigningPlan, setAssigningPlan] = useState<VaccinationRecord | null>(null)
   const [caretakers, setCaretakers] = useState<Caretaker[] | null>(null)
   async function openAssign(record: VaccinationRecord) {
@@ -305,9 +305,8 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
       list = await caretakerApi.list().catch(() => [] as Caretaker[])
       setCaretakers(list)
     }
-    // It goes to the sow's own (active) caretaker — she needs one first.
-    const sowCaretaker = sows.find((s) => s.id === record.sowId)?.assignedTo
-    if (!list.some((c) => c.id === sowCaretaker && c.status === 'active')) {
+    // Any active caretaker of the farm can be given it — the farm needs one.
+    if (!list.some((c) => c.status === 'active')) {
       toast.error(t('vaxTaskSowHasNoCaretaker'))
       return
     }
@@ -882,10 +881,8 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
       sub: b.farrowingDate ? t('vaxCycleFarrowedSub', { date: formatDate(b.farrowingDate) }) : t('completedLabel'),
     })),
   ]
-  // "Assign to caretaker": the plan's sow's own (active) caretaker.
-  const assigningSow = assigningPlan ? sows.find((s) => s.id === assigningPlan.sowId) : undefined
-  const assigningCaretaker =
-    caretakers?.find((c) => c.id === assigningSow?.assignedTo && c.status === 'active') ?? null
+  // "Give to caretaker": who is picked in the window itself.
+  const activeCaretakers = (caretakers ?? []).filter((c) => c.status === 'active')
 
   // The plan being deleted has a caretaker task: it goes too (warned first).
   const deletingTask = deletingId ? (records.find((r) => r.id === deletingId)?.task ?? null) : null
@@ -1414,10 +1411,6 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
                   onEdit={setEditingRecord}
                   onDelete={setDeletingId}
                   onAssign={sec.editable ? openAssign : undefined}
-                  // She needs a caretaker first — said on the card, not after a click.
-                  assignBlockedReasonOf={(r) =>
-                    sows.find((s) => s.id === r.sowId)?.assignedTo ? undefined : t('vaxAssignNoCaretaker')
-                  }
                   onUnassign={sec.editable ? setUnassigning : undefined}
                 />
                 {/* Care that isn't on the schedule — e.g. medicine for a sick
@@ -1591,9 +1584,9 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
         />
       )}
 
-      {assigningPlan && assigningCaretaker && (
+      {assigningPlan && (
         <CreateCaretakerTaskModal
-          caretaker={assigningCaretaker}
+          chooseFrom={activeCaretakers}
           sows={sows}
           preset={{ plan: assigningPlan }}
           onClose={() => setAssigningPlan(null)}
@@ -1605,7 +1598,7 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
                 task: {
                   id: task.id,
                   assignedTo: task.assignedTo,
-                  assigneeName: assigningCaretaker.name,
+                  assigneeName: activeCaretakers.find((c) => c.id === task.assignedTo)?.name ?? null,
                   completed: task.completed,
                   dueDate: task.dueDate,
                   title: task.title,

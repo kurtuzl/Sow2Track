@@ -72,6 +72,15 @@ String composeAction(List<String> picks, String note) {
   );
 }
 
+/// Only "Nothing yet" — written down, but nothing was done (so the
+/// follow-up isn't done either).
+bool isNothingYetAction(BuildContext context, String text) {
+  final split = splitAction(text, [for (final k in actionPickKeys) context.t(k)]);
+  return split.note.isEmpty &&
+      split.picks.length == 1 &&
+      split.picks.first == context.t('actionPickNothingYet');
+}
+
 /// Who recorded Action Taken, from the viewer's point of view: "Recorded by
 /// You" for their own entry, else "Recorded by Kurtaker (Caretaker)". Older
 /// entries (no account saved) show their stored "Name • Role" label.
@@ -331,6 +340,8 @@ class SavedActionText extends StatelessWidget {
     final split = splitAction(text, [
       for (final k in actionPickKeys) context.t(k),
     ]);
+    // "Nothing yet" is a to-do, not a done thing: amber, no check.
+    final nothingYet = context.t('actionPickNothingYet');
     return Column(
       key: const Key('savedAction'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -347,17 +358,19 @@ class SavedActionText extends StatelessWidget {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.emerald50,
+                    color: p == nothingYet ? AppColors.amber50 : AppColors.emerald50,
                     borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: AppColors.emerald200),
+                    border: Border.all(
+                      color: p == nothingYet ? AppColors.amber200 : AppColors.emerald200,
+                    ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const LucideIcon(
-                        Lucide.check,
+                      LucideIcon(
+                        p == nothingYet ? Lucide.hourglass : Lucide.check,
                         size: 12,
-                        color: AppColors.emerald700,
+                        color: p == nothingYet ? AppColors.amber700 : AppColors.emerald700,
                       ),
                       const SizedBox(width: 4),
                       Flexible(
@@ -366,7 +379,7 @@ class SavedActionText extends StatelessWidget {
                           style: TextStyle(
                             fontSize: compact ? 11 : 12,
                             fontWeight: FontWeight.w500,
-                            color: AppColors.emerald700,
+                            color: p == nothingYet ? AppColors.amber700 : AppColors.emerald700,
                           ),
                         ),
                       ),

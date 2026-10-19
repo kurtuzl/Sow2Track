@@ -64,7 +64,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('who-me')), findsOneWidget);
-    expect(find.text('Me'), findsOneWidget);
+    expect(find.text('Me (Owner)'), findsOneWidget);
     expect(find.text('Active Maria'), findsOneWidget);
     expect(find.text('Pending Juan'), findsNothing);
     expect(find.text('Declined Ana'), findsNothing);
@@ -77,7 +77,7 @@ void main() {
     ]);
     await tester.pumpAndSettle();
 
-    expect(find.text('Me'), findsOneWidget);
+    expect(find.text('Me (Owner)'), findsOneWidget);
     expect(find.text('Pending Juan'), findsNothing);
     expect(find.text('Declined Ana'), findsNothing);
   });
@@ -95,11 +95,16 @@ void main() {
         findsOneWidget);
   });
 
-  testWidgets('many caretakers: a list instead, with Me first', (tester) async {
+  testWidgets('many caretakers: the same list going down, Me first, with a search box', (tester) async {
     await _pump(tester, [for (var i = 0; i < 6; i++) _caretaker('c$i', 'Care $i', 'active')]);
-    await tester.tap(find.byType(DropdownButtonFormField<String?>));
     await tester.pumpAndSettle();
-    expect(find.text('Me'), findsWidgets);
-    expect(find.text('Care 5'), findsWidgets);
+    expect(find.byKey(const Key('whoSearch')), findsOneWidget);
+    expect(find.byKey(const Key('who-me')), findsOneWidget);
+    expect(find.byKey(const Key('who-c5')), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('whoSearch')), 'Care 3');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('who-me')), findsOneWidget); // Me stays
+    expect(find.byKey(const Key('who-c3')), findsOneWidget);
+    expect(find.byKey(const Key('who-c5')), findsNothing);
   });
 }

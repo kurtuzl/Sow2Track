@@ -116,6 +116,7 @@ class _CaretakerFarrowingResultFormState
       total: _int(_total),
       alive: _int(_alive),
       dueAround: sowsDueAround(context.read<MyHomeController>().breedings, widget.breeding, _farrowingDate),
+      sow: context.read<MyHomeController>().sowById(widget.breeding.sowId),
     );
     if (!ok || !mounted) return;
 
@@ -166,6 +167,7 @@ class _CaretakerFarrowingResultFormState
             breeding: widget.breeding,
             date: _farrowingDate,
             dueAround: sowsDueAround(context.watch<MyHomeController>().breedings, widget.breeding, _farrowingDate),
+            sow: context.watch<MyHomeController>().sowById(widget.breeding.sowId),
           ),
           const SizedBox(height: 16),
           DateField(

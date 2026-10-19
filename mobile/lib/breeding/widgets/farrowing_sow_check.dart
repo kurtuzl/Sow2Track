@@ -5,6 +5,7 @@ import '../../core/date_utils.dart';
 import '../../core/vaccination_timeline.dart' show vaxDaysBetween;
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
+import '../../models/sow.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/form_notes.dart';
 import '../../shared/widgets/lucide_icons.dart';
@@ -25,13 +26,38 @@ List<Breeding> sowsDueAround(List<Breeding> all, Breeding breeding, String date)
       b,
 ];
 
+/// "Check her ear tag: 105" / "…ear notches: 23-4" / "Check that it's Bella
+/// — black spot on left ear" (+ her pen) — what to look at on the pig, the
+/// farm's own way. Same as Web's idCheckOf.
+String idCheckLine(String Function(String, [Map<String, Object>?]) t, Sow? sow) {
+  final looks = sow?.looks.trim() ?? '';
+  final line = switch (sow?.idType) {
+    'ear_tag' => t('idCheckEarTag', {'id': sow!.tagId}),
+    'ear_notch' => t('idCheckEarNotch', {'id': sow!.tagId}),
+    'name' when looks.isNotEmpty => t('idCheckNameLooks', {'id': sow!.tagId, 'looks': looks}),
+    'name' => t('idCheckName', {'id': sow!.tagId}),
+    _ => t('idCheckUnknown'),
+  };
+  final pen = sow?.pen.trim() ?? '';
+  return pen.isEmpty ? line : '$line · ${t('idCheckPen', {'pen': pen})}';
+}
+
 /// Who you're recording, big and clear.
 class FarrowingSowCard extends StatelessWidget {
-  const FarrowingSowCard({super.key, required this.breeding, required this.date, this.dueAround = const []});
+  const FarrowingSowCard({
+    super.key,
+    required this.breeding,
+    required this.date,
+    this.dueAround = const [],
+    this.sow,
+  });
 
   final Breeding breeding;
   final String date;
   final List<Breeding> dueAround;
+
+  /// Her registration: ID way, looks, pen.
+  final Sow? sow;
 
   @override
   Widget build(BuildContext context) {
@@ -49,10 +75,21 @@ class FarrowingSowCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                breeding.sowNumber,
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.neutral900),
+              Text.rich(
+                TextSpan(
+                  text: breeding.sowNumber,
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.neutral900),
+                  children: [
+                    if ((sow?.pen.trim() ?? '').isNotEmpty)
+                      TextSpan(
+                        text: '  ${context.t('idCheckPen', {'pen': sow!.pen.trim()})}',
+                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.neutral500),
+                      ),
+                  ],
+                ),
               ),
+              if ((sow?.looks.trim() ?? '').isNotEmpty)
+                Text(sow!.looks.trim(), style: const TextStyle(fontSize: 13, color: AppColors.neutral700)),
               const SizedBox(height: 2),
               Text(
                 '${breeding.breed.isEmpty ? '' : '${breeding.breed} · '}'
@@ -87,6 +124,7 @@ Future<bool> confirmFarrowingSow(
   required int total,
   required int alive,
   List<Breeding> dueAround = const [],
+  Sow? sow,
 }) => showConfirmDialog(
   context,
   icon: Lucide.piggyBank,
@@ -96,9 +134,22 @@ Future<bool> confirmFarrowingSow(
   message: context.tRead('farrowConfirmBody', {'date': formatDate(date), 'total': total, 'alive': alive}),
   confirmLabel: context.tRead('saveFarrowingResult'),
   confirmColor: AppColors.emerald600,
-  extra: dueAround.isEmpty
-      ? null
-      : Container(
+  extra: Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      // What to look at on the pig, the farm's own way.
+      Container(
+        key: const Key('farrowingIdCheck'),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(color: AppColors.emerald50, borderRadius: BorderRadius.circular(8)),
+        child: Text(
+          idCheckLine(context.tRead, sow),
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.emerald800),
+        ),
+      ),
+      if (dueAround.isNotEmpty) ...[
+        const SizedBox(height: 8),
+        Container(
           key: const Key('farrowingConfirmAlsoDue'),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(color: AppColors.amber50, borderRadius: BorderRadius.circular(8)),
@@ -107,4 +158,7 @@ Future<bool> confirmFarrowingSow(
             style: const TextStyle(fontSize: 12, color: AppColors.amber800),
           ),
         ),
+      ],
+    ],
+  ),
 );

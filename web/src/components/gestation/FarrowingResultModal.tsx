@@ -16,6 +16,9 @@ import { farrowingDaySuggestions } from '../../lib/vaccinationRecommendations'
 import { FieldNote, StillNeeded } from '../ui/FormNotes'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
+import { sowApi } from '../../lib/api/sows'
+import { idCheckOf } from '../../lib/identification'
+import type { Sow } from '../../lib/types'
 import { farrowingEditPreview, farrowingPreviewWarns, nextBreedingAfter } from '../../lib/editConsequences'
 import { FarrowingEditNotes } from './EditConsequences'
 import { movedToast } from './movedToast'
@@ -114,20 +117,22 @@ export function FarrowingResultModal({
   // Editing the farrowing date: what moves with it (said before saving),
   // and it can't reach into her next cycle.
   const dateChanged = editMode && Boolean(breeding.farrowingDate) && farrowingDate !== breeding.farrowingDate
-  const [care, setCare] = useState<{ records: VaccinationRecord[]; breedings: Breeding[] } | null>(null)
+  const [care, setCare] = useState<{ records: VaccinationRecord[]; breedings: Breeding[]; sows: Sow[] } | null>(null)
   useEffect(() => {
     if (care) return
     let alive = true
     Promise.all([
       Promise.resolve().then(() => vaccinationRecordApi.list()).catch(() => []),
       Promise.resolve().then(() => breedingApi.list()).catch(() => []),
-    ]).then(([records, breedings]) => {
-      if (alive) setCare({ records: records ?? [], breedings: breedings ?? [] })
+      // Her ID (ear tag / ear notch / name + looks) and pen — what to look at.
+      editMode ? Promise.resolve([] as Sow[]) : Promise.resolve().then(() => sowApi.list()).catch(() => [] as Sow[]),
+    ]).then(([records, breedings, sows]) => {
+      if (alive) setCare({ records: records ?? [], breedings: breedings ?? [], sows: sows ?? [] })
     })
     return () => {
       alive = false
     }
-  }, [care])
+  }, [care, editMode])
   const nextBreeding = care ? nextBreedingAfter(care.breedings, breeding) : null
   const overlapError =
     dateChanged && nextBreeding && farrowingDate >= nextBreeding
@@ -161,6 +166,10 @@ export function FarrowingResultModal({
           Math.abs(daysBetweenDates(b.expectedFarrowingDate, farrowingDate)) <= 3,
       )
   const [askConfirmSave, setAskConfirmSave] = useState(false)
+  // Is this really her? What to look at on the pig, the farm's own way.
+  const sow = care?.sows.find((s) => s.id === breeding.sowId) ?? null
+  const idCheck = idCheckOf(sow)
+  const idCheckLine = `${t(idCheck.key, idCheck.values)}${sow?.pen?.trim() ? ` · ${t('idCheckPen', { pen: sow.pen.trim() })}` : ''}`
   const preview =
     dateChanged && !dayIssue && !overlapError
       ? farrowingEditPreview({ breeding, newFarrowingDate: farrowingDate, records: care?.records ?? [], today: getTodayString() })
@@ -254,7 +263,13 @@ export function FarrowingResultModal({
         {/* Farrowed: who you're recording, big and clear. */}
         {!editMode && (
           <div data-testid="farrowing-sow-card" className="rounded-xl border border-pink-100 bg-pink-50/60 px-4 py-3">
-            <p className="text-lg font-bold text-neutral-900">{breeding.sowNumber}</p>
+            <p className="text-lg font-bold text-neutral-900">
+              {breeding.sowNumber}
+              {sow?.pen?.trim() && (
+                <span className="ml-2 text-sm font-medium text-neutral-500">{t('idCheckPen', { pen: sow.pen.trim() })}</span>
+              )}
+            </p>
+            {sow?.looks?.trim() && <p className="text-sm text-neutral-700">{sow.looks.trim()}</p>}
             <p className="text-sm text-neutral-600">
               {breeding.breed ? `${breeding.breed} · ` : ''}
               {t('farrowSowLine', {
@@ -476,8 +491,11 @@ export function FarrowingResultModal({
             onCancel={() => setAskConfirmSave(false)}
             onConfirm={() => void handleSubmit(null, true, true, true)}
           >
+            <p data-testid="farrowing-id-check" className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-left text-sm font-medium text-emerald-800">
+              {idCheckLine}
+            </p>
             {dueAround.length > 0 && (
-              <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-left text-xs text-amber-800">
+              <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-left text-xs text-amber-800">
                 {t('farrowAlsoDue', { list: dueAround.map((b) => b.sowNumber).join(', ') })}
               </p>
             )}

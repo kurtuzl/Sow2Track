@@ -12,6 +12,7 @@ import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../state/breeding_controller.dart';
+import '../../state/sow_controller.dart';
 import '../../state/vaccination_controller.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../core/gestation.dart';
@@ -284,6 +285,7 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
         total: _int(_total),
         alive: _int(_alive),
         dueAround: _dueAround(context, listen: false),
+        sow: context.read<SowController?>()?.sowById(widget.breeding.sowId),
       );
       if (!ok || !mounted) return;
     }
@@ -362,6 +364,7 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
               breeding: widget.breeding,
               date: _farrowingDate,
               dueAround: _dueAround(context),
+              sow: context.watch<SowController?>()?.sowById(widget.breeding.sowId),
             ),
             const SizedBox(height: 16),
           ],

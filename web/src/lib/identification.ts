@@ -17,3 +17,22 @@ export const ID_TYPE_TEXT: Record<
   ear_notch: { choice: 'idTypeEarNotch', short: 'idTypeEarNotch', label: 'idLabelEarNotch', hint: 'idHintEarNotch', example: '23-4' },
   name: { choice: 'idTypeName', short: 'idTypeNameShort', label: 'idLabelName', hint: 'idHintName', example: '' },
 }
+
+/** "Check her ear tag: 105" / "…ear notches: 23-4" / "Check that it's Bella —
+ *  black spot on left ear" — what to look at on the pig, the farm's own way.
+ *  Unknown way (registered before it was asked): "Check that it's really her". */
+export function idCheckOf(sow: { tagId: string; idType?: IdType | null; looks?: string } | null | undefined): {
+  key: TranslationKey
+  values: Record<string, string>
+} {
+  if (!sow) return { key: 'idCheckUnknown', values: {} }
+  const id = sow.tagId
+  if (sow.idType === 'ear_tag') return { key: 'idCheckEarTag', values: { id } }
+  if (sow.idType === 'ear_notch') return { key: 'idCheckEarNotch', values: { id } }
+  if (sow.idType === 'name') {
+    return sow.looks?.trim()
+      ? { key: 'idCheckNameLooks', values: { id, looks: sow.looks.trim() } }
+      : { key: 'idCheckName', values: { id } }
+  }
+  return { key: 'idCheckUnknown', values: {} }
+}

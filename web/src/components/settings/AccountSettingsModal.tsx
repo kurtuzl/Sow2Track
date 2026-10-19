@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { TextField } from '../ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
+import { getMyProfile, updateMyProfile } from '../../lib/api/users'
 import { StillNeeded } from '../ui/FormNotes'
 import { EmailVerificationStatus, EmailVerifiedTag } from '../layout/VerifyEmailBanner'
 
@@ -29,6 +30,29 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
 
   const emailChanged = email.trim().toLowerCase() !== originalEmail.toLowerCase()
 
+  // Contact (optional): phone, and the Owner's recovery email.
+  const [savedPhone, setSavedPhone] = useState('')
+  const [savedRecovery, setSavedRecovery] = useState('')
+  const [phone, setPhone] = useState('')
+  const [recoveryEmail, setRecoveryEmail] = useState('')
+  useEffect(() => {
+    let alive = true
+    getMyProfile()
+      .then(({ user: me }) => {
+        if (!alive) return
+        setSavedPhone(me.phone ?? '')
+        setPhone(me.phone ?? '')
+        setSavedRecovery(me.recoveryEmail ?? '')
+        setRecoveryEmail(me.recoveryEmail ?? '')
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [])
+  const phoneChanged = phone.trim() !== savedPhone
+  const recoveryChanged = recoveryEmail.trim().toLowerCase() !== savedRecovery.toLowerCase()
+
   async function handleSaveAccount(event: FormEvent) {
     event.preventDefault()
     const trimmedName = name.trim()
@@ -45,6 +69,14 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
     try {
       if (trimmedName !== (user?.displayName ?? '')) {
         await updateDisplayName(trimmedName)
+      }
+      if (phoneChanged || recoveryChanged) {
+        await updateMyProfile({
+          ...(phoneChanged ? { phone: phone.trim() } : {}),
+          ...(recoveryChanged ? { recoveryEmail: recoveryEmail.trim() } : {}),
+        })
+        setSavedPhone(phone.trim())
+        setSavedRecovery(recoveryEmail.trim())
       }
       if (emailChanged) {
         await updateEmail(emailPassword, email)
@@ -89,6 +121,27 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
         />
         {/* Verified? (the top bar's buttons, always here) */}
         {!emailChanged && <EmailVerificationStatus />}
+
+        <TextField
+          label={t('phoneOptionalLabel')}
+          type="tel"
+          name="phone"
+          autoComplete="tel"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          placeholder="0917 123 4567"
+          hint={t('phoneOwnerHint')}
+        />
+
+        <TextField
+          label={t('recoveryEmailLabel')}
+          type="email"
+          name="recoveryEmail"
+          value={recoveryEmail}
+          onChange={(e) => setRecoveryEmail(e.target.value)}
+          placeholder="backup@example.com"
+          hint={t('recoveryEmailHint')}
+        />
 
         {emailChanged && (
           <TextField

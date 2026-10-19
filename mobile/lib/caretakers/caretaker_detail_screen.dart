@@ -696,6 +696,23 @@ class _Header extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
                     ),
+                    if (caretaker.phone != null) ...[
+                      const SizedBox(height: 2),
+                      Row(
+                        key: const Key('detailsPhone'),
+                        children: [
+                          const LucideIcon(Lucide.phone, size: 12, color: AppColors.emerald700),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: SelectableText(
+                              caretaker.phone!,
+                              maxLines: 1,
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.emerald700),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     // Verified: "Forgot password" reaches them.
                     if (caretaker.emailVerified != null) ...[
                       const SizedBox(height: 3),

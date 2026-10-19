@@ -446,6 +446,8 @@ export interface Caretaker {
   loginEmail?: string | null
   /** Whether that email is verified (null: unknown). */
   emailVerified?: boolean | null
+  /** Their phone, if they added one (contact only). */
+  phone?: string | null
   leaveRequest: CaretakerLeaveRequest | null
   invitedAt: string | null
   joinedAt: string | null

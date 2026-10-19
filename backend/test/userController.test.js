@@ -178,6 +178,8 @@ test("getMyProfile — 200 with the mapped profile shape (no farmId field)", asy
     displayName: "Kurt",
     role: "Owner",
     language: "en",
+    phone: null,
+    recoveryEmail: null,
     notificationSettings: USER_ROW.notification_settings
   });
   assert.equal("farmId" in res.body.user, false);
@@ -328,4 +330,14 @@ test("updateMyProfile — 500 on a database error", async () => {
   await updateMyProfile({ user: { uid: "owner-1" }, body: { displayName: "A" } }, res);
 
   assert.equal(res.statusCode, 500);
+});
+
+test("normalizePhone — phone numbers as people type them; anything else is refused", () => {
+  const { normalizePhone } = require("../src/controllers/userController");
+  assert.equal(normalizePhone("0917 123 4567"), "0917 123 4567");
+  assert.equal(normalizePhone("+63 917-123-4567"), "+63 917-123-4567");
+  assert.equal(normalizePhone("  0917   1234567 "), "0917 1234567");
+  assert.equal(normalizePhone(""), ""); // clears it
+  assert.equal(normalizePhone("call me"), null);
+  assert.equal(normalizePhone("12"), null);
 });

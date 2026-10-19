@@ -43,6 +43,10 @@ export interface MyProfile {
   displayName: string | null
   role: UserRole | null
   language: Language
+  /** Optional, contact only (never a login). */
+  phone?: string | null
+  /** Owners only, optional: used only to confirm it's them if locked out. */
+  recoveryEmail?: string | null
   notificationSettings: NotificationSettings
 }
 
@@ -82,6 +86,9 @@ export function updateMyProfile(
     email?: string
     language?: Language
     notificationSettings?: NotificationSettings
+    /** "" clears it. */
+    phone?: string
+    recoveryEmail?: string
   },
 ): Promise<{
   success: boolean

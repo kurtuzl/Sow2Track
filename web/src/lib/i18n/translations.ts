@@ -108,6 +108,11 @@ export const translations = {
 
     // App (3c): Sidebar / navigation
     navHome: "Breeding & Farrowing",
+    phoneOptionalLabel: "Phone (optional)",
+    phoneOwnerHint: "Contact only, never for logging in. Helps the Sow2Track team confirm it's you if you're ever locked out.",
+    phoneCaretakerHint: "Contact only. Only you and your farm owner can see it.",
+    recoveryEmailLabel: "Recovery email (optional)",
+    recoveryEmailHint: "A different email, only used to confirm it's you if you're ever locked out. Never used to log in.",
     verifyEmailWhy: "Verify it so you can always reset your password.",
     verifyEmailHideToday: "Hide until tomorrow",
     emailVerifiedStatus: "Verified",
@@ -2473,6 +2478,11 @@ export const translations = {
 
     // App (3c): Sidebar / navigation
     navHome: "Pagpapalahi at Panganganak",
+    phoneOptionalLabel: "Telepono (opsyonal)",
+    phoneOwnerHint: "Para lang sa pakikipag-ugnayan, hindi pang-login. Tumutulong sa Sow2Track team na kumpirmahing ikaw ito kung ma-lock out ka.",
+    phoneCaretakerHint: "Para lang sa pakikipag-ugnayan. Ikaw at ang may-ari ng bukid lang ang makakakita.",
+    recoveryEmailLabel: "Recovery email (opsyonal)",
+    recoveryEmailHint: "Ibang email, ginagamit lang para kumpirmahing ikaw ito kung ma-lock out ka. Hindi ito pang-login.",
     verifyEmailWhy: "I-verify ito para lagi mong mai-reset ang iyong password.",
     verifyEmailHideToday: "Itago hanggang bukas",
     emailVerifiedStatus: "Verified na",

@@ -9,6 +9,8 @@ import '../../shared/widgets/password_field.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/auth_controller.dart';
+import '../../services/user_api.dart';
+import '../../core/errors.dart';
 import '../../shared/widgets/form_notes.dart';
 import '../../shared/widgets/verify_email_banner.dart';
 
@@ -45,13 +47,32 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
   final _emailPassword = TextEditingController();
   bool _savingAccount = false;
 
+  // Contact (optional): phone, and the Owner's recovery email.
+  final _phone = TextEditingController();
+  final _recovery = TextEditingController();
+  String _savedPhone = '';
+  String _savedRecovery = '';
+  late final bool _isOwner = !context.read<AuthController>().isCaretaker;
+
   @override
   void initState() {
     super.initState();
     // "Still needed" follows what's typed.
     _name.addListener(_rebuild);
     _emailPassword.addListener(_rebuild);
+    context.read<UserApi>().fetchPreferences().then((p) {
+      if (!mounted) return;
+      setState(() {
+        _savedPhone = p.phone ?? '';
+        _savedRecovery = p.recoveryEmail ?? '';
+        _phone.text = _savedPhone;
+        _recovery.text = _savedRecovery;
+      });
+    }).catchError((_) {});
   }
+
+  bool get _phoneChanged => _phone.text.trim() != _savedPhone;
+  bool get _recoveryChanged => _recovery.text.trim().toLowerCase() != _savedRecovery.toLowerCase();
 
   void _rebuild() {
     if (mounted) setState(() {});
@@ -65,6 +86,8 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
     _name.dispose();
     _email.dispose();
     _emailPassword.dispose();
+    _phone.dispose();
+    _recovery.dispose();
     super.dispose();
   }
 
@@ -83,9 +106,21 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
 
     setState(() => _savingAccount = true);
     final auth = context.read<AuthController>();
+    final userApi = context.read<UserApi>();
     try {
       if (name != (auth.user?.displayName ?? '')) {
         await auth.updateDisplayName(name);
+      }
+      if (_phoneChanged || (_isOwner && _recoveryChanged)) {
+        try {
+          await userApi.updateContact(
+            phone: _phoneChanged ? _phone.text.trim() : null,
+            recoveryEmail: _isOwner && _recoveryChanged ? _recovery.text.trim() : null,
+          );
+        } catch (error) {
+          if (mounted) showSnack(context, describeError(error), isError: true);
+          return;
+        }
       }
       if (emailChanged) {
         await auth.updateEmail(
@@ -143,6 +178,36 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
         if (!_emailChanged) ...[
           const SizedBox(height: 10),
           const EmailVerificationStatus(),
+        ],
+        const SizedBox(height: 16),
+        _Label(context.t('phoneOptionalLabel')),
+        const SizedBox(height: 6),
+        TextField(
+          key: const Key('accountPhone'),
+          controller: _phone,
+          enabled: !_savingAccount,
+          keyboardType: TextInputType.phone,
+          decoration: InputDecoration(
+            hintText: '0917 123 4567',
+            helperText: context.t(_isOwner ? 'phoneOwnerHint' : 'phoneCaretakerHint'),
+            helperMaxLines: 2,
+          ),
+        ),
+        if (_isOwner) ...[
+          const SizedBox(height: 16),
+          _Label(context.t('recoveryEmailLabel')),
+          const SizedBox(height: 6),
+          TextField(
+            key: const Key('accountRecoveryEmail'),
+            controller: _recovery,
+            enabled: !_savingAccount,
+            keyboardType: TextInputType.emailAddress,
+            decoration: InputDecoration(
+              hintText: 'backup@example.com',
+              helperText: context.t('recoveryEmailHint'),
+              helperMaxLines: 2,
+            ),
+          ),
         ],
         if (_emailChanged) ...[
           const SizedBox(height: 16),

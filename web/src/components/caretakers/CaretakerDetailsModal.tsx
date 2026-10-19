@@ -15,6 +15,7 @@ import {
   Plus,
   RotateCcw,
   KeyRound,
+  Phone,
   Lock,
   StickyNote,
   Shield,
@@ -684,6 +685,16 @@ export function CaretakerDetailsModal({
                 <span className="flex-shrink-0">· {t('joinedLabel', { date: formatDate(caretaker.joinedAt) })}</span>
               )}
             </p>
+            {caretaker.phone && (
+              <a
+                href={`tel:${caretaker.phone.replace(/[^\d+]/g, '')}`}
+                data-testid="details-phone"
+                className="mt-0.5 inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline"
+              >
+                <Phone className="size-3" aria-hidden="true" />
+                {caretaker.phone}
+              </a>
+            )}
           </div>
           {/* Forgot password: the same reset email they'd get themselves. */}
           {caretaker.loginEmail && sendReset && (

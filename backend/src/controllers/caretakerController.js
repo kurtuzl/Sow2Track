@@ -77,13 +77,15 @@ const isActiveOnAnotherFarm = (candidates, farmId) =>
 const serializeCaretaker = async (row, assignedSows, verifiedByUid) => {
   let name = row.email;
   let loginEmail = null;
+  let phone = null;
   if (row.caretaker_uid) {
     const { rows: userRows } = await pool.query(
-      `SELECT display_name, email FROM users WHERE uid = $1`,
+      `SELECT display_name, email, phone FROM users WHERE uid = $1`,
       [row.caretaker_uid]
     );
     name = userRows[0]?.display_name || row.email;
     loginEmail = userRows[0]?.email || null;
+    phone = userRows[0]?.phone || null;
   }
   return {
     id: row.id,
@@ -94,6 +96,8 @@ const serializeCaretaker = async (row, assignedSows, verifiedByUid) => {
     // changed it), and whether it's verified — for the Owner's "Send reset
     // link" (null: not joined yet / unknown).
     loginEmail,
+    // Their phone, if they added one (contact only).
+    phone,
     ...(verifiedByUid ? { emailVerified: verifiedByUid.get(row.caretaker_uid) ?? null } : {}),
     name,
     status: row.status || "pending",

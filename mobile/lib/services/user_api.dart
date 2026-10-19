@@ -108,14 +108,27 @@ class NotificationPreferences {
 /// `GET /api/users/me`. Kept separate from [UserProfile] (role/displayName/
 /// email) since it's a distinct concern read at different times.
 class UserPreferences {
-  const UserPreferences({required this.language, required this.notificationSettings});
+  const UserPreferences({
+    required this.language,
+    required this.notificationSettings,
+    this.phone,
+    this.recoveryEmail,
+  });
 
   /// `"en"` or `"tl"`.
   final String language;
   final NotificationPreferences notificationSettings;
 
+  /// Optional, contact only (never a login).
+  final String? phone;
+
+  /// Owners only, optional: used only to confirm it's them if locked out.
+  final String? recoveryEmail;
+
   factory UserPreferences.fromJson(Map<String, dynamic> json) => UserPreferences(
         language: json['language'] as String? ?? 'en',
+        phone: json['phone'] as String?,
+        recoveryEmail: json['recoveryEmail'] as String?,
         notificationSettings: NotificationPreferences.fromJson(
           json['notificationSettings'] as Map<String, dynamic>? ?? const {},
         ),
@@ -212,6 +225,15 @@ class UserApi {
       'language': ?language,
       if (notificationSettings != null)
         'notificationSettings': notificationSettings.toJson(),
+    });
+  }
+
+  /// `PATCH /api/users/me` — contact: phone, and the Owner's recovery email
+  /// ("" clears one; null leaves it).
+  Future<void> updateContact({String? phone, String? recoveryEmail}) {
+    return _client.patch('/api/users/me', body: {
+      'phone': ?phone,
+      'recoveryEmail': ?recoveryEmail,
     });
   }
 }

@@ -63,6 +63,7 @@ class Caretaker {
     this.canDecidePregnancy = false,
     this.loginEmail,
     this.emailVerified,
+    this.phone,
   });
 
   /// Decide Pregnancy (Responsibilities): may Confirm Pregnant / mark
@@ -83,6 +84,9 @@ class Caretaker {
 
   /// Whether that email is verified (null: unknown).
   final bool? emailVerified;
+
+  /// Their phone, if they added one (contact only).
+  final String? phone;
 
   /// The caretaker's own account display name once linked — falls back to
   /// [email] server-side (`serializeCaretaker`), so this is never empty.
@@ -123,6 +127,7 @@ class Caretaker {
         email: json['email'] as String? ?? '',
         loginEmail: json['loginEmail'] as String?,
         emailVerified: json['emailVerified'] as bool?,
+        phone: json['phone'] as String?,
         name: (json['name'] as String?) ?? (json['email'] as String? ?? ''),
         status: CaretakerStatus.fromWire(json['status'] as String?),
         invitedAt: json['invitedAt'] is String

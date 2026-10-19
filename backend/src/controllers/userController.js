@@ -1,5 +1,23 @@
 const { pool } = require("../config/postgres");
 
+// ── Account contact (account recovery, step 2) ─────────────────────────────
+// phone: optional, contact only (never a login). recoveryEmail: Owners only,
+// optional — used only to confirm it's really them if they're locked out.
+
+/** Pure: a phone number as typed ("0917 123 4567", "+63 917-123-4567") →
+ *  tidy text, "" to clear, or null when it isn't a phone number. */
+const normalizePhone = (value) => {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (!/^\+?[\d\s()-]+$/.test(trimmed)) return null;
+  const digits = trimmed.replace(/\D/g, "");
+  if (digits.length < 7 || digits.length > 15) return null;
+  return trimmed.replace(/\s+/g, " ");
+};
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 // Phase 2 Preferences defaults — match the Figma Make prototype's
 // AppContext.tsx exactly (farrowingPrepDays: 7, all toggles default on).
 // taskOverdueTiming/sowAttentionTiming are fixed "Immediately" in the
@@ -134,6 +152,9 @@ const getMyProfile = async (req, res) => {
         displayName: row.display_name || null,
         role: row.role || null,
         language: row.language || "en",
+        phone: row.phone || null,
+        // Owners only: the backup email for being locked out.
+        ...(row.role === "Owner" ? { recoveryEmail: row.recovery_email || null } : {}),
         // A merge, not `||`: an account that already saved SOME settings
         // (i.e. every pre-Phase-4G account) must still pick up defaults for
         // fields it has never saved — notably `taskReminderMinutes` — rather
@@ -189,18 +210,20 @@ const getMyProfile = async (req, res) => {
 const updateMyProfile = async (req, res) => {
   try {
     const uid = req.user.uid;
-    const { farmId, displayName, email, language, notificationSettings } = req.body || {};
+    const { farmId, displayName, email, language, notificationSettings, phone, recoveryEmail } = req.body || {};
 
     if (
       farmId === undefined &&
       displayName === undefined &&
       email === undefined &&
       language === undefined &&
-      notificationSettings === undefined
+      notificationSettings === undefined &&
+      phone === undefined &&
+      recoveryEmail === undefined
     ) {
       return res.status(400).json({
         success: false,
-        message: "farmId, displayName, email, language, or notificationSettings is required."
+        message: "farmId, displayName, email, language, notificationSettings, phone, or recoveryEmail is required."
       });
     }
 
@@ -301,6 +324,46 @@ const updateMyProfile = async (req, res) => {
       result.notificationSettings = notificationSettings;
     }
 
+    if (phone !== undefined) {
+      const tidy = normalizePhone(phone);
+      if (tidy === null) {
+        return res.status(400).json({
+          success: false,
+          reason: "INVALID_PHONE",
+          message: "Check the phone number — e.g. 0917 123 4567 or +63 917 123 4567."
+        });
+      }
+      values.push(tidy || null);
+      setClauses.push(`phone = $${values.length}`);
+      result.phone = tidy || null;
+    }
+
+    if (recoveryEmail !== undefined) {
+      const { rows: meRows } = await pool.query(`SELECT role, email FROM users WHERE uid = $1`, [uid]);
+      const me = meRows[0];
+      if (!me || me.role !== "Owner") {
+        return res.status(403).json({ success: false, message: "Only farm owners have a recovery email." });
+      }
+      const tidy = typeof recoveryEmail === "string" ? recoveryEmail.trim().toLowerCase() : "";
+      if (tidy && !EMAIL_RE.test(tidy)) {
+        return res.status(400).json({
+          success: false,
+          reason: "INVALID_RECOVERY_EMAIL",
+          message: "Check the recovery email."
+        });
+      }
+      if (tidy && tidy === String(me.email || "").trim().toLowerCase()) {
+        return res.status(400).json({
+          success: false,
+          reason: "SAME_AS_LOGIN_EMAIL",
+          message: "Use a different email from the one you log in with."
+        });
+      }
+      values.push(tidy || null);
+      setClauses.push(`recovery_email = $${values.length}`);
+      result.recoveryEmail = tidy || null;
+    }
+
     values.push(uid);
     await pool.query(
       `UPDATE users SET ${setClauses.join(", ")} WHERE uid = $${values.length}`,
@@ -313,7 +376,9 @@ const updateMyProfile = async (req, res) => {
       displayName: result.displayName,
       email: result.email,
       language: result.language,
-      notificationSettings: result.notificationSettings
+      notificationSettings: result.notificationSettings,
+      ...("phone" in result ? { phone: result.phone } : {}),
+      ...("recoveryEmail" in result ? { recoveryEmail: result.recoveryEmail } : {})
     });
   } catch (error) {
     console.error(error);
@@ -326,6 +391,7 @@ const updateMyProfile = async (req, res) => {
 };
 
 module.exports = {
+  normalizePhone,
   createUserProfile,
   getMyProfile,
   updateMyProfile,

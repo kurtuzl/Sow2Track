@@ -8,6 +8,7 @@ import 'caretakers/caretaker_root_screen.dart';
 import 'core/api_client.dart';
 import 'core/route_observer.dart';
 import 'core/router.dart';
+import 'auth/team_account_screen.dart';
 import 'core/theme.dart';
 import 'farms/farm_selection_screen.dart';
 import 'services/auth_service.dart';
@@ -432,6 +433,15 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
               navigatorObservers: [caretakerRouteObserver],
               builder: (context, child) => VerifyEmailGate(child: child ?? const SizedBox.shrink()),
               home: const CaretakerRootScreen(),
+            );
+          }
+
+          // The Sow2Track team account: no farm app on the phone.
+          if (auth.status == AuthStatus.authenticated && auth.isAdmin) {
+            return MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: theme,
+              home: const TeamAccountScreen(),
             );
           }
 

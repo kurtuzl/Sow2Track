@@ -119,6 +119,9 @@ class AuthController extends ChangeNotifier {
   String? get role => _profile?.role;
   bool get isOwner => _profile?.isOwner ?? false;
   bool get isCaretaker => _profile?.isCaretaker ?? false;
+
+  /// The Sow2Track team account (its account help desk is on the Web).
+  bool get isAdmin => _profile?.isAdmin ?? false;
   bool get roleLoading => _profileStatus == ProfileStatus.loading;
 
   // ---- Login / register / reset ----

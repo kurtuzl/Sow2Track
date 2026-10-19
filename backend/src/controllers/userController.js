@@ -82,7 +82,9 @@ const createUserProfile = async (req, res) => {
       });
     }
 
-    const allowedRoles = ["Owner", "Caretaker", "Admin"];
+    // Admin is never self-made: the Sow2Track team account is set in the
+    // database (scripts/migrations/2026-10-19-admin.sql).
+    const allowedRoles = ["Owner", "Caretaker"];
 
     if (!allowedRoles.includes(role)) {
       return res.status(400).json({
@@ -106,7 +108,7 @@ const createUserProfile = async (req, res) => {
        ON CONFLICT (uid) DO UPDATE SET
          email = EXCLUDED.email,
          display_name = EXCLUDED.display_name,
-         role = EXCLUDED.role,
+         role = CASE WHEN users.role = 'Admin' THEN users.role ELSE EXCLUDED.role END,
          pending_farm_name = EXCLUDED.pending_farm_name,
          created_at = EXCLUDED.created_at`,
       [uid, email, displayName, role, pendingFarmName]

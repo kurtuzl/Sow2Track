@@ -28,6 +28,7 @@ const healthAssessmentRoutes = require("./src/routes/healthAssessmentRoutes");
 const vaccinationRecordRoutes = require("./src/routes/vaccinationRecordRoutes");
 const notificationRoutes = require("./src/routes/notificationRoutes");
 const caretakerRoutes = require("./src/routes/caretakerRoutes");
+const adminRoutes = require("./src/routes/adminRoutes");
 const { startNotificationScheduler } = require("./src/jobs/notificationScheduler");
 const { pushAfterResponse } = require("./src/utils/pushSender");
 
@@ -62,6 +63,7 @@ app.use("/api/health-assessments", healthAssessmentRoutes);
 app.use("/api/vaccination-records", vaccinationRecordRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/caretakers", caretakerRoutes);
+app.use("/api/admin", adminRoutes);
 
 app.get("/", (req, res) => {
   res.json({

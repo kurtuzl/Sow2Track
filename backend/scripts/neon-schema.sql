@@ -58,6 +58,10 @@ CREATE TABLE users (
   migrated_farm_id      TEXT,
   pending_farm_name     TEXT,
   language              TEXT NOT NULL DEFAULT 'en' CHECK (language IN ('en', 'tl')),
+  -- Optional, contact only (never a login). recovery_email: Owners only,
+  -- used only to confirm it's them if locked out (2026-10-19-account-contact.sql).
+  phone                 TEXT,
+  recovery_email        TEXT,
   notification_settings JSONB NOT NULL DEFAULT '{"farrowingReminders":true,"taskReminders":true,"sowAttentionAlerts":true,"caretakerActivity":true,"farrowingPrepDays":7,"taskReminderDays":1,"taskReminderMinutes":15}',
   created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at            TIMESTAMPTZ
@@ -634,3 +638,21 @@ ALTER TABLE breedings ADD COLUMN IF NOT EXISTS pregnancy_decided_by_name TEXT;
 ALTER TABLE breedings ADD COLUMN IF NOT EXISTS pregnancy_decided_by_role TEXT
   CHECK (pregnancy_decided_by_role IS NULL OR pregnancy_decided_by_role IN ('Owner', 'Caretaker'));
 ALTER TABLE breedings ADD COLUMN IF NOT EXISTS pregnancy_decided_at TIMESTAMPTZ;
+
+-- ============================================================================
+-- admin_actions — the Sow2Track team's action log (2026-10-19-admin.sql).
+-- Every account help action: who, what, when, why. Rows are only ever added.
+-- ============================================================================
+CREATE TABLE admin_actions (
+  id            TEXT PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  admin_uid     TEXT NOT NULL REFERENCES users(uid),
+  target_uid    TEXT NOT NULL,
+  action        TEXT NOT NULL CHECK (action IN (
+                  'sendResetLink', 'signOutEverywhere', 'disable', 'enable', 'changeLoginEmail'
+                )),
+  details       JSONB NOT NULL DEFAULT '{}'::jsonb,
+  reason        TEXT NOT NULL DEFAULT '',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX admin_actions_target_idx ON admin_actions (target_uid, created_at DESC);
+CREATE INDEX admin_actions_created_idx ON admin_actions (created_at DESC);

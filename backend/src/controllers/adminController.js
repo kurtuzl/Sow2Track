@@ -1,0 +1,362 @@
+const { pool } = require("../config/postgres");
+
+// ── Sow2Track Admin (account recovery, step 3) ──────────────────────────────
+// The team's account help desk: find a person, see their login facts, and
+// help them back in — send a reset link, sign out everywhere, disable /
+// enable, and (Owners only, after checking it's really them) change their
+// login email. Never farm records, never passwords. Every action is written
+// to admin_actions (who, what, when, why); rows are only ever added.
+
+// Lazy so tests never load firebase-admin.
+const firebaseAuth = () => require("../config/firebase").auth;
+const inTests = () => Boolean(process.env.NODE_TEST_CONTEXT);
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** The ways the team can confirm an Owner is really them. */
+const IDENTITY_CHECKS = ["farmName", "sowCount", "caretakerName", "phoneCall", "recoveryEmailReply"];
+
+/** Pure: why a login-email change can't go ahead, or null when it can. */
+const emailChangeProblem = ({ newEmail, checks, notes }, currentEmail) => {
+  const email = typeof newEmail === "string" ? newEmail.trim().toLowerCase() : "";
+  if (!EMAIL_RE.test(email)) return "INVALID_EMAIL";
+  if (email === String(currentEmail || "").trim().toLowerCase()) return "SAME_EMAIL";
+  const picked = Array.isArray(checks) ? [...new Set(checks.filter((c) => IDENTITY_CHECKS.includes(c)))] : [];
+  if (picked.length < 2) return "NEED_TWO_CHECKS";
+  if (typeof notes !== "string" || !notes.trim()) return "NEED_NOTES";
+  return null;
+};
+
+/** Pure: the team never acts on itself or another team account. */
+const actionBlockedFor = (target, adminUid) => {
+  if (!target) return "NOT_FOUND";
+  if (target.uid === adminUid || target.role === "Admin") return "TEAM_ACCOUNT";
+  return null;
+};
+
+/** Firebase login facts per uid: verified, disabled, last sign-in. */
+const loginFactsOf = async (uids) => {
+  const out = new Map();
+  if (uids.length === 0 || inTests()) return out;
+  for (let i = 0; i < uids.length; i += 100) {
+    try {
+      const { users } = await firebaseAuth().getUsers(uids.slice(i, i + 100).map((uid) => ({ uid })));
+      for (const u of users) {
+        out.set(u.uid, {
+          emailVerified: u.emailVerified,
+          disabled: u.disabled,
+          lastSignInAt: u.metadata?.lastRefreshTime || u.metadata?.lastSignInTime || null,
+        });
+      }
+    } catch (error) {
+      console.error("admin loginFactsOf:", error.message || error);
+    }
+  }
+  return out;
+};
+
+/** Signed out on every device (within the hour) and no more pop-ups. */
+const signOutEverywhere = async (uid) => {
+  await pool.query(`DELETE FROM push_tokens WHERE user_uid = $1`, [uid]);
+  if (!inTests()) await firebaseAuth().revokeRefreshTokens(uid);
+};
+
+const logAction = (adminUid, targetUid, action, details = {}, reason = "") =>
+  pool.query(
+    `INSERT INTO admin_actions (admin_uid, target_uid, action, details, reason)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [adminUid, targetUid, action, JSON.stringify(details), typeof reason === "string" ? reason.trim() : ""]
+  );
+
+const serializeAccount = (row, facts) => ({
+  uid: row.uid,
+  displayName: row.display_name,
+  email: row.email,
+  role: row.role,
+  phone: row.phone || null,
+  ...(row.role === "Owner" ? { recoveryEmail: row.recovery_email || null } : {}),
+  // A team account's sign-up farm is never used.
+  farms: row.role === "Admin" ? [] : row.farms || [],
+  createdAt: row.created_at,
+  emailVerified: facts?.emailVerified ?? null,
+  disabled: facts?.disabled ?? false,
+  lastSignInAt: facts?.lastSignInAt ?? null,
+});
+
+const ACCOUNT_SELECT = `
+  SELECT u.uid, u.email, u.display_name, u.role, u.phone, u.recovery_email, u.created_at,
+         COALESCE(owned.names, joined.names, '{}') AS farms
+  FROM users u
+  LEFT JOIN LATERAL (
+    SELECT array_agg(f.farm_name ORDER BY f.created_at) AS names
+    FROM farms f WHERE f.owner_id = u.uid AND f.status = 'active'
+  ) owned ON true
+  LEFT JOIN LATERAL (
+    SELECT array_agg(f.farm_name ORDER BY c.created_at) AS names
+    FROM caretakers c JOIN farms f ON f.id = c.farm_id
+    WHERE c.caretaker_uid = u.uid AND c.status = 'active'
+  ) joined ON true`;
+
+const findTarget = async (uid) => {
+  const { rows } = await pool.query(`${ACCOUNT_SELECT} WHERE u.uid = $1`, [uid]);
+  return rows[0] || null;
+};
+
+const refuse = (res, problem) => {
+  if (problem === "NOT_FOUND") {
+    return res.status(404).json({ success: false, reason: problem, message: "Account not found." });
+  }
+  return res.status(403).json({
+    success: false,
+    reason: problem,
+    message: "Team accounts can't be changed here.",
+  });
+};
+
+// GET /api/admin/accounts?q= — everyone, newest first; search by name,
+// email, phone, recovery email or farm name.
+const listAccounts = async (req, res) => {
+  try {
+    const q = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase() : "";
+    const digits = q.replace(/\D/g, "");
+    const { rows } = await pool.query(
+      `${ACCOUNT_SELECT}
+       WHERE $1 = ''
+          OR lower(u.email) LIKE $2
+          OR lower(u.display_name) LIKE $2
+          OR lower(COALESCE(u.recovery_email, '')) LIKE $2
+          OR ($3 <> '' AND regexp_replace(COALESCE(u.phone, ''), '\\D', '', 'g') LIKE '%' || $3 || '%')
+          OR EXISTS (SELECT 1 FROM farms f WHERE f.owner_id = u.uid AND lower(f.farm_name) LIKE $2)
+       ORDER BY u.created_at DESC
+       LIMIT 200`,
+      [q, `%${q}%`, digits.length >= 3 ? digits : ""]
+    );
+    const facts = await loginFactsOf(rows.map((r) => r.uid));
+    res.json({ success: true, accounts: rows.map((r) => serializeAccount(r, facts.get(r.uid))) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load accounts." });
+  }
+};
+
+// GET /api/admin/accounts/:uid — one account, its farms (names and sizes
+// only, for checking identity answers) and the team's past actions on it.
+const getAccount = async (req, res) => {
+  try {
+    const row = await findTarget(req.params.uid);
+    if (!row) return refuse(res, "NOT_FOUND");
+    const facts = await loginFactsOf([row.uid]);
+
+    const { rows: farmRows } =
+      row.role === "Owner"
+        ? await pool.query(
+            `SELECT f.farm_name AS name,
+                    (SELECT count(*)::int FROM sows s WHERE s.farm_id = f.id AND NOT s.archived) AS sows,
+                    (SELECT count(*)::int FROM caretakers c WHERE c.farm_id = f.id AND c.status = 'active') AS caretakers,
+                    (SELECT array_agg(COALESCE(cu.display_name, c.email) ORDER BY c.created_at)
+                       FROM caretakers c LEFT JOIN users cu ON cu.uid = c.caretaker_uid
+                      WHERE c.farm_id = f.id AND c.status = 'active') AS caretaker_names
+               FROM farms f WHERE f.owner_id = $1 AND f.status = 'active'
+              ORDER BY f.created_at`,
+            [row.uid]
+          )
+        : await pool.query(
+            `SELECT f.farm_name AS name, ou.display_name AS owner_name
+               FROM caretakers c JOIN farms f ON f.id = c.farm_id
+               LEFT JOIN users ou ON ou.uid = f.owner_id
+              WHERE c.caretaker_uid = $1 AND c.status = 'active'
+              ORDER BY c.created_at`,
+            [row.uid]
+          );
+
+    const { rows: actionRows } = await pool.query(
+      `SELECT a.id, a.action, a.details, a.reason, a.created_at, au.display_name AS admin_name
+         FROM admin_actions a LEFT JOIN users au ON au.uid = a.admin_uid
+        WHERE a.target_uid = $1
+        ORDER BY a.created_at DESC LIMIT 20`,
+      [row.uid]
+    );
+
+    res.json({
+      success: true,
+      account: {
+        ...serializeAccount(row, facts.get(row.uid)),
+        farmDetails: farmRows.map((f) => ({
+          name: f.name,
+          ...(row.role === "Owner"
+            ? { sows: f.sows, caretakers: f.caretakers, caretakerNames: f.caretaker_names || [] }
+            : { ownerName: f.owner_name || null }),
+        })),
+        actions: actionRows.map((a) => ({
+          id: a.id,
+          action: a.action,
+          details: a.details || {},
+          reason: a.reason,
+          createdAt: a.created_at,
+          adminName: a.admin_name || null,
+        })),
+      },
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load the account." });
+  }
+};
+
+// POST /api/admin/accounts/:uid/reset-link — the Web page sends the reset
+// email itself (Firebase); this records that it was sent.
+const recordResetLink = async (req, res) => {
+  try {
+    const target = await findTarget(req.params.uid);
+    const problem = actionBlockedFor(target, req.user.uid);
+    if (problem) return refuse(res, problem);
+    await logAction(req.user.uid, target.uid, "sendResetLink", { email: target.email }, req.body?.reason);
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to record the reset link." });
+  }
+};
+
+// POST /api/admin/accounts/:uid/sign-out — signed out on every device.
+const signOutAccount = async (req, res) => {
+  try {
+    const target = await findTarget(req.params.uid);
+    const problem = actionBlockedFor(target, req.user.uid);
+    if (problem) return refuse(res, problem);
+    await signOutEverywhere(target.uid);
+    await logAction(req.user.uid, target.uid, "signOutEverywhere", {}, req.body?.reason);
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to sign the account out." });
+  }
+};
+
+// POST /api/admin/accounts/:uid/disable { reason } and /enable — a disabled
+// account can't log in (and is signed out everywhere); nothing is deleted.
+const setDisabled = (disabled) => async (req, res) => {
+  try {
+    const target = await findTarget(req.params.uid);
+    const problem = actionBlockedFor(target, req.user.uid);
+    if (problem) return refuse(res, problem);
+    const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
+    if (disabled && !reason) {
+      return res.status(400).json({ success: false, reason: "NEED_REASON", message: "Say why the account is disabled." });
+    }
+    if (!inTests()) await firebaseAuth().updateUser(target.uid, { disabled });
+    if (disabled) await signOutEverywhere(target.uid);
+    await logAction(req.user.uid, target.uid, disabled ? "disable" : "enable", {}, reason);
+    res.json({ success: true, disabled });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to update the account." });
+  }
+};
+
+// POST /api/admin/accounts/:uid/change-email { newEmail, checks, notes } —
+// Owners only, after at least two identity checks. Same account, so the
+// farm and all its records stay; the Web page then sends a setup (reset)
+// link to the new email so the Owner picks their own password.
+const changeLoginEmail = async (req, res) => {
+  try {
+    const target = await findTarget(req.params.uid);
+    const blocked = actionBlockedFor(target, req.user.uid);
+    if (blocked) return refuse(res, blocked);
+    if (target.role !== "Owner") {
+      return res.status(400).json({
+        success: false,
+        reason: "OWNERS_ONLY",
+        message: "Only an Owner's login email is changed here. A caretaker's Owner re-invites them instead.",
+      });
+    }
+    const problem = emailChangeProblem(req.body || {}, target.email);
+    if (problem) {
+      const messages = {
+        INVALID_EMAIL: "Check the new email.",
+        SAME_EMAIL: "That is already their login email.",
+        NEED_TWO_CHECKS: "Tick at least two identity checks.",
+        NEED_NOTES: "Add notes on how you confirmed it's them.",
+      };
+      return res.status(400).json({ success: false, reason: problem, message: messages[problem] });
+    }
+    const newEmail = req.body.newEmail.trim().toLowerCase();
+    const checks = [...new Set(req.body.checks.filter((c) => IDENTITY_CHECKS.includes(c)))];
+
+    const { rows: taken } = await pool.query(`SELECT 1 FROM users WHERE lower(email) = $1 AND uid <> $2`, [newEmail, target.uid]);
+    if (taken.length > 0) {
+      return res.status(409).json({ success: false, reason: "EMAIL_IN_USE", message: "Another account already uses that email." });
+    }
+    if (!inTests()) {
+      try {
+        await firebaseAuth().updateUser(target.uid, { email: newEmail, emailVerified: false });
+      } catch (error) {
+        if (error?.code === "auth/email-already-exists") {
+          return res.status(409).json({ success: false, reason: "EMAIL_IN_USE", message: "Another account already uses that email." });
+        }
+        throw error;
+      }
+    }
+    await pool.query(`UPDATE users SET email = $1, updated_at = now() WHERE uid = $2`, [newEmail, target.uid]);
+    await signOutEverywhere(target.uid);
+    await logAction(
+      req.user.uid,
+      target.uid,
+      "changeLoginEmail",
+      { oldEmail: target.email, newEmail, checks },
+      req.body.notes
+    );
+    res.json({ success: true, email: newEmail });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to change the login email." });
+  }
+};
+
+// GET /api/admin/actions — the action log, newest first.
+const listActions = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT a.id, a.action, a.details, a.reason, a.created_at, a.target_uid,
+              au.display_name AS admin_name,
+              tu.display_name AS target_name, tu.email AS target_email, tu.role AS target_role
+         FROM admin_actions a
+         LEFT JOIN users au ON au.uid = a.admin_uid
+         LEFT JOIN users tu ON tu.uid = a.target_uid
+        ORDER BY a.created_at DESC
+        LIMIT 300`
+    );
+    res.json({
+      success: true,
+      actions: rows.map((a) => ({
+        id: a.id,
+        action: a.action,
+        details: a.details || {},
+        reason: a.reason,
+        createdAt: a.created_at,
+        adminName: a.admin_name || null,
+        targetUid: a.target_uid,
+        targetName: a.target_name || null,
+        targetEmail: a.target_email || null,
+        targetRole: a.target_role || null,
+      })),
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load the action log." });
+  }
+};
+
+module.exports = {
+  IDENTITY_CHECKS,
+  emailChangeProblem,
+  actionBlockedFor,
+  listAccounts,
+  getAccount,
+  recordResetLink,
+  signOutAccount,
+  disableAccount: setDisabled(true),
+  enableAccount: setDisabled(false),
+  changeLoginEmail,
+  listActions,
+};

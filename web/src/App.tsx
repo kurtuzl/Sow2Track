@@ -2,6 +2,8 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import { AppLayout } from './components/layout/AppLayout'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { PublicOnlyRoute } from './components/PublicOnlyRoute'
+import { AdminOnly, OwnerArea } from './components/RoleGate'
+import { AdminPage } from './pages/admin/AdminPage'
 import { FarmProvider } from './context/FarmProvider'
 import { NotificationProvider } from './context/NotificationProvider'
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage'
@@ -43,11 +45,13 @@ export default function App() {
       <Route
         element={
           <ProtectedRoute>
-            <FarmProvider>
-              <NotificationProvider>
-                <AppLayout />
-              </NotificationProvider>
-            </FarmProvider>
+            <OwnerArea>
+              <FarmProvider>
+                <NotificationProvider>
+                  <AppLayout />
+                </NotificationProvider>
+              </FarmProvider>
+            </OwnerArea>
           </ProtectedRoute>
         }
       >
@@ -63,6 +67,18 @@ export default function App() {
         <Route path="/caretaker" element={<CaretakersPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
+
+      {/* The Sow2Track team's account help desk. */}
+      <Route
+        path="/admin"
+        element={
+          <ProtectedRoute>
+            <AdminOnly>
+              <AdminPage />
+            </AdminOnly>
+          </ProtectedRoute>
+        }
+      />
 
       <Route path="/" element={<Navigate to="/dashboard" replace />} />
       <Route path="*" element={<Navigate to="/dashboard" replace />} />

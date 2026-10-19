@@ -24,6 +24,7 @@ class UserProfile {
 
   bool get isOwner => role == roleOwner;
   bool get isCaretaker => role == roleCaretaker;
+  bool get isAdmin => role == roleAdmin;
   bool get hasKnownRole =>
       role == roleOwner || role == roleCaretaker || role == roleAdmin;
 

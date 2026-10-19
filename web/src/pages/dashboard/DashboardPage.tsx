@@ -1,148 +1,108 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import {
-  AlertCircle,
-  Calendar,
-  CheckSquare,
-  ChevronRight,
-  ClipboardList,
-  PiggyBank,
-} from 'lucide-react'
-import { Button } from '../../components/ui/Button'
-import { SowStatCard } from '../../components/sows/SowStatCard'
-import { RecentActivityCard } from '../../components/caretakers/RecentActivityCard'
-import { YourActivityCard } from '../../components/dashboard/YourActivityCard'
-import { RISK_STYLES } from '../../components/sowCondition/riskStyles'
 import { sowApi } from '../../lib/api/sows'
-import { boarApi } from '../../lib/api/boars'
 import { breedingApi } from '../../lib/api/breedings'
 import { taskApi } from '../../lib/api/tasks'
 import { caretakerApi } from '../../lib/api/caretakers'
-import { notificationApi } from '../../lib/api/notifications'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
+import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
+import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
+import { formatReadableDate, getTodayString } from '../../lib/dates'
+import { addDaysToDate } from '../../lib/vaccinationTimeline'
 import {
-  formatDate,
-  formatTimeString12h,
-  getManilaNow,
-  getTodayString,
-  toISODate,
-} from '../../lib/dates'
-import {
-  daysUntilFarrowing,
-  farrowingCountdownLabel,
-  farrowingUrgency,
-  gestationDay,
-  gestationProgress,
-} from '../../lib/gestation'
-import { categoryConfig, taskStatus } from '../../lib/taskCategories'
-import { useAuth } from '../../hooks/useAuth'
+  attentionItems,
+  caretakersToday,
+  nextSevenDays,
+  sowsByStage,
+  type Area,
+  type DashboardInput,
+  type Stage,
+  type Target,
+} from '../../lib/dashboard'
+import { farmPerformance, sowRanking } from '../../lib/sowAnalytics'
+import { ownerHeatWork, ownerPlanWork } from '../../lib/ownerWork'
+import { isHeatCheckTask } from '../../lib/heatCheckTasks'
+import type { TranslationKey } from '../../lib/i18n/translations'
 import { useFarm } from '../../hooks/useFarm'
 import { useLanguage } from '../../hooks/useLanguage'
-import type {
-  AppNotification,
-  Boar,
-  Breeding,
-  Caretaker,
-  HealthAssessment,
-  RiskLevel,
-  Sow,
-  Task,
-} from '../../lib/types'
 
-const FARROWING_PILL_TONE: Record<ReturnType<typeof farrowingUrgency>, string> = {
-  overdue: 'bg-red-50 text-red-700',
-  near: 'bg-amber-50 text-amber-700',
-  onTrack: 'bg-emerald-50 text-emerald-700',
+const AREA: Record<Area, { labelKey: TranslationKey; chip: string }> = {
+  breeding: { labelKey: 'navHome', chip: 'bg-pink-50 text-pink-800' },
+  tasks: { labelKey: 'navTasks', chip: 'bg-blue-50 text-blue-700' },
+  health: { labelKey: 'navSowCondition', chip: 'bg-red-50 text-red-700' },
+  care: { labelKey: 'navCare', chip: 'bg-green-50 text-green-700' },
 }
 
-const RISK_RANK: Record<RiskLevel, number> = { high: 0, medium: 1, low: 2 }
-
-/** Not-yet-completed tasks, nearest due date + time first — overdue dates
- *  sort before today's, which sort before future dates, so this single
- *  comparator already produces "overdue, then due-today, then upcoming"
- *  without separate bucket-and-concat logic. */
-function prioritizeTasks(list: Task[]): Task[] {
-  return [...list]
-    .filter((task) => !task.completed)
-    .sort(
-      (a, b) =>
-        a.dueDate.localeCompare(b.dueDate) || (a.dueTime || '').localeCompare(b.dueTime || ''),
-    )
+const AREA_SHORT: Record<Area, TranslationKey> = {
+  breeding: 'dashAreaBreeding',
+  tasks: 'dashAreaTasks',
+  health: 'dashAreaHealth',
+  care: 'dashAreaCare',
 }
+
+const STAGES: { key: Stage; labelKey: TranslationKey; bar: string; view?: string }[] = [
+  { key: 'gestation', labelKey: 'inGestation', bar: 'bg-emerald-600', view: 'gestation' },
+  { key: 'awaiting', labelKey: 'awaitingCheckGroup', bar: 'bg-amber-500', view: 'awaiting' },
+  { key: 'rebreed', labelKey: 'needsRebreedingGroup', bar: 'bg-red-500', view: 'rebreed' },
+  { key: 'after', labelKey: 'afterFarrowingPhase', bar: 'bg-pink-500', view: 'after' },
+  { key: 'open', labelKey: 'dashStageOpen', bar: 'bg-neutral-400' },
+]
+
+const WEEK_KEYS: Record<'farrowing' | 'heat' | 'weaning' | 'care' | 'tasks', TranslationKey> = {
+  farrowing: 'dashWeekFarrowing',
+  heat: 'dashWeekHeat',
+  weaning: 'dashWeekWeaning',
+  care: 'dashWeekCare',
+  tasks: 'dashWeekTasks',
+}
+
+/** How many rows "Needs attention" shows before "Show all". */
+const FIRST_ROWS = 8
 
 /**
- * Owner Dashboard — the farm overview landing page (Figma Make `Dashboard.tsx`).
- * Every figure here is derived from data this app already loads elsewhere
- * (sows, breedings, tasks, health assessments, notifications); no new backend
- * endpoint was added. Each section summarizes and links to its own detailed
- * page (Sow Condition, Calendar, Tasks) rather than duplicating it.
+ * Owner Dashboard — what's waiting today and in the next 7 days, across
+ * Breeding & Farrowing, Tasks, Health Assessment and Vaccination & Care.
+ * View only: every tile, row and day opens the page where the work is done.
+ * Performance over time is on Sow Analytics.
  */
 export function DashboardPage() {
-  const { t } = useLanguage()
-  const { user } = useAuth()
+  const { t, language } = useLanguage()
   const { currentFarm } = useFarm()
   const navigate = useNavigate()
+  const today = getTodayString()
 
-  const [sows, setSows] = useState<Sow[]>([])
-  const [boars, setBoars] = useState<Boar[]>([])
-  const [breedings, setBreedings] = useState<Breeding[]>([])
-  const [tasks, setTasks] = useState<Task[]>([])
-  // Caretaker-assigned tasks come from a separate endpoint — `taskApi.list()`
-  // (above) deliberately excludes them (Owner's own task list), mirroring
-  // `CaretakersPage`'s own split between the two sources.
-  const [caretakerTasks, setCaretakerTasks] = useState<Task[]>([])
-  const [caretakers, setCaretakers] = useState<Caretaker[]>([])
-  const [assessments, setAssessments] = useState<HealthAssessment[]>([])
-  const [notifications, setNotifications] = useState<AppNotification[]>([])
+  const [data, setData] = useState<DashboardInput | null>(null)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
-  const [taskFilter, setTaskFilter] = useState<'owner' | 'caretaker'>('owner')
-  // The "Tasks Due" overview card covers BOTH owner and caretaker tasks, so
-  // clicking it asks which one to open rather than silently following
-  // whatever tab happens to be selected in the Tasks Due card below.
-  const [tasksDueMenuOpen, setTasksDueMenuOpen] = useState(false)
-  const tasksDueMenuRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!tasksDueMenuOpen) return
-    function onClick(e: MouseEvent) {
-      if (tasksDueMenuRef.current && !tasksDueMenuRef.current.contains(e.target as Node)) {
-        setTasksDueMenuOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', onClick)
-    return () => document.removeEventListener('mousedown', onClick)
-  }, [tasksDueMenuOpen])
+  const [area, setArea] = useState<Area | 'all'>('all')
+  const [tone, setTone] = useState<'late' | 'today' | 'all'>('all')
+  const [showAll, setShowAll] = useState(false)
+  const attentionRef = useRef<HTMLElement>(null)
 
   const loadData = useCallback(async () => {
     try {
-      const [
-        sowList,
-        boarList,
-        breedingList,
-        taskList,
-        caretakerTaskList,
-        caretakerList,
-        assessmentList,
-        notificationRes,
-      ] = await Promise.all([
+      const soft = <T,>(p: Promise<T>, empty: T) => p.catch(() => empty)
+      const [sows, breedings, ownerTasks, caretakerTasks, caretakers, assessments, records, overview] = await Promise.all([
         sowApi.list(),
-        boarApi.list(),
         breedingApi.list(),
         taskApi.list(),
-        taskApi.listCaretakerManagement(),
-        caretakerApi.list(),
-        healthAssessmentApi.list(),
-        notificationApi.list(),
+        soft(taskApi.listCaretakerManagement(), []),
+        soft(caretakerApi.list(), []),
+        soft(healthAssessmentApi.list(), []),
+        soft(vaccinationRecordApi.list(), []),
+        soft(pregnancyCheckApi.overview(), { checks: [], openTasks: [] }),
       ])
-      setSows(sowList)
-      setBoars(boarList)
-      setBreedings(breedingList)
-      setTasks(taskList)
-      setCaretakerTasks(caretakerTaskList)
-      setCaretakers(caretakerList)
-      setAssessments(assessmentList)
-      setNotifications(notificationRes.notifications)
+      setData({
+        today: getTodayString(),
+        sows,
+        breedings,
+        checks: overview.checks,
+        ownerTasks,
+        caretakerTasks,
+        caretakers,
+        assessments,
+        records,
+      })
       setStatus('ready')
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : t('genericError'))
@@ -155,490 +115,400 @@ export function DashboardPage() {
     void loadData()
   }, [loadData])
 
-  function retry() {
-    setStatus('loading')
-    void loadData()
-  }
-
-  const now = getManilaNow()
-  const todayISO = getTodayString()
-
-  // ── Overview counts ────────────────────────────────────────────────────
-  const activeSows = useMemo(() => sows.filter((s) => !s.archived), [sows])
-  const inGestationCount = useMemo(
-    () => activeSows.filter((s) => s.status === 'In Gestation').length,
-    [activeSows],
-  )
-  const confirmedBreedings = useMemo(
-    () => breedings.filter((b) => !b.completed && b.pregnancyStatus === 'confirmed'),
-    [breedings],
-  )
-  const farrowingSoonCount = useMemo(
-    () =>
-      confirmedBreedings.filter((b) => {
-        const d = daysUntilFarrowing(b.expectedFarrowingDate)
-        return d >= 0 && d <= 7
-      }).length,
-    [confirmedBreedings],
+  const items = useMemo(() => (data ? attentionItems(data) : []), [data])
+  const week = useMemo(() => (data ? nextSevenDays(data) : []), [data])
+  const stages = useMemo(() => (data ? sowsByStage(data.sows, data.breedings, today) : null), [data, today])
+  const crew = useMemo(() => (data ? caretakersToday(data.caretakers, data.caretakerTasks, today) : []), [data, today])
+  const month = useMemo(() => (data ? farmPerformance(data.breedings, 'month', today) : null), [data, today])
+  const toWatch = useMemo(
+    () => (data ? sowRanking(data.sows, data.breedings).filter((r) => r.flag === 'watch').length : 0),
+    [data],
   )
 
-  // ── Tasks — Owner's own list and the Caretaker-assigned complement,
-  // shown as two sections within one Tasks Due card. ──────────────────────
-  const tomorrowISO = useMemo(() => {
-    const tomorrow = new Date(now)
-    tomorrow.setDate(tomorrow.getDate() + 1)
-    return toISODate(tomorrow)
-  }, [now])
-
-  const ownerTasksSorted = useMemo(() => prioritizeTasks(tasks), [tasks])
-  const caretakerTasksSorted = useMemo(() => prioritizeTasks(caretakerTasks), [caretakerTasks])
-
-  const tasksDueCount = useMemo(() => {
-    const isDueSoon = (task: Task) =>
-      !task.completed &&
-      (taskStatus(task) === 'overdue' ||
-        (taskStatus(task) === 'upcoming' && task.dueDate === todayISO))
-    return tasks.filter(isDueSoon).length + caretakerTasks.filter(isDueSoon).length
-  }, [tasks, caretakerTasks, todayISO])
-
-  // ── Needs attention (latest medium/high risk assessment per active gestation) ──
-  const attentionRows = useMemo(() => {
-    return confirmedBreedings
-      .map((breeding) => {
-        const sow = sows.find((s) => s.id === breeding.sowId)
-        const latest = assessments
-          .filter((a) => a.breedingId === breeding.id)
-          .sort((a, b) => b.assessmentDate.localeCompare(a.assessmentDate))[0]
-        return { breeding, sow, latest }
-      })
-      .filter((row) => row.latest && (row.latest.riskLevel === 'high' || row.latest.riskLevel === 'medium'))
-      .sort((a, b) => RISK_RANK[a.latest!.riskLevel] - RISK_RANK[b.latest!.riskLevel])
-      .slice(0, 5)
-  }, [confirmedBreedings, sows, assessments])
-
-  // ── Upcoming farrowing (soonest expected date first) ───────────────────
-  const upcomingFarrowings = useMemo(
-    () =>
-      [...confirmedBreedings]
-        .sort(
-          (a, b) =>
-            daysUntilFarrowing(a.expectedFarrowingDate) - daysUntilFarrowing(b.expectedFarrowingDate),
-        )
-        .slice(0, 5),
-    [confirmedBreedings],
-  )
-
-  /** Due-status text + color for one task row — "Overdue - {date}[, time]",
-   *  "Due today · {time}", "Due tomorrow · {time}", or a plain future date. */
-  function taskDueMeta(task: Task): { text: string; colorClass: string } {
-    const timeStr = task.dueTime ? formatTimeString12h(task.dueTime) : ''
-    if (taskStatus(task) === 'overdue') {
-      return {
-        text: `${t('overdueDash')}${formatDate(task.dueDate)}${timeStr ? t('atTime', { time: timeStr }) : ''}`,
-        colorClass: 'text-red-600',
-      }
-    }
-    if (task.dueDate === todayISO) {
-      return {
-        text: timeStr ? `${t('taskDueTodayLabel')} · ${timeStr}` : t('taskDueTodayLabel'),
-        colorClass: 'text-amber-600',
-      }
-    }
-    if (task.dueDate === tomorrowISO) {
-      return {
-        text: timeStr ? `${t('taskDueTomorrowLabel')} · ${timeStr}` : t('taskDueTomorrowLabel'),
-        colorClass: 'text-neutral-500',
-      }
-    }
-    return {
-      text: timeStr ? `${formatDate(task.dueDate)}${t('atTime', { time: timeStr })}` : formatDate(task.dueDate),
-      colorClass: 'text-neutral-500',
-    }
-  }
-
-  /** One Tasks Due row. Owner rows navigate to the Tasks page and highlight
-   *  the task there (reuses that page's own existing `openTaskId` nav-state
-   *  handling — no changes to the Tasks page needed). Caretaker rows navigate
-   *  to the Caretaker page with `?caretakerId=` and open that caretaker's own
-   *  detail view (reuses `CaretakersPage`'s existing `detailFor` modal via its
-   *  new `caretakerId` query-param handling), so the Owner can immediately
-   *  see who owns it. A real query param (not nav state) so the destination
-   *  survives a refresh/back-forward and is visible for debugging. */
-  function renderTaskRow(task: Task, caretakerName?: string) {
-    const cfg = categoryConfig(task.category)
-    const Icon = cfg.Icon
-    const sow = task.sowId ? sows.find((s) => s.id === task.sowId) : null
-    const due = taskDueMeta(task)
-    function handleClick() {
-      if (caretakerName && task.assignedTo) {
-        navigate(`/caretaker?caretakerId=${encodeURIComponent(task.assignedTo)}`)
-      } else {
-        navigate('/tasks', { state: { openTaskId: task.id } })
-      }
-    }
-    return (
-      <li key={task.id}>
-        <button
-          type="button"
-          onClick={handleClick}
-          className="-mx-1 flex w-full items-start gap-3 rounded-lg px-1 py-3 text-left transition-colors hover:bg-neutral-50"
-        >
-          <div className={`mt-0.5 flex size-8 flex-shrink-0 items-center justify-center rounded-full ${cfg.bgClass}`}>
-            <Icon className={`size-4 ${cfg.textClass}`} />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-neutral-900">{task.title}</p>
-            {sow && <p className="mt-0.5 truncate text-xs text-neutral-500">{sow.tagId}</p>}
-            {caretakerName && (
-              <p className="mt-0.5 truncate text-xs font-medium text-neutral-600">{caretakerName}</p>
-            )}
-            <p className={`mt-0.5 text-xs font-medium ${due.colorClass}`}>{due.text}</p>
-          </div>
-        </button>
-      </li>
+  // Tiles: the week's numbers that matter most.
+  const tiles = useMemo(() => {
+    if (!data) return null
+    const in7 = addDaysToDate(today, 6)
+    const confirmed = data.breedings.filter((b) => !b.completed && b.pregnancyStatus === 'confirmed')
+    const farrowSoon = confirmed.filter((b) => b.expectedFarrowingDate >= today && b.expectedFarrowingDate <= in7)
+    const allTasks = [...data.ownerTasks, ...data.caretakerTasks].filter((x) => !x.completed)
+    const heat = ownerHeatWork(
+      data.breedings.filter((b) => !b.completed),
+      data.checks,
+      allTasks,
+      today,
+    ).filter((w) => w.state !== 'completed' && w.date <= in7)
+    const heatTasks = allTasks.filter((x) => isHeatCheckTask(x) && x.dueDate <= in7)
+    const plans = ownerPlanWork(data.records, data.sows, data.breedings, today).filter(
+      (w) => w.writable && w.state !== 'completed' && w.date <= in7,
     )
+    const careTasks = allTasks.filter((x) => x.category === 'vaccination' && x.dueDate <= in7)
+    const highRisk = items.filter((i) => i.area === 'health' && i.tone === 'late')
+    return {
+      late: items.filter((i) => i.tone === 'late').length,
+      today: items.filter((i) => i.tone === 'today').length,
+      farrowSoon,
+      heat: heat.length + heatTasks.length,
+      heatLate: heat.filter((w) => w.state === 'overdue').length + heatTasks.filter((x) => x.dueDate < today).length,
+      highRisk,
+      care: plans.length + careTasks.length,
+      careLate: plans.filter((w) => w.state === 'overdue').length + careTasks.filter((x) => x.dueDate < today).length,
+    }
+  }, [data, items, today])
+
+  const go = (target: Target) => navigate(target.path, target.state ? { state: target.state } : undefined)
+  const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
+
+  const filtered = items.filter((i) => (area === 'all' || i.area === area) && (tone === 'all' || i.tone === tone))
+  const shown = showAll ? filtered : filtered.slice(0, FIRST_ROWS)
+  const countOf = (a: Area) => items.filter((i) => i.area === a && (tone === 'all' || i.tone === tone)).length
+
+  function focusAttention(nextTone: 'late' | 'today') {
+    setTone(nextTone)
+    setArea('all')
+    attentionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
+
+  const tileBase = 'rounded-2xl border px-4 py-3.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-600'
 
   return (
-    <div className="min-h-full bg-neutral-50">
-      {/* Header band */}
-      <div className="border-b border-neutral-200 bg-white px-8 pb-6 pt-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-neutral-900">{t('navDashboard')}</h1>
-            <p className="mt-1 text-sm text-neutral-500">
-              {currentFarm?.name ? `${currentFarm.name} — ${t('dashboardSubtitle')}` : t('dashboardSubtitle')}
-            </p>
-          </div>
+    <div className="mx-auto max-w-7xl space-y-5 p-4 sm:p-6">
+      <header>
+        <h1 className="text-2xl font-bold text-neutral-900 sm:text-[28px]">{t('navDashboard')}</h1>
+        <p className="mt-1 text-sm text-neutral-600">
+          {currentFarm?.name ? `${currentFarm.name} — ` : ''}
+          {t('dashSubtitle')}
+        </p>
+      </header>
 
-          {/* Today's date is in the top bar on every page. */}
+      {status === 'loading' && <p className="text-sm text-neutral-500">{t('loading')}</p>}
+      {status === 'error' && (
+        <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          {errorMessage}{' '}
+          <button
+            type="button"
+            className="font-semibold underline"
+            onClick={() => {
+              setStatus('loading')
+              void loadData()
+            }}
+          >
+            {t('tryAgain')}
+          </button>
         </div>
-      </div>
+      )}
 
-      <div className="space-y-6 px-8 py-6">
-        {status === 'loading' && (
-          <div className="flex items-center justify-center gap-3 py-12 text-sm text-neutral-500">
-            <span
-              aria-hidden="true"
-              className="h-5 w-5 animate-spin rounded-full border-2 border-emerald-500 border-r-transparent"
-            />
-            {t('loading')}
-          </div>
-        )}
+      {status === 'ready' && data && tiles && stages && (
+        <>
+          {/* ① Today */}
+          <section aria-labelledby="dash-today" className="space-y-2.5">
+            <h2 id="dash-today" className="text-base font-bold text-neutral-900">{t('today')}</h2>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+              <button type="button" data-testid="dash-tile-late" onClick={() => focusAttention('late')} className={`${tileBase} border-red-200 bg-red-50 hover:bg-red-100/60`}>
+                <span className="block text-xs font-semibold text-red-700">{t('dashTileLate')}</span>
+                <span className="mt-1 block text-[28px] font-bold tabular-nums text-red-800">{tiles.late}</span>
+                <span className="block text-xs text-neutral-500">{t('dashTileAcrossAreas')}</span>
+              </button>
+              <button type="button" data-testid="dash-tile-today" onClick={() => focusAttention('today')} className={`${tileBase} border-amber-200 bg-amber-50 hover:bg-amber-100/60`}>
+                <span className="block text-xs font-semibold text-amber-800">{t('dashTileToday')}</span>
+                <span className="mt-1 block text-[28px] font-bold tabular-nums text-neutral-900">{tiles.today}</span>
+                <span className="block text-xs text-neutral-500">{t('dashTileAcrossAreas')}</span>
+              </button>
+              <button type="button" onClick={() => go({ path: '/gestation', state: { view: 'gestation' } })} className={`${tileBase} border-neutral-200 bg-white hover:bg-neutral-50`}>
+                <span className="block text-xs font-semibold text-neutral-600">{t('dashTileFarrow7')}</span>
+                <span className="mt-1 block text-[28px] font-bold tabular-nums text-neutral-900">{tiles.farrowSoon.length}</span>
+                <span className="block truncate text-xs text-neutral-500">
+                  {tiles.farrowSoon.length > 0 ? tiles.farrowSoon.map((b) => b.sowNumber).join(' · ') : '—'}
+                </span>
+              </button>
+              <button type="button" onClick={() => go({ path: '/gestation', state: { view: 'awaiting' } })} className={`${tileBase} border-neutral-200 bg-white hover:bg-neutral-50`}>
+                <span className="block text-xs font-semibold text-neutral-600">{t('dashTileHeat')}</span>
+                <span className="mt-1 block text-[28px] font-bold tabular-nums text-neutral-900">{tiles.heat}</span>
+                <span className={`block text-xs ${tiles.heatLate > 0 ? 'font-medium text-red-700' : 'text-neutral-500'}`}>
+                  {tiles.heatLate > 0 ? t('dashNLate', { n: tiles.heatLate }) : t('dashNoneLate')}
+                </span>
+              </button>
+              <button type="button" onClick={() => go({ path: '/sow-condition' })} className={`${tileBase} border-neutral-200 bg-white hover:bg-neutral-50`}>
+                <span className="block text-xs font-semibold text-neutral-600">{t('dashTileHighRisk')}</span>
+                <span className="mt-1 block text-[28px] font-bold tabular-nums text-neutral-900">{tiles.highRisk.length}</span>
+                <span className="block truncate text-xs text-neutral-500">
+                  {tiles.highRisk.length > 0 ? tiles.highRisk.map((i) => i.name).join(' · ') : '—'}
+                </span>
+              </button>
+              <button type="button" onClick={() => go({ path: '/care' })} className={`${tileBase} border-neutral-200 bg-white hover:bg-neutral-50`}>
+                <span className="block text-xs font-semibold text-neutral-600">{t('dashTileCare')}</span>
+                <span className="mt-1 block text-[28px] font-bold tabular-nums text-neutral-900">{tiles.care}</span>
+                <span className={`block text-xs ${tiles.careLate > 0 ? 'font-medium text-red-700' : 'text-neutral-500'}`}>
+                  {tiles.careLate > 0 ? t('dashNLate', { n: tiles.careLate }) : t('dashNoneLate')}
+                </span>
+              </button>
+            </div>
+          </section>
 
-        {status === 'error' && (
-          <div className="py-12 text-center">
-            <p className="text-sm text-neutral-600">{errorMessage}</p>
-            <Button variant="outline" size="sm" className="mt-4" onClick={retry}>
-              {t('tryAgain')}
-            </Button>
-          </div>
-        )}
-
-        {status === 'ready' && (
-          <>
-            {/* Overview cards */}
-            <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-              <SowStatCard
-                icon={PiggyBank}
-                label={t('dashboardTotalSows')}
-                value={activeSows.length}
-                caption={t('dashboardActiveSowsCaption')}
-                tone="neutral"
-                to="/sows"
-              />
-              <SowStatCard
-                icon={PiggyBank}
-                label={t('inGestation')}
-                value={inGestationCount}
-                caption={t('activePregnanciesCaption')}
-                tone="emerald"
-                to="/gestation"
-              />
-              <SowStatCard
-                icon={Calendar}
-                label={t('dashboardFarrowingSoon')}
-                value={farrowingSoonCount}
-                caption={t('dashboardWithin7DaysCaption')}
-                tone="amber"
-                to="/gestation"
-              />
-              {/* This card covers both Owner and Caretaker tasks, so it asks
-                  which to open instead of guessing from the Tasks Due card's
-                  own filter tab below. */}
-              <div className="relative" ref={tasksDueMenuRef}>
-                <button
-                  type="button"
-                  onClick={() => setTasksDueMenuOpen((v) => !v)}
-                  aria-haspopup="menu"
-                  aria-expanded={tasksDueMenuOpen}
-                  className="w-full rounded-xl border border-red-200 bg-red-50 p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                >
-                  <div className="mb-2 flex items-center gap-2">
-                    <CheckSquare className="size-5 text-red-600" />
-                    <span className="text-xs font-medium text-red-700">{t('dashboardTasksDue')}</span>
-                  </div>
-                  <div className="text-3xl font-bold text-red-700">{tasksDueCount}</div>
-                  <div className="mt-1 text-xs text-red-600">{t('dashboardOverdueOrDueTodayCaption')}</div>
-                </button>
-
-                {tasksDueMenuOpen && (
-                  <div
-                    role="menu"
-                    className="absolute left-0 right-0 top-full z-20 mt-2 overflow-hidden rounded-xl border border-neutral-200 bg-white py-1 shadow-lg"
+          {/* ② Needs attention */}
+          <section
+            ref={attentionRef}
+            aria-labelledby="dash-attention"
+            data-testid="dash-attention"
+            className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 id="dash-attention" className="text-base font-bold text-neutral-900">
+                  {t('dashNeedsAttention')}
+                  {tone !== 'all' && (
+                    <span className="ml-2 align-middle text-xs font-semibold text-neutral-500">
+                      · {t(tone === 'late' ? 'dashTileLate' : 'dashTileToday')}{' '}
+                      <button type="button" onClick={() => setTone('all')} className="text-emerald-700 underline">
+                        {t('dashShowBoth')}
+                      </button>
+                    </span>
+                  )}
+                </h2>
+                <p className="mt-0.5 text-sm text-neutral-600">{t('dashNeedsAttentionHint')}</p>
+              </div>
+              <div role="group" aria-label={t('dashArea')} className="flex flex-wrap gap-1 rounded-xl bg-neutral-100 p-1">
+                {(['all', 'breeding', 'tasks', 'health', 'care'] as const).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={area === key}
+                    onClick={() => {
+                      setArea(key)
+                      setShowAll(false)
+                    }}
+                    className={`min-h-9 rounded-lg px-3 text-sm font-semibold ${
+                      area === key ? 'bg-white text-emerald-800 shadow-sm' : 'text-neutral-600 hover:text-neutral-900'
+                    }`}
                   >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setTasksDueMenuOpen(false)
-                        navigate('/tasks')
-                      }}
-                      className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
-                    >
-                      <span className="flex items-center gap-2">
-                        <span className="size-2 flex-shrink-0 rounded-full bg-emerald-600" />
-                        {t('ownerTasksLabel')}
-                      </span>
-                      <span className="text-xs font-semibold text-neutral-400">{ownerTasksSorted.length}</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setTasksDueMenuOpen(false)
-                        navigate('/caretaker#team-members')
-                      }}
-                      className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50"
-                    >
-                      <span className="flex items-center gap-2">
-                        <span className="size-2 flex-shrink-0 rounded-full bg-neutral-400" />
-                        {t('caretakerTasksLabel')}
-                      </span>
-                      <span className="text-xs font-semibold text-neutral-400">{caretakerTasksSorted.length}</span>
-                    </button>
-                  </div>
-                )}
+                    {key === 'all'
+                      ? `${t('filterAll')} ${items.filter((i) => tone === 'all' || i.tone === tone).length}`
+                      : `${t(AREA_SHORT[key])} ${countOf(key)}`}
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* Needs Attention */}
-            <div className="flex flex-col rounded-2xl border border-neutral-100 bg-white shadow-sm">
-              <div className="flex items-center justify-between border-b border-neutral-100 px-5 py-4">
-                <div className="flex items-center gap-2.5">
-                  <AlertCircle className="size-5 flex-shrink-0 text-red-600" />
-                  <div>
-                    <h2 className="text-base font-semibold text-neutral-900">{t('needsAttention')}</h2>
-                    <p className="text-xs text-neutral-500">{t('needsAttentionSubtitle')}</p>
-                  </div>
-                </div>
-                <Link
-                  to="/sow-condition"
-                  className="flex flex-shrink-0 items-center gap-1 text-sm font-medium text-emerald-600 hover:text-emerald-700"
-                >
-                  {t('viewAll')}
-                  <ChevronRight className="size-4" />
-                </Link>
+            {filtered.length === 0 ? (
+              <p className="rounded-xl bg-emerald-50 px-4 py-4 text-center text-sm font-medium text-emerald-700">
+                {t('dashAllClear')}
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[720px] table-fixed border-collapse text-left text-sm">
+                  <colgroup>
+                    <col className="w-[22%]" />
+                    <col className="w-[34%]" />
+                    <col className="w-[18%]" />
+                    <col className="w-[12%]" />
+                    <col className="w-[14%]" />
+                  </colgroup>
+                  <thead>
+                    <tr className="text-xs text-neutral-600">
+                      <th className="px-2.5 py-2 font-semibold">{t('dashColSowTask')}</th>
+                      <th className="px-2.5 py-2 font-semibold">{t('dashColWhat')}</th>
+                      <th className="px-2.5 py-2 font-semibold">{t('dashArea')}</th>
+                      <th className="px-2.5 py-2 font-semibold">{t('dashColWhen')}</th>
+                      <th className="px-2.5 py-2 font-semibold">{t('dashColWho')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((item) => (
+                      <tr
+                        key={item.id}
+                        data-testid="dash-attention-row"
+                        onClick={() => go(item.target)}
+                        className="cursor-pointer border-t border-neutral-100 hover:bg-neutral-50"
+                      >
+                        <td className="px-2.5 py-2.5 align-top">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              go(item.target)
+                            }}
+                            className="truncate text-left font-bold text-emerald-700 underline hover:text-emerald-800"
+                          >
+                            {item.name}
+                          </button>
+                          {item.sub && <span className="block truncate text-xs text-neutral-500">{t(item.sub.key, item.sub.values)}</span>}
+                        </td>
+                        <td className="px-2.5 py-2.5 align-top text-neutral-800">
+                          {t(item.what.key, {
+                            ...item.what.values,
+                            ...(typeof item.what.values?.date === 'string' ? { date: short(item.what.values.date) } : {}),
+                          })}
+                        </td>
+                        <td className="px-2.5 py-2.5 align-top">
+                          <span className={`inline-block rounded-full px-2.5 py-0.5 text-xs font-semibold ${AREA[item.area].chip}`}>
+                            {t(AREA_SHORT[item.area])}
+                          </span>
+                        </td>
+                        <td className="px-2.5 py-2.5 align-top">
+                          <span
+                            className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                              item.tone === 'late' ? 'bg-red-50 text-red-700' : 'bg-amber-50 text-amber-800'
+                            }`}
+                          >
+                            {item.tone === 'late'
+                              ? item.date < today && item.area !== 'health'
+                                ? t('dashLateSince', { date: short(item.date) })
+                                : t('dashLate')
+                              : t('today')}
+                          </span>
+                        </td>
+                        <td className="truncate px-2.5 py-2.5 align-top text-neutral-700">{item.who ?? t('heatTaskYou')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
+            )}
+            {filtered.length > FIRST_ROWS && (
+              <button type="button" onClick={() => setShowAll((v) => !v)} className="text-sm font-semibold text-emerald-700 hover:underline">
+                {showAll ? t('dashShowFewer') : t('dashShowAll', { n: filtered.length })}
+              </button>
+            )}
+          </section>
 
-              {attentionRows.length === 0 ? (
-                <div className="px-5 py-10 text-center">
-                  <AlertCircle className="mx-auto mb-2 size-10 text-neutral-200" />
-                  <p className="text-sm font-medium text-neutral-500">{t('dashboardNoAttentionTitle')}</p>
-                  <p className="mt-1 text-xs text-neutral-400">{t('dashboardNoAttentionDesc')}</p>
-                </div>
-              ) : (
-                <ul className="divide-y divide-neutral-50 px-5">
-                  {attentionRows.map(({ breeding, latest }) => {
-                    const style = RISK_STYLES[latest!.riskLevel]
-                    const Icon = style.Icon
-                    const info = latest!.riskIndicators.slice(0, 2).join(', ')
-                    return (
-                      <li key={breeding.id} className="flex items-start gap-3 py-3.5">
-                        <div className={`mt-0.5 flex size-9 flex-shrink-0 items-center justify-center rounded-full ${style.bg}`}>
-                          <Icon className={`size-4 ${style.text}`} />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="text-sm font-semibold text-neutral-900">{breeding.sowNumber}</p>
-                            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${style.bg} ${style.text}`}>
-                              {t(style.labelKey)}
-                            </span>
-                          </div>
-                          {info && <p className="mt-0.5 truncate text-xs text-neutral-500">{info}</p>}
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
+          {/* ③ Next 7 days */}
+          <section aria-labelledby="dash-week" className="space-y-3 rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5">
+            <div>
+              <h2 id="dash-week" className="text-base font-bold text-neutral-900">{t('dashNext7')}</h2>
+              <p className="mt-0.5 text-sm text-neutral-600">{t('dashNext7Hint')}</p>
             </div>
-
-            {/* Tasks Due + Upcoming Farrowing */}
-            <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-              {/* Tasks Due */}
-              <div className="flex flex-col rounded-2xl border border-neutral-100 bg-white shadow-sm">
-                <div className="flex items-center justify-between border-b border-neutral-100 px-5 py-4">
-                  <div className="flex items-center gap-2.5">
-                    <ClipboardList className="size-5 flex-shrink-0 text-emerald-600" />
-                    <h2 className="text-base font-semibold text-neutral-900">{t('dashboardTasksDue')}</h2>
-                  </div>
-                  {/* Follows the active filter — Owner Tasks selected goes to
-                      the Tasks page, Caretaker Tasks selected goes straight to
-                      the Team Members section of the Caretaker page. */}
-                  <Link
-                    to={taskFilter === 'owner' ? '/tasks' : '/caretaker#team-members'}
-                    className="flex flex-shrink-0 items-center gap-1 text-sm font-medium text-emerald-600 hover:text-emerald-700"
+            <div className="overflow-x-auto">
+              <div className="grid min-w-[760px] grid-cols-7 gap-2">
+                {week.map((day, i) => (
+                  <button
+                    key={day.date}
+                    type="button"
+                    data-testid="dash-week-day"
+                    onClick={() => go({ path: '/calendar', state: { openDate: day.date } })}
+                    className={`min-h-[120px] rounded-xl border p-2.5 text-left align-top ${
+                      i === 0 ? 'border-emerald-200 bg-emerald-50' : 'border-neutral-200 bg-white hover:bg-neutral-50'
+                    }`}
                   >
-                    {t('viewAll')}
-                    <ChevronRight className="size-4" />
-                  </Link>
-                </div>
-
-                {ownerTasksSorted.length === 0 && caretakerTasksSorted.length === 0 ? (
-                  <div className="px-5 py-10 text-center">
-                    <ClipboardList className="mx-auto mb-2 size-10 text-neutral-200" />
-                    <p className="text-sm font-medium text-neutral-500">{t('dashboardNoTasksDueTitle')}</p>
-                    <p className="mt-1 text-xs text-neutral-400">{t('dashboardNoTasksDueDesc')}</p>
-                  </div>
-                ) : (
-                  <div className="px-5 pb-1 pt-3.5">
-                    {/* Owner / Caretaker filter — same pill-switch style as the
-                        In Gestation / Open filter on Sow Management. */}
-                    <div className="inline-flex gap-0 rounded-xl bg-neutral-100 p-1">
-                      <button
-                        type="button"
-                        onClick={() => setTaskFilter('owner')}
-                        className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                          taskFilter === 'owner'
-                            ? 'bg-white text-neutral-900 shadow-sm'
-                            : 'text-neutral-500 hover:text-neutral-700'
-                        }`}
-                      >
-                        <span className="size-2 rounded-full bg-emerald-600" />
-                        {t('ownerTasksLabel')} ({ownerTasksSorted.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setTaskFilter('caretaker')}
-                        className={`flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                          taskFilter === 'caretaker'
-                            ? 'bg-white text-neutral-900 shadow-sm'
-                            : 'text-neutral-500 hover:text-neutral-700'
-                        }`}
-                      >
-                        <span className="size-2 rounded-full bg-neutral-400" />
-                        {t('caretakerTasksLabel')} ({caretakerTasksSorted.length})
-                      </button>
-                    </div>
-
-                    {taskFilter === 'owner' ? (
-                      ownerTasksSorted.length === 0 ? (
-                        <p className="py-6 text-center text-xs text-neutral-400">{t('noOwnerTasksDue')}</p>
-                      ) : (
-                        <ul className="mt-3 divide-y divide-neutral-50">
-                          {ownerTasksSorted.slice(0, 5).map((task) => renderTaskRow(task))}
-                        </ul>
-                      )
-                    ) : caretakerTasksSorted.length === 0 ? (
-                      <p className="py-6 text-center text-xs text-neutral-400">{t('noCaretakerTasksDue')}</p>
+                    <span className={`block text-xs font-semibold ${i === 0 ? 'text-emerald-700' : 'text-neutral-800'}`}>
+                      {i === 0 ? t('today') : new Date(`${day.date}T00:00:00`).toLocaleDateString(language === 'tl' ? 'fil-PH' : 'en-US', { weekday: 'short' })}
+                    </span>
+                    <span className="mb-1.5 block text-sm text-neutral-600">{short(day.date)}</span>
+                    {day.counts.length === 0 ? (
+                      <span className="block text-xs text-neutral-400">{t('dashNothingPlanned')}</span>
                     ) : (
-                      <ul className="mt-3 divide-y divide-neutral-50">
-                        {caretakerTasksSorted.slice(0, 5).map((task) =>
-                          renderTaskRow(task, caretakers.find((c) => c.id === task.assignedTo)?.name),
-                        )}
-                      </ul>
+                      day.counts.map((c) => (
+                        <span key={c.key} className="flex justify-between gap-1.5 border-t border-neutral-100 py-0.5 text-xs">
+                          <span className="text-neutral-700">{t(WEEK_KEYS[c.key])}</span>
+                          <span className="font-bold tabular-nums">{c.n}</span>
+                        </span>
+                      ))
                     )}
-                  </div>
-                )}
+                  </button>
+                ))}
               </div>
+            </div>
+          </section>
 
-              {/* Upcoming Farrowing */}
-              <div className="flex flex-col rounded-2xl border border-neutral-100 bg-white shadow-sm">
-                <div className="flex items-center justify-between border-b border-neutral-100 px-5 py-4">
-                  <div className="flex items-center gap-2.5">
-                    <PiggyBank className="size-5 flex-shrink-0 text-emerald-600" />
-                    <h2 className="text-base font-semibold text-neutral-900">{t('upcomingFarrowingTitle')}</h2>
-                  </div>
-                  <Link
-                    to="/calendar"
-                    className="flex flex-shrink-0 items-center gap-1 text-sm font-medium text-emerald-600 hover:text-emerald-700"
-                  >
-                    {t('viewCalendarAction')}
-                    <ChevronRight className="size-4" />
-                  </Link>
+          {/* ④ Sows by stage + ⑤ Caretakers today */}
+          <div className="grid gap-5 lg:grid-cols-2">
+            <section aria-labelledby="dash-stages" className="rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5">
+              <h2 id="dash-stages" className="mb-3 text-base font-bold text-neutral-900">
+                {t('dashSowsByStage')}{' '}
+                <span className="text-sm font-medium text-neutral-500">
+                  · {t('dashNSows', { n: Object.values(stages).reduce((a, b) => a + b, 0) })}
+                </span>
+              </h2>
+              <div className="space-y-2.5">
+                {STAGES.map((s) => {
+                  const max = Math.max(1, ...Object.values(stages))
+                  return (
+                    <button
+                      key={s.key}
+                      type="button"
+                      onClick={() => go(s.view ? { path: '/gestation', state: { view: s.view } } : { path: '/sows' })}
+                      className="grid w-full grid-cols-[150px_minmax(0,1fr)_32px] items-center gap-2.5 text-left text-sm hover:opacity-80"
+                    >
+                      <span className="text-neutral-800">{t(s.labelKey)}</span>
+                      <span className="h-2.5 rounded bg-neutral-100">
+                        <span className={`block h-2.5 rounded ${s.bar}`} style={{ width: `${(stages[s.key] / max) * 100}%` }} />
+                      </span>
+                      <span className="text-right font-bold tabular-nums">{stages[s.key]}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+
+            <section aria-labelledby="dash-crew" className="rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5">
+              <h2 id="dash-crew" className="mb-2 text-base font-bold text-neutral-900">{t('dashCaretakersToday')}</h2>
+              {crew.length === 0 ? (
+                <p className="text-sm text-neutral-500">
+                  {t('dashNoCaretakers')}{' '}
+                  <Link to="/caretaker" className="font-semibold text-emerald-700 hover:underline">{t('navCaretaker')}</Link>
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full border-collapse text-sm tabular-nums">
+                    <thead>
+                      <tr className="text-left text-xs text-neutral-600">
+                        <th className="px-1.5 py-2 font-semibold">{t('dashColCaretaker')}</th>
+                        <th className="px-1.5 py-2 text-right font-semibold">{t('dashColDueToday')}</th>
+                        <th className="px-1.5 py-2 text-right font-semibold">{t('dashColDone')}</th>
+                        <th className="px-1.5 py-2 text-right font-semibold">{t('dashLate')}</th>
+                        <th className="px-1.5 py-2 font-semibold">{t('dashColLastActivity')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {crew.map((c) => (
+                        <tr key={c.caretaker.id} className="border-t border-neutral-100">
+                          <td className="px-1.5 py-2.5">
+                            <Link
+                              to={`/caretaker?caretakerId=${encodeURIComponent(c.caretaker.id)}`}
+                              className="font-bold text-emerald-700 underline hover:text-emerald-800"
+                            >
+                              {c.caretaker.name}
+                            </Link>
+                          </td>
+                          <td className="px-1.5 py-2.5 text-right">{c.dueToday}</td>
+                          <td className="px-1.5 py-2.5 text-right">{c.doneToday}</td>
+                          <td className="px-1.5 py-2.5 text-right">
+                            {c.late > 0 ? (
+                              <span className="rounded-full bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">{c.late}</span>
+                            ) : (
+                              <span className="text-neutral-400">0</span>
+                            )}
+                          </td>
+                          <td className="truncate px-1.5 py-2.5 text-xs text-neutral-600">
+                            {c.last ? t('dashLastDone', { title: c.last.title, date: short(c.last.at.slice(0, 10)) }) : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
+              )}
+            </section>
+          </div>
 
-                {upcomingFarrowings.length === 0 ? (
-                  <div className="px-5 py-10 text-center">
-                    <PiggyBank className="mx-auto mb-2 size-10 text-neutral-200" />
-                    <p className="text-sm font-medium text-neutral-500">{t('dashboardNoUpcomingFarrowing')}</p>
-                    <p className="mt-1 text-xs text-neutral-400">{t('dashboardNoUpcomingFarrowingDesc')}</p>
-                  </div>
-                ) : (
-                  <ul className="divide-y divide-neutral-50 px-5">
-                    {upcomingFarrowings.map((breeding) => {
-                      const daysLeft = daysUntilFarrowing(breeding.expectedFarrowingDate)
-                      const urgency = farrowingUrgency(daysLeft)
-                      const day = gestationDay(breeding.breedingDate)
-                      const progress = gestationProgress(day, breeding.gestationDays)
-                      const pillLabel = farrowingCountdownLabel(daysLeft, t)
-                      return (
-                        <li key={breeding.id} className="py-3.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <p className="text-sm font-semibold text-neutral-900">{breeding.sowNumber}</p>
-                            <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${FARROWING_PILL_TONE[urgency]}`}>
-                              {pillLabel}
-                            </span>
-                          </div>
-                          <p className="mt-0.5 text-xs text-neutral-500">
-                            {t('expectedShort', { date: formatDate(breeding.expectedFarrowingDate) })} ·{' '}
-                            {t('dayOfGestation', { day })}
-                          </p>
-                          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-neutral-100">
-                            <div
-                              className="h-full rounded-full bg-emerald-500"
-                              style={{ width: `${progress}%` }}
-                            />
-                          </div>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                )}
+          {/* This month → Sow Analytics */}
+          {month && (
+            <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-neutral-200 bg-white px-4 py-4 sm:px-5">
+              <h2 className="text-[15px] font-bold text-neutral-900">{t('dashThisMonth')}</h2>
+              <div className="flex flex-wrap gap-7 text-sm text-neutral-600">
+                <span><b className="text-lg text-neutral-900">{month.farrowings}</b> {t('dashFarrowings')}</span>
+                <span><b className="text-lg text-neutral-900">{month.avgBornAlive ?? '—'}</b> {t('dashAvgBornAlive')}</span>
+                <span><b className="text-lg text-neutral-900">{toWatch}</b> {t('dashSowsToWatch')}</span>
               </div>
-            </div>
-
-            {/* Activity — secondary, kept compact so it never outweighs the
-                urgent sections above (each card scrolls internally at
-                max-h-[340px]). Side-by-side on desktop, stacked on mobile;
-                "Your Recent Activity" is the Owner's own actions, "Caretaker
-                Activity" is the existing Caretaker-activity feed also shown
-                on the Caretaker page. */}
-            <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-              <YourActivityCard
-                tasks={tasks}
-                caretakerTasks={caretakerTasks}
-                healthAssessments={assessments}
-                breedings={breedings}
-                sows={sows}
-                boars={boars}
-                caretakers={caretakers}
-                ownerUid={user?.uid}
-                title={t('yourActivityTitle')}
-                subtitle={t('yourActivitySubtitle')}
-              />
-              <RecentActivityCard
-                notifications={notifications}
-                healthAssessments={assessments}
-                ownerUid={user?.uid}
-                title={t('caretakerActivityTitle')}
-                subtitle={t('caretakerActivitySubtitle')}
-              />
-            </div>
-          </>
-        )}
-      </div>
+              <Link
+                to="/analytics"
+                className="inline-flex min-h-10 items-center rounded-xl border-2 border-emerald-600 px-4 text-sm font-semibold text-emerald-700 hover:bg-emerald-50"
+              >
+                {t('dashSeeAnalytics')}
+              </Link>
+            </section>
+          )}
+        </>
+      )}
     </div>
   )
 }

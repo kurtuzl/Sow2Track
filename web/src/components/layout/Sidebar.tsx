@@ -7,6 +7,7 @@ import {
   CheckSquare,
   ChevronDown,
   Home,
+  BarChart3,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -45,6 +46,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/sow-condition', labelKey: 'navSowCondition', descKey: 'navDescHealth', icon: HealthIcon, enabled: true },
   { to: '/care', labelKey: 'navCare', descKey: 'navDescCare', icon: Syringe, enabled: true },
   { to: '/caretaker', labelKey: 'navCaretaker', descKey: 'navDescCaretaker', icon: Users, enabled: true },
+  { to: '/analytics', labelKey: 'navAnalytics', descKey: 'navDescAnalytics', icon: BarChart3, enabled: true },
   { to: '/settings', labelKey: 'navSettings', descKey: 'navDescSettings', icon: Settings, enabled: true },
 ]
 

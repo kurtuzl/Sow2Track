@@ -11,6 +11,7 @@ import { AccountRulesPage } from './pages/auth/AccountRulesPage'
 import { LoginPage } from './pages/auth/LoginPage'
 import { SignUpPage } from './pages/auth/SignUpPage'
 import { DashboardPage } from './pages/dashboard/DashboardPage'
+import { SowAnalyticsPage } from './pages/analytics/SowAnalyticsPage'
 import { GestationPage } from './pages/gestation/GestationPage'
 import { SowDetailsPage } from './pages/sows/SowDetailsPage'
 import { SowManagementPage } from './pages/sows/SowManagementPage'
@@ -67,6 +68,7 @@ export default function App() {
         <Route path="/sow-condition" element={<SowConditionPage />} />
         <Route path="/care" element={<CarePage />} />
         <Route path="/caretaker" element={<CaretakersPage />} />
+        <Route path="/analytics" element={<SowAnalyticsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
 

@@ -163,6 +163,8 @@ function renderPage() {
     updateDisplayName: vi.fn(),
     changePassword: vi.fn(),
     updateEmail: vi.fn(),
+        sendVerification: vi.fn(),
+        checkVerified: vi.fn(),
   }
   return render(
     <AuthContext.Provider value={authValue}>

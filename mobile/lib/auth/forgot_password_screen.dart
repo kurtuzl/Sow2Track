@@ -183,7 +183,14 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               loading: _loading,
               onPressed: _submit,
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
+            Text(
+              context.t('authAskOwnerEmail'),
+              key: const Key('forgotAskOwner'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+            ),
+            const SizedBox(height: 12),
             BackToSignInLink(onTap: _loading ? null : _backToSignIn),
           ],
         ),
@@ -226,7 +233,18 @@ class _SentView extends StatelessWidget {
             subtitle: context.t('resetLinkSentMessage'),
             leading: const _MailBadge(size: 76, iconSize: 34, circle: true),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
+          Container(
+            key: const Key('resetCheckSpam'),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(color: AppColors.amber50, borderRadius: BorderRadius.circular(10)),
+            child: Text(
+              context.t('authCheckSpam'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, color: AppColors.amber800),
+            ),
+          ),
+          const SizedBox(height: 20),
           OutlinedButton.icon(
             onPressed: resendEnabled ? onResend : null,
             icon: resending

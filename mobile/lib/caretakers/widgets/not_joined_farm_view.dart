@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
+import 'package:provider/provider.dart';
+
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
+import '../../state/auth_controller.dart';
 import '../farm_invitation_screen.dart';
 import '../../shared/widgets/lucide_icons.dart';
 
@@ -58,6 +61,16 @@ class NotJoinedFarmView extends StatelessWidget {
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
             ),
+            // Signed up with a different email than the one invited: say which.
+            if (context.watch<AuthController?>()?.user?.email != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                context.t('ctWrongEmailHint', {'email': context.watch<AuthController?>()!.user!.email!}),
+                key: const Key('notJoinedWhichEmail'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.neutral700),
+              ),
+            ],
             if (id != null) ...[
               const SizedBox(height: 24),
               OutlinedButton(

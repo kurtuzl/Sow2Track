@@ -362,6 +362,14 @@ abstract final class Lucide {
     LucidePart.path('M19 12H5'),
   ]);
 
+  /// Lucide `key-round`.
+  static const keyRound = LucideGlyph([
+    LucidePart.path(
+      'M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z',
+    ),
+    LucidePart.circle(16.5, 7.5, 0.5),
+  ]);
+
   /// Lucide `arrow-right`.
   static const arrowRight = LucideGlyph([
     LucidePart.path('M5 12h14'),

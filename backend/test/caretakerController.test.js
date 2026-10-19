@@ -445,6 +445,7 @@ test("removeCaretaker — direct removal notifies the linked Caretaker with reas
   const linked = { ...CARETAKER_ROW, caretaker_uid: "caretaker-uid-1", leave_request_status: null };
   const calls = queuePool([
     { rows: [linked] },
+    {}, // signed out everywhere: their push devices removed
     { rows: [{ farm_name: "Green Valley Farm" }] }, // farm name lookup, AFTER the transaction
     {}, // notifyRemovedCaretaker's INSERT INTO notifications
   ]);
@@ -463,12 +464,16 @@ test("removeCaretaker — direct removal notifies the linked Caretaker with reas
   assert.equal(notifyCall.params[0], "removedFromFarm"); // type
   assert.equal(notifyCall.params[2], "caretaker-uid-1"); // recipient_uid
   assert.deepEqual(JSON.parse(notifyCall.params[7]), { farmName: "Green Valley Farm", reason: "removedByOwner" });
+  // No more pop-ups on their phones.
+  const pushCall = calls.find((c) => /DELETE FROM push_tokens/.test(c.sql));
+  assert.deepEqual(pushCall.params, ["caretaker-uid-1"]);
 });
 
 test("removeCaretaker — approving a pending leave request notifies with reason leaveApproved", async () => {
   const linked = { ...CARETAKER_ROW, caretaker_uid: "caretaker-uid-1", leave_request_status: "pending" };
   const calls = queuePool([
     { rows: [linked] },
+    {}, // signed out everywhere: their push devices removed
     { rows: [{ farm_name: "Green Valley Farm" }] },
     {},
   ]);

@@ -85,6 +85,9 @@ export function ForgotPasswordPage() {
         <p className="mb-4 text-sm leading-relaxed text-neutral-500">
           If an account exists with that email, we&apos;ve sent a password reset link.
         </p>
+        <p data-testid="reset-check-spam" className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          {t('authCheckSpam')}
+        </p>
         <Button fullWidth onClick={() => navigate('/login')}>
           Back to Sign In
         </Button>

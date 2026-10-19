@@ -15,6 +15,11 @@ export interface AuthContextValue {
   signIn: (email: string, password: string) => Promise<void>
   signUp: (params: SignUpParams) => Promise<void>
   sendReset: (email: string) => Promise<void>
+  /** Sends (again) the "verify your email" link to the signed-in user. */
+  sendVerification: () => Promise<void>
+  /** Re-reads the signed-in user (after they clicked the link); true when
+   *  their email is now verified. */
+  checkVerified: () => Promise<boolean>
   signOutUser: () => Promise<void>
   /** Updates the display name in both Firebase Auth and the Firestore profile. */
   updateDisplayName: (displayName: string) => Promise<void>

@@ -6,6 +6,7 @@ import { TextField } from '../ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
 import { StillNeeded } from '../ui/FormNotes'
+import { EmailVerificationStatus, EmailVerifiedTag } from '../layout/VerifyEmailBanner'
 
 interface AccountSettingsModalProps {
   onClose: () => void
@@ -74,13 +75,20 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
         />
 
         <TextField
-          label={t('emailLabel')}
+          label={
+            <>
+              {t('emailLabel')}
+              <EmailVerifiedTag />
+            </>
+          }
           type="email"
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           hint={emailChanged ? t('verificationLinkHint') : undefined}
         />
+        {/* Verified? (the top bar's buttons, always here) */}
+        {!emailChanged && <EmailVerificationStatus />}
 
         {emailChanged && (
           <TextField

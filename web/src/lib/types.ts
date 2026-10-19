@@ -442,6 +442,10 @@ export interface Caretaker {
    *  there is no linked account yet to read a name from. */
   name: string
   status: CaretakerStatus
+  /** The email they log in with (null until they join). */
+  loginEmail?: string | null
+  /** Whether that email is verified (null: unknown). */
+  emailVerified?: boolean | null
   leaveRequest: CaretakerLeaveRequest | null
   invitedAt: string | null
   joinedAt: string | null

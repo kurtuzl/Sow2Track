@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
   CalendarDays,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -13,6 +14,7 @@ import {
   Edit,
   Plus,
   RotateCcw,
+  KeyRound,
   Lock,
   StickyNote,
   Shield,
@@ -38,6 +40,7 @@ import { canBeAssessed } from '../../lib/taskSowEligibility'
 import { completableFromOf } from '../../lib/vaccinationTimeline'
 import { useSowStages } from '../../hooks/useSowStages'
 import { useLanguage } from '../../hooks/useLanguage'
+import { AuthContext } from '../../context/auth-context'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { PlanWork } from '../../lib/ownerWork'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
@@ -187,8 +190,25 @@ export function CaretakerDetailsModal({
   onPlanChanged,
 }: Props) {
   const { t } = useLanguage()
+  // Optional: only where someone is signed in (the details also open in tests).
+  const sendReset = useContext(AuthContext)?.sendReset
   const navigate = useNavigate()
   const stageOf = useSowStages(breedings)
+  // "Send reset link": once a minute at most.
+  const [resetCooldown, setResetCooldown] = useState(false)
+  async function sendResetLink() {
+    const email = caretaker.loginEmail
+    if (!email || !sendReset || resetCooldown) return
+    setResetCooldown(true)
+    window.setTimeout(() => setResetCooldown(false), 60_000)
+    try {
+      await sendReset(email)
+      toast.success(t('ctResetLinkSent', { email }))
+    } catch (error) {
+      setResetCooldown(false)
+      toast.error(error instanceof Error ? error.message : t('genericError'))
+    }
+  }
   const today = getTodayString()
   const [editingTask, setEditingTask] = useState<Task | null>(null)
   const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null)
@@ -645,12 +665,38 @@ export function CaretakerDetailsModal({
                 {caretaker.name}
               </h2>
             </div>
-            <p className="truncate text-xs text-neutral-500">
+            <p className="flex min-w-0 items-center gap-1.5 text-xs text-neutral-500">
               <span className="sr-only">{t('caretakerDetailsTitle')} · </span>
-              {caretaker.email}
-              {caretaker.joinedAt && ` · ${t('joinedLabel', { date: formatDate(caretaker.joinedAt) })}`}
+              <span className="truncate">{caretaker.loginEmail || caretaker.email}</span>
+              {/* Verified: "Forgot password" reaches them. */}
+              {caretaker.emailVerified != null && (
+                <span
+                  data-testid="details-email-verified"
+                  className={`flex flex-shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                    caretaker.emailVerified ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-800'
+                  }`}
+                >
+                  {caretaker.emailVerified && <Check className="size-2.5" aria-hidden="true" />}
+                  {t(caretaker.emailVerified ? 'ctEmailVerified' : 'ctEmailNotVerified')}
+                </span>
+              )}
+              {caretaker.joinedAt && (
+                <span className="flex-shrink-0">· {t('joinedLabel', { date: formatDate(caretaker.joinedAt) })}</span>
+              )}
             </p>
           </div>
+          {/* Forgot password: the same reset email they'd get themselves. */}
+          {caretaker.loginEmail && sendReset && (
+            <CtButton
+              data-testid="details-send-reset"
+              onClick={() => void sendResetLink()}
+              disabled={resetCooldown}
+              title={t('ctSendResetLinkTitle')}
+            >
+              <KeyRound />
+              <span className="hidden md:inline">{t('ctSendResetLink')}</span>
+            </CtButton>
+          )}
           <CtButton variant="danger" data-testid="details-remove" onClick={onRemove} title={t('removeCaretakerTitle')}>
             <UserX />
             <span className="hidden md:inline">{t('ctRemoveCaretaker')}</span>

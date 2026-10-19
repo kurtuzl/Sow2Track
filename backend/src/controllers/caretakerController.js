@@ -74,20 +74,27 @@ const isActiveOnAnotherFarm = (candidates, farmId) =>
 // assigned_to rather than querying per caretaker) — omitted entirely
 // (undefined) when a caller doesn't need it, so single-caretaker action
 // responses (invite/remove/etc.) stay exactly as small as before.
-const serializeCaretaker = async (row, assignedSows) => {
+const serializeCaretaker = async (row, assignedSows, verifiedByUid) => {
   let name = row.email;
+  let loginEmail = null;
   if (row.caretaker_uid) {
     const { rows: userRows } = await pool.query(
       `SELECT display_name, email FROM users WHERE uid = $1`,
       [row.caretaker_uid]
     );
     name = userRows[0]?.display_name || row.email;
+    loginEmail = userRows[0]?.email || null;
   }
   return {
     id: row.id,
     farmId: row.farm_id ?? null,
     ownerId: row.owner_id,
     email: row.email,
+    // The email they log in with (may differ from the invited one if they
+    // changed it), and whether it's verified — for the Owner's "Send reset
+    // link" (null: not joined yet / unknown).
+    loginEmail,
+    ...(verifiedByUid ? { emailVerified: verifiedByUid.get(row.caretaker_uid) ?? null } : {}),
     name,
     status: row.status || "pending",
     // No farrowing-permission flag anymore: assigning a sow makes this
@@ -107,6 +114,41 @@ const serializeCaretaker = async (row, assignedSows) => {
     joinedAt: toISO(row.joined_at),
     createdAt: toISO(row.created_at),
   };
+};
+
+// Firebase Auth (loaded only when used — never in tests).
+const firebaseAuth = () => require("../config/firebase").auth;
+
+/** uid → whether their login email is verified (Firebase). Unknown on any
+ *  error — never blocks the list. */
+const emailVerifiedOf = async (uids) => {
+  const out = new Map();
+  if (uids.length === 0 || process.env.NODE_TEST_CONTEXT) return out;
+  try {
+    for (let i = 0; i < uids.length; i += 100) {
+      const { users } = await firebaseAuth().getUsers(uids.slice(i, i + 100).map((uid) => ({ uid })));
+      for (const u of users) out.set(u.uid, u.emailVerified === true);
+    }
+  } catch (error) {
+    console.error("emailVerifiedOf:", error.message || error);
+  }
+  return out;
+};
+
+/** Removed from the farm: signed out on every phone (within the hour, when
+ *  their sign-in next refreshes) and no more push pop-ups. Best-effort. */
+const signOutEverywhere = async (uid) => {
+  try {
+    await pool.query(`DELETE FROM push_tokens WHERE user_uid = $1`, [uid]);
+  } catch (error) {
+    console.error("signOutEverywhere (push):", error.message || error);
+  }
+  if (process.env.NODE_TEST_CONTEXT) return;
+  try {
+    await firebaseAuth().revokeRefreshTokens(uid);
+  } catch (error) {
+    console.error("signOutEverywhere (auth):", error.message || error);
+  }
 };
 
 // GET /api/caretakers — every caretaker relationship on the request's active
@@ -130,8 +172,9 @@ const listCaretakers = async (req, res) => {
       sowsByCaretaker.set(sow.assigned_to, list);
     }
 
+    const verifiedByUid = await emailVerifiedOf(rows.map((r) => r.caretaker_uid).filter(Boolean));
     const caretakers = (
-      await Promise.all(rows.map((row) => serializeCaretaker(row, sowsByCaretaker.get(row.id) || [])))
+      await Promise.all(rows.map((row) => serializeCaretaker(row, sowsByCaretaker.get(row.id) || [], verifiedByUid)))
     ).sort((a, b) => (b.invitedAt || "").localeCompare(a.invitedAt || ""));
     res.json({ success: true, caretakers });
   } catch (error) {
@@ -460,6 +503,7 @@ const removeCaretaker = async (req, res) => {
     });
 
     if (caretakerUid) {
+      await signOutEverywhere(caretakerUid);
       try {
         const { rows: farmRows } = await pool.query(`SELECT farm_name FROM farms WHERE id = $1`, [farmId]);
         const farmName = farmRows[0]?.farm_name ?? null;

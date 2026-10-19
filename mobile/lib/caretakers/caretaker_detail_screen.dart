@@ -14,6 +14,7 @@ import '../models/sow.dart';
 import '../models/task.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
+import '../state/auth_controller.dart';
 import '../state/breeding_controller.dart';
 import '../state/caretaker_controller.dart';
 import '../state/sow_controller.dart';
@@ -685,7 +686,7 @@ class _Header extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       [
-                        caretaker.email,
+                        caretaker.loginEmail ?? caretaker.email,
                         if (caretaker.joinedAt != null)
                           context.t('joinedLabel', {
                             'date': DateFormat('MMM d, yyyy').format(caretaker.joinedAt!.toLocal()),
@@ -695,10 +696,38 @@ class _Header extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
                     ),
+                    // Verified: "Forgot password" reaches them.
+                    if (caretaker.emailVerified != null) ...[
+                      const SizedBox(height: 3),
+                      Container(
+                        key: const Key('detailsEmailVerified'),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: caretaker.emailVerified! ? AppColors.emerald50 : AppColors.amber50,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          context.t(caretaker.emailVerified! ? 'ctEmailVerified' : 'ctEmailNotVerified'),
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: caretaker.emailVerified! ? AppColors.emerald700 : AppColors.amber800,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
-              const SizedBox(width: 8),
+              // Forgot password: the same reset email they'd get themselves.
+              if (caretaker.loginEmail != null)
+                IconButton(
+                  key: const Key('detailsSendReset'),
+                  onPressed: () => _sendResetLink(context, caretaker.loginEmail!),
+                  tooltip: context.t('ctSendResetLink'),
+                  icon: const LucideIcon(Lucide.keyRound, size: 20, color: AppColors.emerald700),
+                ),
+              const SizedBox(width: 4),
               OutlinedButton.icon(
                 key: const Key('detailsRemove'),
                 onPressed: onRemove,
@@ -1423,7 +1452,12 @@ class _RemoveDialogState extends State<_RemoveDialog> {
             point(Lucide.lock, context.t('ctRemoveAccess')),
             point(Lucide.clipboardList, context.t('ctRemoveTasksBack', {'n': widget.openTasks})),
             point(Lucide.baby, context.t('ctRemoveSowsFree', {'n': widget.farrowings})),
-            const SizedBox(height: 4),
+            point(Lucide.logOut, context.t('ctRemoveSignedOut')),
+            Text(
+              context.t('ctRemoveReinviteHint'),
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+            ),
+            const SizedBox(height: 8),
             Text(
               context.t('ctRemoveCantUndo'),
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.red700),
@@ -1464,5 +1498,24 @@ class _RemoveDialogState extends State<_RemoveDialog> {
         ),
       ),
     );
+  }
+}
+
+/// "Send reset link" (once a minute at most): the same password reset email
+/// the caretaker would get from "Forgot password".
+DateTime? _lastResetSent;
+Future<void> _sendResetLink(BuildContext context, String email) async {
+  final now = DateTime.now();
+  if (_lastResetSent != null && now.difference(_lastResetSent!) < const Duration(minutes: 1)) {
+    showSnack(context, context.tRead('verifyEmailTooSoon'), isError: true);
+    return;
+  }
+  _lastResetSent = now;
+  try {
+    await context.read<AuthController>().sendPasswordResetEmail(email);
+    if (context.mounted) showSnack(context, context.tRead('ctResetLinkSent', {'email': email}));
+  } catch (error) {
+    _lastResetSent = null;
+    if (context.mounted) showSnack(context, describeError(error), isError: true);
   }
 }

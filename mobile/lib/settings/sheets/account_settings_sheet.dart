@@ -10,6 +10,7 @@ import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/auth_controller.dart';
 import '../../shared/widgets/form_notes.dart';
+import '../../shared/widgets/verify_email_banner.dart';
 
 /// Figma Make `AccountSettingsModal`, scoped to Phase 1: Name (editable) +
 /// Email (editable, via Firebase's verification-link flow). Change Password
@@ -120,7 +121,13 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
           decoration: const InputDecoration(hintText: 'Your name'),
         ),
         const SizedBox(height: 16),
-        _Label(context.t('emailLabel')),
+        Row(
+          children: [
+            _Label(context.t('emailLabel')),
+            const SizedBox(width: 8),
+            const EmailVerifiedTag(),
+          ],
+        ),
         const SizedBox(height: 6),
         TextField(
           controller: _email,
@@ -132,6 +139,11 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
             helperMaxLines: 2,
           ),
         ),
+        // Verified? (the top bar's buttons, always here)
+        if (!_emailChanged) ...[
+          const SizedBox(height: 10),
+          const EmailVerificationStatus(),
+        ],
         if (_emailChanged) ...[
           const SizedBox(height: 16),
           PasswordField(

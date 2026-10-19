@@ -3,6 +3,7 @@ import {
   EmailAuthProvider,
   onAuthStateChanged,
   reauthenticateWithCredential,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
@@ -69,10 +70,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           displayName,
           role: 'Owner',
         })
+
+        // 4. "Verify your email" — a typo is caught now, not when they're
+        // locked out. Never blocks sign-up (a reminder shows until done).
+        await sendEmailVerification(credential.user).catch(() => {})
       },
 
       async sendReset(email) {
         await sendPasswordResetEmail(auth, email)
+      },
+
+      async sendVerification() {
+        if (!auth.currentUser) throw new Error('You must be signed in to do that.')
+        await sendEmailVerification(auth.currentUser)
+      },
+
+      async checkVerified() {
+        if (!auth.currentUser) return false
+        await auth.currentUser.reload()
+        setRefreshTick((tick) => tick + 1)
+        return auth.currentUser.emailVerified
       },
 
       async signOutUser() {

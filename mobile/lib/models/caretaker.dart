@@ -61,6 +61,8 @@ class Caretaker {
     this.createdAt,
     this.canManageCare = false,
     this.canDecidePregnancy = false,
+    this.loginEmail,
+    this.emailVerified,
   });
 
   /// Decide Pregnancy (Responsibilities): may Confirm Pregnant / mark
@@ -75,6 +77,12 @@ class Caretaker {
   final String id;
   final String ownerId;
   final String email;
+
+  /// The email they log in with (null until they join).
+  final String? loginEmail;
+
+  /// Whether that email is verified (null: unknown).
+  final bool? emailVerified;
 
   /// The caretaker's own account display name once linked — falls back to
   /// [email] server-side (`serializeCaretaker`), so this is never empty.
@@ -113,6 +121,8 @@ class Caretaker {
         id: json['id'] as String? ?? '',
         ownerId: json['ownerId'] as String? ?? '',
         email: json['email'] as String? ?? '',
+        loginEmail: json['loginEmail'] as String?,
+        emailVerified: json['emailVerified'] as bool?,
         name: (json['name'] as String?) ?? (json['email'] as String? ?? ''),
         status: CaretakerStatus.fromWire(json['status'] as String?),
         invitedAt: json['invitedAt'] is String

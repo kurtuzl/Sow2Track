@@ -45,6 +45,7 @@ import 'state/sow_controller.dart';
 import 'state/task_controller.dart';
 import 'state/vaccination_controller.dart';
 import 'services/push_service.dart';
+import 'shared/widgets/verify_email_banner.dart';
 import 'notifications/notification_center_sheet.dart' show openNotificationCenterSheet;
 import 'caretakers/notifications/caretaker_notification_center_sheet.dart' show openCaretakerNotificationCenterSheet;
 
@@ -429,6 +430,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
               theme: theme,
               navigatorKey: _caretakerNavigatorKey,
               navigatorObservers: [caretakerRouteObserver],
+              builder: (context, child) => VerifyEmailGate(child: child ?? const SizedBox.shrink()),
               home: const CaretakerRootScreen(),
             );
           }
@@ -448,6 +450,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
             debugShowCheckedModeBanner: false,
             theme: theme,
             routerConfig: router,
+            builder: (context, child) => VerifyEmailGate(child: child ?? const SizedBox.shrink()),
           );
         },
       ),

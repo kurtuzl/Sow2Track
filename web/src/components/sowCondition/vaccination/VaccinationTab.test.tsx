@@ -231,6 +231,8 @@ const AUTH_VALUE: AuthContextValue = {
   updateDisplayName: vi.fn(),
   changePassword: vi.fn(),
   updateEmail: vi.fn(),
+        sendVerification: vi.fn(),
+        checkVerified: vi.fn(),
 }
 
 /** The picked sow (Select Sow's value). */

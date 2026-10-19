@@ -60,6 +60,11 @@ class AuthService {
         farmName: farmName,
       );
     }
+    // "Verify your email" — a typo is caught now, not when they're locked
+    // out. Never blocks sign-up (a reminder shows until done).
+    try {
+      await _auth.currentUser?.sendEmailVerification();
+    } catch (_) {}
   }
 
   Future<void> sendPasswordResetEmail(String email) =>

@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
+import { VerifyEmailBanner } from './VerifyEmailBanner'
 import { FullPageSpinner } from '../FullPageSpinner'
 import { Button } from '../ui/Button'
 import { useFarm } from '../../hooks/useFarm'
@@ -15,6 +16,7 @@ export function AppLayout() {
       <Sidebar />
       <div className="ml-60 flex h-screen flex-1 flex-col overflow-hidden">
         <Topbar />
+        <VerifyEmailBanner />
         <main
           className="flex-1 overflow-y-auto [&::-webkit-scrollbar]:hidden"
           style={{ scrollbarWidth: 'none' }}

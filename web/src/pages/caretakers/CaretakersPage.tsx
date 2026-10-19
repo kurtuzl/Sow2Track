@@ -501,7 +501,12 @@ export function CaretakersPage() {
               <span aria-hidden="true" className="mt-2 size-1.5 flex-shrink-0 rounded-full bg-red-400" />
               {t('ctRemoveSowsFree', { n: farrowingCount(removingCaretaker) })}
             </li>
+            <li className="flex gap-2">
+              <span aria-hidden="true" className="mt-2 size-1.5 flex-shrink-0 rounded-full bg-red-400" />
+              {t('ctRemoveSignedOut')}
+            </li>
           </ul>
+          <p className="mt-3 text-xs text-neutral-500">{t('ctRemoveReinviteHint')}</p>
           <p className="mt-3 text-sm font-semibold text-red-700">{t('ctRemoveCantUndo')}</p>
           <label className="mt-3 block text-sm text-neutral-700">
             {t('ctRemoveTypeName', { name: removingCaretaker.name })}

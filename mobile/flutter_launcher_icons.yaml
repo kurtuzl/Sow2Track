@@ -1,0 +1,12 @@
+# Phone app icon — the same logo as the website (assets/Logo.png).
+# Re-make the icons after changing the logo: dart run flutter_launcher_icons
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/Logo.png"
+  min_sdk_android: 21
+  # Newer Android cuts icons into circles / rounded squares: the pig sits
+  # inside the safe area on the logo's own green.
+  adaptive_icon_background: "#156D53"
+  adaptive_icon_foreground: "assets/Logo.png"
+  adaptive_icon_foreground_inset: 16

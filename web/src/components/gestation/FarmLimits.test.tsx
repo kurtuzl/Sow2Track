@@ -8,7 +8,7 @@ import { FarrowingResultModal } from './FarrowingResultModal'
 import { BreedingFormModal } from './BreedingFormModal'
 import { LanguageContext } from '../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
-import { formatDisplayDate, getTodayString } from '../../lib/dates'
+import { getTodayString } from '../../lib/dates'
 import { addDaysToDate } from '../../lib/vaccinationTimeline'
 import { farrowingDayIssue } from '../../lib/gestation'
 import * as breedingsApi from '../../lib/api/breedings'
@@ -131,8 +131,9 @@ describe('New Breeding — after her last farrowing', () => {
     fireEvent.change(screen.getByLabelText(new RegExp(en.breedingDate)), { target: { value: `${m}${d}${y}` } })
     fireEvent.change(sowSelect, { target: { value: 's1' } })
     fireEvent.change(boarSelect, { target: { value: 'bo1' } })
+    // Picking her clears that date: Create says to pick one, in red.
     fireEvent.submit(sowSelect.closest('form')!)
-    expect(toast.error).toHaveBeenCalledWith(t('breedingAfterFarrowing', { date: formatDisplayDate(lastFarrowing, 'en') }))
+    expect(screen.getByText(en.pickBreedingDate)).toBeTruthy()
     expect(breedingsApi.breedingApi.create).not.toHaveBeenCalled()
   })
 })

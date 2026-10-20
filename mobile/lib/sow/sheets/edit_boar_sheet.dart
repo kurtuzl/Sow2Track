@@ -11,6 +11,7 @@ import '../../state/boar_controller.dart';
 import 'add_boar_sheet.dart';
 import '../../shared/widgets/form_notes.dart';
 import '../widgets/identification_fields.dart';
+import '../../shared/widgets/highlight_frame.dart';
 
 /// Figma `pages/SowProfile.tsx` → `EditBoarModal` → `PATCH /api/boars/:id`. Same
 /// fields as Add Boar (no Register Single/Multiple toggle). Mirrors
@@ -63,6 +64,9 @@ class _EditBoarFormState extends State<_EditBoarForm> {
 
   bool _saving = false;
 
+  /// Save was pressed: what's missing shows in red.
+  bool _tried = false;
+
   @override
   void dispose() {
     _boarId.dispose();
@@ -75,7 +79,13 @@ class _EditBoarFormState extends State<_EditBoarForm> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    // Everything that needs fixing turns red at once; the sheet goes to the
+    // first.
+    setState(() => _tried = true);
+    if (!_formKey.currentState!.validate()) {
+      goToFirstProblem(context);
+      return;
+    }
 
     // "Other" saves the typed text as the actual breed — never the literal
     // word "Other".
@@ -104,6 +114,7 @@ class _EditBoarFormState extends State<_EditBoarForm> {
       if (!mounted) return;
       Navigator.of(context).pop();
       showSnack(context, context.tRead('boarUpdatedSuccess'));
+      JustDone.mark([JustDone.boar(widget.boar.id)], context.tRead('flashUpdated'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -151,11 +162,11 @@ class _EditBoarFormState extends State<_EditBoarForm> {
             takenIds: taken,
           ),
           const SizedBox(height: 24),
-          StillNeeded(items: missing),
+          StillNeeded(items: missing, tried: _tried),
           PrimaryButton(
             label: context.t('saveChanges'),
             loading: _saving,
-            onPressed: missing.isNotEmpty || taken.contains(typed.toLowerCase()) ? null : _submit,
+            onPressed: _submit,
           ),
         ],
       ),

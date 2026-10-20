@@ -7,6 +7,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
 import { getMyProfile, updateMyProfile } from '../../lib/api/users'
 import { StillNeeded } from '../ui/FormNotes'
+import { useFormCheck } from '../../hooks/useFormCheck'
 import { EmailVerificationStatus, EmailVerifiedTag } from '../layout/VerifyEmailBanner'
 
 interface AccountSettingsModalProps {
@@ -53,17 +54,17 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
   const phoneChanged = phone.trim() !== savedPhone
   const recoveryChanged = recoveryEmail.trim().toLowerCase() !== savedRecovery.toLowerCase()
 
+  // What needs fixing — red on its field once Save is pressed.
+  const check = useFormCheck()
+  const problems = {
+    name: !name.trim() && t('nameRequired'),
+    password: emailChanged && !emailPassword && t('enterPasswordForEmailChange'),
+  }
+
   async function handleSaveAccount(event: FormEvent) {
     event.preventDefault()
+    if (!check.passes(Object.values(problems))) return
     const trimmedName = name.trim()
-    if (!trimmedName) {
-      toast.error(t('nameRequired'))
-      return
-    }
-    if (emailChanged && !emailPassword) {
-      toast.error(t('enterPasswordForEmailChange'))
-      return
-    }
 
     setSavingAccount(true)
     try {
@@ -104,6 +105,7 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
           required
           value={name}
           onChange={(e) => setName(e.target.value)}
+          error={check.show(problems.name)}
         />
 
         <TextField
@@ -152,6 +154,7 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
             value={emailPassword}
             onChange={(e) => setEmailPassword(e.target.value)}
             hint={t('requiredToConfirmEmailChange')}
+            error={check.show(problems.password)}
           />
         )}
 
@@ -161,14 +164,9 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
               ...(name.trim() ? [] : [t('fullNameLabel')]),
               ...(emailChanged && !emailPassword ? [t('currentPasswordLabel')] : []),
             ]}
+            tried={check.tried}
           />
-          <Button
-            type="submit"
-            fullWidth
-            size="lg"
-            loading={savingAccount}
-            disabled={!name.trim() || (emailChanged && !emailPassword)}
-          >
+          <Button type="submit" fullWidth size="lg" loading={savingAccount}>
             {t('saveChanges')}
           </Button>
         </ModalFooter>

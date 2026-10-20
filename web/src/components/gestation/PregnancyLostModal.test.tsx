@@ -60,9 +60,12 @@ describe('PregnancyLostModal', () => {
     const onSave = renderModal(breeding(50))
     fireEvent.click(screen.getByText(en.lostReasonOther))
     const save = screen.getByTestId('pregnancy-lost-save') as HTMLButtonElement
-    expect(save.disabled).toBe(true)
+    // No note yet: red under the box, nothing saved.
+    fireEvent.click(save)
+    expect(screen.getByText(en.writeWhatHappened)).toBeTruthy()
+    expect(onSave).not.toHaveBeenCalled()
     fireEvent.change(screen.getByTestId('lost-note'), { target: { value: ' Injured in the pen ' } })
-    expect(save.disabled).toBe(false)
+    expect(screen.queryByText(en.writeWhatHappened)).toBeNull()
     fireEvent.click(save)
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith({ lostDate: getTodayString(), reason: 'other', note: 'Injured in the pen' }),

@@ -11,6 +11,7 @@ import '../../state/sow_controller.dart';
 import 'add_sow_sheet.dart';
 import '../../shared/widgets/form_notes.dart';
 import '../widgets/identification_fields.dart';
+import '../../shared/widgets/highlight_frame.dart';
 
 /// Figma `modals/EditSowModal.tsx` → `PATCH /api/sows/:id`. Same fields as Add
 /// Sow (no Register Single/Multiple toggle).
@@ -65,6 +66,9 @@ class _EditSowFormState extends State<_EditSowForm> {
 
   bool _saving = false;
 
+  /// Save was pressed: what's missing shows in red.
+  bool _tried = false;
+
   @override
   void dispose() {
     _sowId.dispose();
@@ -78,7 +82,13 @@ class _EditSowFormState extends State<_EditSowForm> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    // Everything that needs fixing turns red at once; the sheet goes to the
+    // first.
+    setState(() => _tried = true);
+    if (!_formKey.currentState!.validate()) {
+      goToFirstProblem(context);
+      return;
+    }
 
     int? previousGestationDays;
     if (_hasPreviousGestation) {
@@ -128,6 +138,7 @@ class _EditSowFormState extends State<_EditSowForm> {
       if (!mounted) return;
       Navigator.of(context).pop();
       showSnack(context, context.tRead('sowUpdatedSuccess'));
+      JustDone.mark([JustDone.sow(widget.sow.id)], context.tRead('flashUpdated'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -182,11 +193,11 @@ class _EditSowFormState extends State<_EditSowForm> {
             previousGestationDays: _previousGestationDays,
           ),
           const SizedBox(height: 24),
-          StillNeeded(items: missing),
+          StillNeeded(items: missing, tried: _tried),
           PrimaryButton(
             label: context.t('updateSow'),
             loading: _saving,
-            onPressed: missing.isNotEmpty || taken.contains(typed.toLowerCase()) ? null : _submit,
+            onPressed: _submit,
           ),
         ],
       ),

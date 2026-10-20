@@ -32,6 +32,7 @@ import 'widgets/leave_request_card.dart';
 import 'widgets/recent_activity_card.dart';
 import '../shared/widgets/lucide_icons.dart';
 import '../tasks/widgets/task_stat_cards.dart';
+import '../shared/widgets/highlight_frame.dart';
 
 /// Owner-side Caretaker management — Figma `Caretaker.tsx`'s structure:
 /// Header -> Recent Activity -> Pending Invitations (hidden when empty) ->
@@ -274,13 +275,16 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
             _SectionTitle(context.t('pendingInvitationsTitle')),
             const SizedBox(height: 12),
             for (final caretaker in c.pending) ...[
-              PendingCaretakerCard(
-                caretaker: caretaker,
-                busy: _busy.contains(caretaker.id),
-                farmName:
-                    context.watch<FarmController>().currentFarm?.name ?? '',
-                onResend: () => _resend(c, caretaker),
-                onCancel: () => _cancel(c, caretaker),
+              HighlightFrame(
+                markKey: JustDone.invite(caretaker.email),
+                child: PendingCaretakerCard(
+                  caretaker: caretaker,
+                  busy: _busy.contains(caretaker.id),
+                  farmName:
+                      context.watch<FarmController>().currentFarm?.name ?? '',
+                  onResend: () => _resend(c, caretaker),
+                  onCancel: () => _cancel(c, caretaker),
+                ),
               ),
               const SizedBox(height: 12),
             ],

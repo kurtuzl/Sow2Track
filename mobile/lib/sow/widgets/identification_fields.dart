@@ -4,6 +4,7 @@ import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import '../../shared/widgets/pig_icons.dart';
+import '../../shared/widgets/form_notes.dart';
 
 /// How the farm tells a sow / boar apart — same as Web and the server. The ID
 /// itself is `Sow.tagId` / `Boar.boarNumber`.
@@ -124,9 +125,13 @@ class IdentificationFields extends StatelessWidget {
     required this.enabled,
     this.takenIds = const {},
     this.editing = false,
+    this.idTypeError,
   });
 
   final bool boar;
+
+  /// "Choose how you identify them" — red, after Save was pressed.
+  final String? idTypeError;
 
   /// Null: not chosen yet (a new one), or not set yet (registered before).
   final String? idType;
@@ -154,15 +159,19 @@ class IdentificationFields extends StatelessWidget {
       children: [
         _label(context, context.t(boar ? 'idHowBoar' : 'idHowSow')),
         const SizedBox(height: 6),
-        Row(
-          children: [
-            for (final type in idTypes) ...[
-              if (type != idTypes.first) const SizedBox(width: 8),
-              Expanded(child: _choice(context, type)),
+        ProblemSpot(
+          on: idTypeError != null,
+          child: Row(
+            children: [
+              for (final type in idTypes) ...[
+                if (type != idTypes.first) const SizedBox(width: 8),
+                Expanded(child: _choice(context, type)),
+              ],
             ],
-          ],
+          ),
         ),
-        if (editing && idType == null) ...[
+        FieldError(idTypeError),
+        if (editing && idType == null && idTypeError == null) ...[
           const SizedBox(height: 6),
           Text(
             context.t('idTypeNotSetHint'),
@@ -241,7 +250,11 @@ class IdentificationFields extends StatelessWidget {
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(
-          color: on ? AppColors.emerald500 : AppColors.neutral200,
+          color: on
+              ? AppColors.emerald500
+              : idTypeError != null
+              ? AppColors.red500
+              : AppColors.neutral200,
         ),
       ),
       child: InkWell(

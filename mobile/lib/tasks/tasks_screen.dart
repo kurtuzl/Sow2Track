@@ -39,6 +39,7 @@ import 'widgets/task_stat_cards.dart';
 import 'widgets/task_due_line.dart' show heatTaskWindowOf;
 import '../pregnancy_check/heat_task_screen.dart';
 import '../shared/widgets/lucide_icons.dart';
+import '../shared/widgets/highlight_frame.dart';
 
 enum _Filter { all, dueToday, missing, upcoming, completed }
 
@@ -225,7 +226,7 @@ class _TasksScreenState extends State<TasksScreen> {
         (w is PlanWork ? TaskCategory.vaccination : TaskCategory.heatCheck);
   }
 
-  Future<void> _togglePlan(VaccinationRecord record) async {
+  Future<void> _togglePlan(VaccinationRecord record, [OwnerWork? work]) async {
     final plans = context.read<VaccinationController?>();
     if (plans == null) return;
     setState(() => _busy.add(record.id));
@@ -234,6 +235,7 @@ class _TasksScreenState extends State<TasksScreen> {
         await plans.undo(record);
       } else {
         await plans.complete(record);
+        if (mounted && work != null) _showDone(work: work);
       }
       if (mounted) {
         showSnack(
@@ -249,7 +251,7 @@ class _TasksScreenState extends State<TasksScreen> {
   }
 
   /// "Record as done" on her own care from a cycle that ended.
-  Future<void> _recordDone(VaccinationRecord record) async {
+  Future<void> _recordDone(VaccinationRecord record, [OwnerWork? work]) async {
     final plans = context.read<VaccinationController?>();
     if (plans == null) return;
     final day = await showRecordDoneSheet(context, record);
@@ -257,6 +259,7 @@ class _TasksScreenState extends State<TasksScreen> {
     setState(() => _busy.add(record.id));
     try {
       await plans.recordDone(record, day);
+      if (mounted && work != null) _showDone(work: work);
       if (mounted) showSnack(context, context.tRead('recordMarkedDone'));
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
@@ -304,9 +307,48 @@ class _TasksScreenState extends State<TasksScreen> {
     );
   }
 
+  /// New task(s): All, each outlined with "✓ Just added".
+  Future<void> _createTask() async {
+    final ids = await openCreateTaskSheet(context);
+    if (!mounted || ids.isEmpty) return;
+    setState(() {
+      _filter = _Filter.all;
+      _categoryFilter = null;
+    });
+    JustDone.mark(ids.map(JustDone.task), context.tRead('flashJustAdded'));
+  }
+
+  /// Ticked off just now: still listed, ticked with "✓ Done", for a moment
+  /// — then it leaves (same as Web).
+  final Map<String, Task> _lingering = {};
+  final Map<String, OwnerWork> _lingeringWork = {};
+  final Map<String, Timer> _lingerTimers = {};
+  static const _doneLinger = Duration(milliseconds: 1200);
+
+  void _showDone({Task? task, OwnerWork? work}) {
+    if (_filter == _Filter.completed) return;
+    final id = task?.id ?? work!.id;
+    setState(() {
+      if (task != null) _lingering[id] = task;
+      if (work != null) _lingeringWork[id] = work;
+    });
+    JustDone.mark([task != null ? JustDone.task(id) : JustDone.record(id)], context.tRead('flashDone'));
+    _lingerTimers[id]?.cancel();
+    _lingerTimers[id] = Timer(_doneLinger, () {
+      if (!mounted) return;
+      setState(() {
+        _lingering.remove(id);
+        _lingeringWork.remove(id);
+      });
+    });
+  }
+
   @override
   void dispose() {
     _highlightTimer?.cancel();
+    for (final t in _lingerTimers.values) {
+      t.cancel();
+    }
     super.dispose();
   }
 
@@ -432,6 +474,7 @@ class _TasksScreenState extends State<TasksScreen> {
     try {
       final updated = await c.toggleCompletion(task);
       if (!mounted) return;
+      if (updated.completed) _showDone(task: updated);
       showSnack(
         context,
         updated.completed
@@ -575,9 +618,14 @@ class _TasksScreenState extends State<TasksScreen> {
       ],
       _Filter.completed => c.completedTasks,
     };
-    if (_categoryFilter == null) return byStatus;
+    final shown = [
+      ...byStatus,
+      for (final t in _lingering.values)
+        if (_filter != _Filter.completed && !byStatus.any((x) => x.id == t.id)) t,
+    ];
+    if (_categoryFilter == null) return shown;
     return [
-      for (final t in byStatus)
+      for (final t in shown)
         if (workKindOf(t.category) == _categoryFilter) t,
     ];
   }
@@ -607,6 +655,7 @@ class _TasksScreenState extends State<TasksScreen> {
               onFilter: _setFilter,
               categoryFilter: _categoryFilter,
               onCategory: (v) => setState(() => _categoryFilter = v),
+              onCreate: _createTask,
             ),
             TaskStatCards(
               dueToday:
@@ -670,6 +719,8 @@ class _TasksScreenState extends State<TasksScreen> {
     final work = [
       for (final w in allWork)
         if (_workMatches(w)) w,
+      for (final w in _lingeringWork.values)
+        if (_filter != _Filter.completed && !allWork.any((x) => x.id == w.id && _workMatches(x))) w,
     ];
     if (tasks.isEmpty && work.isEmpty) return _EmptyState(filter: _filter);
 
@@ -769,7 +820,10 @@ class _TasksScreenState extends State<TasksScreen> {
             if (item.work case final w?) ...[
               KeyedSubtree(
                 key: w.id == _highlightedTaskId ? _highlightedTaskKey : null,
-                child: AnimatedContainer(
+                child: HighlightFrame(
+                  markKey: JustDone.record(w.id),
+                  radius: 18,
+                  child: AnimatedContainer(
                   key: Key('workHighlight-${w.id}'),
                   duration: const Duration(milliseconds: 700),
                   curve: Curves.easeOut,
@@ -787,7 +841,7 @@ class _TasksScreenState extends State<TasksScreen> {
                     work: w,
                     busy: w is PlanWork && _busy.contains(w.record.id),
                     onTogglePlan: () {
-                      if (w is PlanWork) _togglePlan(w.record);
+                      if (w is PlanWork) _togglePlan(w.record, w);
                     },
                     onEditPlan: () {
                       if (w is PlanWork) {
@@ -825,16 +879,20 @@ class _TasksScreenState extends State<TasksScreen> {
                     },
                     onOpen: () => _openWork(w),
                     onRecordDone: w is PlanWork
-                        ? () => _recordDone(w.record)
+                        ? () => _recordDone(w.record, w)
                         : null,
                   ),
+                ),
                 ),
               ),
               const SizedBox(height: 12),
             ] else if (item.task case final task?) ...[
               KeyedSubtree(
                 key: task.id == _highlightedTaskId ? _highlightedTaskKey : null,
-                child: AnimatedContainer(
+                child: HighlightFrame(
+                  markKey: JustDone.task(task.id),
+                  radius: 18,
+                  child: AnimatedContainer(
                   duration: const Duration(milliseconds: 700),
                   curve: Curves.easeOut,
                   decoration: BoxDecoration(
@@ -868,6 +926,7 @@ class _TasksScreenState extends State<TasksScreen> {
                     notNeeded: _heatNotNeeded(task),
                   ),
                 ),
+                ),
               ),
               const SizedBox(height: 12),
             ],
@@ -886,9 +945,11 @@ class _Header extends StatelessWidget {
     required this.onFilter,
     required this.categoryFilter,
     required this.onCategory,
+    required this.onCreate,
   });
 
   final TaskController controller;
+  final VoidCallback onCreate;
 
   /// My care work items (plans / heat checks), counted with the tasks.
   final int extraActive;
@@ -958,7 +1019,7 @@ class _Header extends StatelessWidget {
                     fontWeight: FontWeight.w500,
                   ),
                 ),
-                onPressed: () => openCreateTaskSheet(context),
+                onPressed: onCreate,
                 icon: const LucideIcon(Lucide.plus, size: 16),
                 label: Text(context.t('newTask')),
               ),

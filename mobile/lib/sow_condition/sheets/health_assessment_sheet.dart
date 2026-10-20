@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
+import '../../i18n/t.dart';
+import '../../shared/widgets/highlight_frame.dart';
 import '../../models/assessment_recheck.dart';
 import '../../models/breeding.dart';
 import '../../models/health_assessment.dart';
@@ -34,7 +36,10 @@ Future<void> openHealthAssessmentSheet(
     save: (id, text) => assessments.updateAssessment(id, actionTaken: text),
   );
   if (!go || !context.mounted) return;
-  return showModalBottomSheet<void>(
+  // Saved: once the sheet (with her result) closes, her card is outlined.
+  var made = false;
+  final tag = context.tRead('flashSaved');
+  await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: AppColors.white,
@@ -67,6 +72,7 @@ Future<void> openHealthAssessmentSheet(
             tasks?.load(silent: true);
             tasks?.loadCaretakerManagement(silent: true);
           }
+          made = true;
           return saved;
         },
         resultBuilder: (saved) => AssessmentViewBody(
@@ -85,4 +91,5 @@ Future<void> openHealthAssessmentSheet(
       );
     },
   );
+  if (made) JustDone.mark([JustDone.sow(sow.id)], tag);
 }

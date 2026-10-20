@@ -4,6 +4,7 @@ import '../../core/app_colors.dart';
 import '../../core/assessment_rules.dart';
 import '../../i18n/t.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../../shared/widgets/form_notes.dart';
 
 /// The Health Assessment v2 checklist (Owner and Caretaker, new and edit):
 /// short sections, one tap per answer. Level questions take one answer; sign
@@ -19,7 +20,11 @@ class AssessmentChecklist extends StatefulWidget {
     this.daysAfterFarrowing,
     this.enabled = true,
     this.onChanged,
+    this.showMissing = false,
   });
+
+  /// Submit was pressed with questions left: those turn red.
+  final bool showMissing;
 
   /// Edited in place; [onChanged] is called after every change.
   final ChecklistForm form;
@@ -57,7 +62,8 @@ class _AssessmentChecklistState extends State<AssessmentChecklist> {
     _changed();
   }
 
-  Widget _chip(String testKey, String label, bool selected, VoidCallback onTap, {required bool multi}) {
+  Widget _chip(String testKey, String label, bool selected, VoidCallback onTap,
+      {required bool multi, bool missing = false}) {
     return InkWell(
       key: Key(testKey),
       borderRadius: BorderRadius.circular(12),
@@ -67,7 +73,14 @@ class _AssessmentChecklistState extends State<AssessmentChecklist> {
         decoration: BoxDecoration(
           color: selected ? AppColors.emerald50 : AppColors.white,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: selected ? AppColors.emerald600 : AppColors.neutral200, width: 1.5),
+          border: Border.all(
+            color: selected
+                ? AppColors.emerald600
+                : missing
+                ? AppColors.red500
+                : AppColors.neutral200,
+            width: 1.5,
+          ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -98,10 +111,13 @@ class _AssessmentChecklistState extends State<AssessmentChecklist> {
 
   Widget _question(ChecklistQuestion q, int number) {
     final list = q.multi ? widget.form.list(q.key) : null;
+    final missing = widget.showMissing && (q.multi ? list == null : widget.form.single(q.key).isEmpty);
     return Padding(
       key: Key('q-${q.key}'),
       padding: const EdgeInsets.only(bottom: 16),
-      child: Column(
+      child: ProblemSpot(
+        on: missing,
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -134,18 +150,20 @@ class _AssessmentChecklistState extends State<AssessmentChecklist> {
             children: q.multi
                 ? [
                     _chip('opt-${q.key}-none', context.t('optNoneSeen'), list != null && list.isEmpty,
-                        () => _toggle(q.key, null), multi: true),
+                        () => _toggle(q.key, null), multi: true, missing: missing),
                     for (final o in q.options)
                       _chip('opt-${q.key}-${o.value}', context.t(o.labelKey), list?.contains(o.value) ?? false,
-                          () => _toggle(q.key, o.value), multi: true),
+                          () => _toggle(q.key, o.value), multi: true, missing: missing),
                   ]
                 : [
                     for (final o in q.options)
                       _chip('opt-${q.key}-${o.value}', context.t(o.labelKey), widget.form.single(q.key) == o.value,
-                          () => _setSingle(q.key, o.value), multi: false),
+                          () => _setSingle(q.key, o.value), multi: false, missing: missing),
                   ],
           ),
+          FieldError(missing ? context.t('answerThis') : null),
         ],
+      ),
       ),
     );
   }

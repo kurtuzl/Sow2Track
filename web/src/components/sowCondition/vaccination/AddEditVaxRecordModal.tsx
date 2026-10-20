@@ -17,6 +17,7 @@ import { completableFromOf, timingLabelOf, slotDateRangeOf, SOW_COLS, PIGLET_COL
 import type { Caretaker, VaccinationCategory, VaccinationRecord, VaccinationRecordType } from '../../../lib/types'
 import { CATEGORY_ORDER, CATEGORY_STYLES } from './categoryStyles'
 import { StillNeeded } from '../../ui/FormNotes'
+import { goToFirstProblem } from '../../../hooks/useFormCheck'
 import { slotRecommendations } from '../../../lib/vaccinationRecommendations'
 
 interface CreateModeProps {
@@ -164,6 +165,8 @@ export function AddEditVaxRecordModal(props: Props) {
   const [completionNotes, setCompletionNotes] = useState(existing?.completionNotes ?? '')
   const [submitting, setSubmitting] = useState(false)
   const [nameError, setNameError] = useState<string | undefined>()
+  // A planned date before today (the pickers stop it; a typed one can't).
+  const [dateError, setDateError] = useState<string | undefined>()
   // One-tap recommendations for the slot that was clicked ("+ Add").
   const slotRecs =
     props.mode === 'create' && props.timingKey ? slotRecommendations(props.type, props.timingKey) : []
@@ -207,6 +210,7 @@ export function AddEditVaxRecordModal(props: Props) {
     event.preventDefault()
     if (!name.trim()) {
       setNameError(t('recordNameRequired'))
+      requestAnimationFrame(goToFirstProblem)
       return
     }
     setNameError(undefined)
@@ -214,7 +218,8 @@ export function AddEditVaxRecordModal(props: Props) {
     // overdue record keeps its unchanged date when only its name/notes change.
     const plannedDate = props.mode === 'create' ? (isCompleted ? '' : scheduledDate) : props.record.completed ? '' : scheduledDate
     if (plannedDate && plannedDate < today && plannedDate !== existing?.scheduledDate) {
-      toast.error(t('vaxPastPlanError'))
+      setDateError(t('vaxPastPlanError'))
+      requestAnimationFrame(goToFirstProblem)
       return
     }
     setSubmitting(true)
@@ -453,9 +458,13 @@ export function AddEditVaxRecordModal(props: Props) {
             <DateField
               label={t('scheduledDateLabel')}
               value={scheduledDate}
-              onChange={setScheduledDate}
+              onChange={(d) => {
+                setScheduledDate(d)
+                setDateError(undefined)
+              }}
               minDate={planMinDate}
               maxDate={slotRange.maxDate}
+              error={dateError}
             />
             <p className="mt-1.5 text-[11px] text-neutral-400">
               {t('vaxDateRangeHelper', { min: formatShortDate(planMinDate), max: formatShortDate(slotRange.maxDate) })}
@@ -471,8 +480,12 @@ export function AddEditVaxRecordModal(props: Props) {
           <DateField
             label={t('scheduledDateLabel')}
             value={scheduledDate}
-            onChange={setScheduledDate}
+            onChange={(d) => {
+              setScheduledDate(d)
+              setDateError(undefined)
+            }}
             minDate={isEdit && existing?.scheduledDate && existing.scheduledDate < today ? existing.scheduledDate : today}
+            error={dateError}
           />
         )}
 
@@ -565,8 +578,8 @@ export function AddEditVaxRecordModal(props: Props) {
 
         {/* 10. Save */}
         <ModalFooter>
-          <StillNeeded items={name.trim() ? [] : [t('recordNameLabel')]} />
-          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={!name.trim()}>
+          <StillNeeded items={name.trim() ? [] : [t('recordNameLabel')]} tried={Boolean(nameError)} />
+          <Button type="submit" fullWidth size="lg" loading={submitting}>
             {t('save')}
           </Button>
         </ModalFooter>

@@ -437,7 +437,8 @@ void main() {
   testWidgets('the form has no Action Taken: a live result preview, then Submit (enabled without it)', (tester) async {
     await _pump(tester, const CaretakerTasksScreen());
     await _tapCircle(tester, 'Health Assessment - AYUN');
-    expect(_submitButton(tester).onPressed, isNull); // questions not answered yet
+    // Questions not answered yet: no result to preview.
+    expect(_inSheet(find.byKey(const Key('assessmentRiskPreview'))), findsNothing);
     await _answerAllNormal(tester);
 
     expect(_inSheet(find.byKey(const Key('assessmentRiskPreview'))), findsOneWidget);
@@ -831,7 +832,6 @@ void main() {
 
     // A NEW assessment: nothing carried over from the previous one.
     expect(_inSheet(find.byKey(const Key('assessmentRiskPreview'))), findsNothing);
-    expect(_submitButton(tester).onPressed, isNull);
     expect(_inSheet(find.text('Routine check.')), findsNothing);
 
     // The previous assessment doesn't complete the task; nothing was saved by opening it.

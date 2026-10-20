@@ -21,6 +21,7 @@ import '../../shared/widgets/form_notes.dart';
 import '../../core/vaccination_recommendations.dart';
 import 'farrowing_day_plan.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../../shared/widgets/highlight_frame.dart';
 
 /// Opens the "Add Record" sheet — Mobile port of Web's
 /// `AddEditVaxRecordModal` in create mode. [timingKey] set = opened from a
@@ -391,6 +392,7 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
   Future<void> _submit() async {
     if (_name.text.trim().isEmpty) {
       setState(() => _nameError = context.tRead('recordNameRequired'));
+      goToFirstProblem(context);
       return;
     }
     // Backstop for the pickers' minDate (the server enforces it too). An
@@ -480,6 +482,7 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
         context,
         context.tRead(_isEdit ? 'recordUpdatedSuccess' : 'recordSavedSuccess'),
       );
+      JustDone.mark([JustDone.record(saved.id)], context.tRead(_isEdit ? 'flashUpdated' : 'flashJustAdded'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -615,18 +618,21 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
       const SizedBox(height: 10),
       _Label('${context.t('recordNameLabel')} *'),
       const SizedBox(height: 6),
-      TextField(
-        controller: _name,
-        enabled: !_saving,
-        textCapitalization: TextCapitalization.sentences,
-        textInputAction: TextInputAction.next,
-        decoration: InputDecoration(
-          hintText: context.t('recordNamePlaceholder'),
-          errorText: _nameError,
+      ProblemSpot(
+        on: _nameError != null,
+        child: TextField(
+          controller: _name,
+          enabled: !_saving,
+          textCapitalization: TextCapitalization.sentences,
+          textInputAction: TextInputAction.next,
+          decoration: InputDecoration(
+            hintText: context.t('recordNamePlaceholder'),
+            errorText: _nameError,
+          ),
+          onChanged: (_) {
+            if (_nameError != null) setState(() => _nameError = null);
+          },
         ),
-        onChanged: (_) {
-          if (_nameError != null) setState(() => _nameError = null);
-        },
       ),
       // This slot's recommendations — tap to fill the name and category.
       if (_isSlot && !widget.recordGiven && _slotRecs.isNotEmpty) ...[
@@ -981,11 +987,14 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                StillNeeded(items: [if (_name.text.trim().isEmpty) context.t('recordNameLabel')]),
+                StillNeeded(
+                  items: [if (_name.text.trim().isEmpty) context.t('recordNameLabel')],
+                  tried: _nameError != null,
+                ),
                 PrimaryButton(
                   label: context.t('save'),
                   loading: _saving,
-                  onPressed: _name.text.trim().isEmpty ? null : _submit,
+                  onPressed: _submit,
                 ),
               ],
             ),

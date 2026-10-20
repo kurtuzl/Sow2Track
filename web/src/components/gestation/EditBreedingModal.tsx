@@ -7,7 +7,8 @@ import { DateField } from '../ui/DateField'
 import { breedingApi } from '../../lib/api/breedings'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
 import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate, lastFarrowingOf } from '../../lib/gestation'
-import { FieldNote } from '../ui/FormNotes'
+import { FieldError, FieldNote } from '../ui/FormNotes'
+import { REQUIRED_MARK, selectClass } from '../../lib/formStyles'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, VaccinationRecord } from '../../lib/types'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
@@ -19,9 +20,6 @@ import { BreedingEditNotes } from './EditConsequences'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { AlertCircle } from 'lucide-react'
 import { movedToast } from './movedToast'
-
-const SELECT_CLASS =
-  'block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500'
 
 interface EditBreedingModalProps {
   breeding: Breeding
@@ -51,6 +49,8 @@ export function EditBreedingModal({
   const latestBreedingDate =
     breeding.farrowingDate && breeding.farrowingDate < today ? breeding.farrowingDate : today
   const [boarId, setBoarId] = useState(breeding.boarId)
+  // Saved with no boar: red under it until one is picked.
+  const [boarError, setBoarError] = useState('')
   const [notes, setNotes] = useState(breeding.notes)
   const [submitting, setSubmitting] = useState(false)
 
@@ -134,7 +134,7 @@ export function EditBreedingModal({
   async function handleSubmit(event: FormEvent | null, confirmed = false) {
     event?.preventDefault()
     if (!boarId) {
-      toast.error(t('selectBoarError'))
+      setBoarError(t('selectBoarError'))
       return
     }
     // Something to look at (amber): ask once.
@@ -230,7 +230,7 @@ export function EditBreedingModal({
         <div>
           <label
             htmlFor={boarSelectId}
-            className="mb-1.5 block text-sm font-medium text-neutral-700"
+            className={`mb-1.5 block text-sm font-medium text-neutral-700 ${REQUIRED_MARK}`}
           >
             {t('selectBoar')}
           </label>
@@ -238,8 +238,12 @@ export function EditBreedingModal({
             id={boarSelectId}
             required
             value={boarId}
-            onChange={(e) => setBoarId(e.target.value)}
-            className={SELECT_CLASS}
+            onChange={(e) => {
+              setBoarId(e.target.value)
+              setBoarError('')
+            }}
+            aria-invalid={boarError ? true : undefined}
+            className={selectClass(boarError)}
           >
             <option value="">{t('chooseBoar')}</option>
             {boarOptions.map((boar) => (
@@ -252,6 +256,7 @@ export function EditBreedingModal({
               <option value={unknownBoar}>{unknownBoar}</option>
             )}
           </select>
+          <FieldError error={boarError} />
         </div>
 
         <TextArea

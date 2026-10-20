@@ -11,6 +11,7 @@ import { StillNeeded } from '../../components/ui/FormNotes'
 import { ModalFooter } from '../../components/ui/Modal'
 import { useTakenIds } from '../../hooks/useTakenIds'
 import { IdentificationFields } from '../../components/sows/IdentificationFields'
+import { useFormCheck } from '../../hooks/useFormCheck'
 
 // "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
 // or hybrid animal is entered via "Other" (e.g. "Duroc × Landrace").
@@ -69,7 +70,15 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
     ...(typedId || !form.idType ? [] : [t('boarIdLabel')]),
     ...(form.breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
   ]
-  const blocked = idTaken || weightBad || missing.length > 0
+  // What needs fixing — red on its field once Save is pressed (a used ID
+  // is red right away).
+  const check = useFormCheck()
+  const problems = {
+    idType: !form.idType && t('pickIdType'),
+    boarNumber: form.idType && !typedId ? t('boarIdRequired') : idTaken && t('idAlreadyUsed', { id: typedId }),
+    otherBreed: form.breed === OTHER_BREED && !otherBreedText.trim() && t('pleaseEnterBreed'),
+    weight: weightBad && t('weightPositive'),
+  }
 
   function update<K extends keyof BoarRegistrationInput>(
     key: K,
@@ -87,41 +96,19 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
   function resetFields() {
     setForm((prev) => ({ ...EMPTY, idType: prev.idType }))
     setOtherBreedText('')
+    check.reset()
   }
 
   /** Validates and creates one boar. Returns it on success, `null` on failure
    *  (a toast has already been shown). */
   async function create(): Promise<Boar | null> {
-    const boarNumber = form.boarNumber.trim()
-    if (!form.idType) {
-      toast.error(t('idTypeNotSetHint'))
-      return null
-    }
-    if (!boarNumber) {
-      toast.error(t('boarIdRequired'))
-      return null
-    }
-    if (form.weight !== '' && Number(form.weight) <= 0) {
-      toast.error(t('weightPositive'))
-      return null
-    }
-
-    // Instant check against IDs added earlier this session (the backend also
+    // A used ID includes ones added earlier this session (the backend also
     // rejects duplicates with a 409 + the same message).
-    if (
-      addedThisSession.some((n) => n.toLowerCase() === boarNumber.toLowerCase())
-    ) {
-      toast.error(t('boarIdExists'))
-      return null
-    }
-
+    if (!check.passes(Object.values(problems))) return null
+    const boarNumber = form.boarNumber.trim()
     // "Other" saves the typed text as the actual breed — never the literal
     // word "Other".
     const breed = form.breed === OTHER_BREED ? otherBreedText.trim() : form.breed
-    if (form.breed === OTHER_BREED && !breed) {
-      toast.error(t('pleaseEnterBreed'))
-      return null
-    }
 
     setSubmitting(true)
     try {
@@ -240,7 +227,8 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
           onIdType={(type) => update('idType', type)}
           idValue={form.boarNumber}
           onIdValue={(value) => update('boarNumber', value)}
-          idError={idTaken ? t('idAlreadyUsed', { id: typedId }) : undefined}
+          idError={idTaken ? t('idAlreadyUsed', { id: typedId }) : check.show(problems.boarNumber)}
+          idTypeError={check.show(problems.idType)}
           looks={form.looks ?? ''}
           onLooks={(value) => update('looks', value)}
           pen={form.pen ?? ''}
@@ -276,6 +264,7 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
             value={otherBreedText}
             onChange={(e) => setOtherBreedText(e.target.value)}
             placeholder={t('enterBreedName')}
+            error={check.show(problems.otherBreed)}
           />
         )}
 
@@ -292,6 +281,7 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
           value={form.weight}
           onChange={(e) => update('weight', e.target.value)}
           placeholder="200"
+          error={check.show(problems.weight)}
         />
 
         <TextArea
@@ -303,14 +293,14 @@ export function BoarRegistrationForm({ onSaved, onDone }: BoarRegistrationFormPr
         />
 
         <ModalFooter>
-          <StillNeeded items={missing} />
+          <StillNeeded items={missing} tried={check.tried} />
           {mode === 'single' ? (
-            <Button type="submit" loading={submitting} fullWidth size="lg" disabled={blocked}>
+            <Button type="submit" loading={submitting} fullWidth size="lg">
               {t('add')} {t('boar')}
             </Button>
           ) : (
             <div className="flex gap-3">
-              <Button type="submit" loading={submitting} fullWidth size="lg" disabled={blocked}>
+              <Button type="submit" loading={submitting} fullWidth size="lg">
                 {t('saveAndAddAnother')}
               </Button>
               <Button

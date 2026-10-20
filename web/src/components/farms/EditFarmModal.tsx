@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 import { useFarm } from '../../hooks/useFarm'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Farm } from '../../lib/types'
-import { StillNeeded } from '../ui/FormNotes'
+import { FieldError, StillNeeded } from '../ui/FormNotes'
 import { FarmIcon } from '../icons/FarmIcon'
 
 interface Props {
@@ -26,12 +26,14 @@ export function EditFarmModal({ farm, onClose }: Props) {
     description: farm.description,
   })
   const [submitting, setSubmitting] = useState(false)
+  // Saved with no name: red under it until one is typed.
+  const [nameError, setNameError] = useState('')
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     const name = form.name.trim()
     if (!name) {
-      toast.error(t('farmNameRequired'))
+      setNameError(t('farmNameRequired'))
       return
     }
     setSubmitting(true)
@@ -84,11 +86,16 @@ export function EditFarmModal({ farm, onClose }: Props) {
                 type="text"
                 required
                 value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className={FIELD}
+                onChange={(e) => {
+                  setForm({ ...form, name: e.target.value })
+                  setNameError('')
+                }}
+                aria-invalid={nameError ? true : undefined}
+                className={nameError ? FIELD.replace('border-neutral-300', 'border-red-400') : FIELD}
                 placeholder="e.g. Main Farm"
               />
             </div>
+            <FieldError error={nameError} />
           </div>
 
           <div>
@@ -146,7 +153,7 @@ export function EditFarmModal({ farm, onClose }: Props) {
             </div>
           </div>
 
-          <StillNeeded items={form.name.trim() ? [] : [t('farmNameLabel')]} />
+          <StillNeeded items={form.name.trim() ? [] : [t('farmNameLabel')]} tried={Boolean(nameError)} />
           <div className="flex gap-3 pt-2">
             <button
               type="button"
@@ -157,7 +164,7 @@ export function EditFarmModal({ farm, onClose }: Props) {
             </button>
             <button
               type="submit"
-              disabled={submitting || !form.name.trim()}
+              disabled={submitting}
               className="flex-1 rounded-xl bg-emerald-600 py-3.5 font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {t('saveChanges')}

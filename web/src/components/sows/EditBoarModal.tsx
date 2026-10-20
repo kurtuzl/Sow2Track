@@ -8,6 +8,7 @@ import { boarApi } from '../../lib/api/boars'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar } from '../../lib/types'
 import { StillNeeded } from '../ui/FormNotes'
+import { useFormCheck } from '../../hooks/useFormCheck'
 import { useTakenIds } from '../../hooks/useTakenIds'
 import { IdentificationFields } from './IdentificationFields'
 import type { IdType } from '../../lib/identification'
@@ -53,27 +54,23 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
   const takenIds = useTakenIds('boar', boar.id)
   const idTaken = Boolean(boarNumber.trim()) && takenIds.has(boarNumber.trim().toLowerCase())
   const weightBad = weight !== '' && Number(weight) <= 0
+  // What needs fixing — red on its field once Save is pressed (a used ID
+  // is red right away).
+  const check = useFormCheck()
+  const problems = {
+    boarNumber: !boarNumber.trim() ? t('boarIdRequired') : idTaken && t('idAlreadyUsed', { id: boarNumber.trim() }),
+    otherBreed: breed === OTHER_BREED && !otherBreedText.trim() && t('pleaseEnterBreed'),
+    weight: weightBad && t('weightPositive'),
+  }
   const [notes, setNotes] = useState(boar.notes)
   const [submitting, setSubmitting] = useState(false)
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (!boarNumber.trim()) {
-      toast.error(t('boarIdRequired'))
-      return
-    }
-    if (weight !== '' && Number(weight) <= 0) {
-      toast.error(t('weightPositive'))
-      return
-    }
-
+    if (!check.passes(Object.values(problems))) return
     // "Other" saves the typed text as the actual breed — never the literal
     // word "Other".
     const finalBreed = breed === OTHER_BREED ? otherBreedText.trim() : breed
-    if (breed === OTHER_BREED && !finalBreed) {
-      toast.error(t('pleaseEnterBreed'))
-      return
-    }
 
     setSubmitting(true)
     try {
@@ -107,7 +104,7 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
           onIdType={setIdType}
           idValue={boarNumber}
           onIdValue={setBoarNumber}
-          idError={idTaken ? t('idAlreadyUsed', { id: boarNumber.trim() }) : undefined}
+          idError={idTaken ? t('idAlreadyUsed', { id: boarNumber.trim() }) : check.show(problems.boarNumber)}
           looks={looks}
           onLooks={setLooks}
           pen={pen}
@@ -143,6 +140,7 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
             value={otherBreedText}
             onChange={(e) => setOtherBreedText(e.target.value)}
             placeholder={t('enterBreedName')}
+            error={check.show(problems.otherBreed)}
           />
         )}
 
@@ -159,6 +157,7 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
           value={weight}
           onChange={(e) => setWeight(e.target.value)}
           placeholder="200"
+          error={check.show(problems.weight)}
         />
 
         <TextArea
@@ -175,14 +174,9 @@ export function EditBoarModal({ boar, onClose, onUpdated }: EditBoarModalProps) 
               ...(boarNumber.trim() ? [] : [t('boarId')]),
               ...(breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
             ]}
+            tried={check.tried}
           />
-          <Button
-            type="submit"
-            loading={submitting}
-            fullWidth
-            size="lg"
-            disabled={!boarNumber.trim() || idTaken || weightBad || (breed === OTHER_BREED && !otherBreedText.trim())}
-          >
+          <Button type="submit" loading={submitting} fullWidth size="lg">
             {t('saveChanges')}
           </Button>
         </ModalFooter>

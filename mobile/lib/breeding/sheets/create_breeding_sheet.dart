@@ -20,6 +20,7 @@ import '../../shared/widgets/form_notes.dart';
 import '../../core/litter_care.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import '../../core/vaccination_timeline.dart' show vaxAddDays, vaxDaysBetween;
+import '../../shared/widgets/highlight_frame.dart';
 
 const _standardGestationDays = 114;
 
@@ -129,6 +130,9 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
   String _breedingDate = todayString();
   bool _saving = false;
 
+  /// Create was pressed: what's missing shows in red.
+  bool _tried = false;
+
   @override
   void initState() {
     super.initState();
@@ -160,14 +164,12 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
   }
 
   Future<void> _submit(List<Sow> availableSows) async {
-    if (!_formKey.currentState!.validate() ||
-        _sowId == null ||
-        _boarId == null) {
-      if (_sowId == null) {
-        showSnack(context, context.tRead('selectSowError'), isError: true);
-      } else if (_boarId == null) {
-        showSnack(context, context.tRead('selectBoarError'), isError: true);
-      }
+    // Everything that needs fixing turns red at once; the sheet goes to the
+    // first.
+    setState(() => _tried = true);
+    final formOk = _formKey.currentState!.validate();
+    if (!formOk || _sowId == null || _boarId == null || _breedingDate.isEmpty) {
+      goToFirstProblem(context);
       return;
     }
     final sow = availableSows.firstWhere((s) => s.id == _sowId);
@@ -209,6 +211,8 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
       if (!mounted) return;
       Navigator.of(context).pop();
       showSnack(context, context.tRead('breedingRecordedMessage'));
+      // She waits for her Day 18 check: Awaiting Check, outlined.
+      JustDone.mark([JustDone.sow(sow.id)], context.tRead('flashJustAdded'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -251,6 +255,8 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
     ];
     return Form(
       key: _formKey,
+      // After Save: each red message goes as soon as it is fixed.
+      autovalidateMode: _tried ? AutovalidateMode.always : AutovalidateMode.disabled,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -263,6 +269,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
               initialValue: _sowId,
               isExpanded: true,
               decoration: InputDecoration(hintText: context.t('chooseSow')),
+              validator: (v) => v == null ? context.tRead('selectSowError') : null,
               items: [
                 for (final s in available)
                   DropdownMenuItem(
@@ -344,6 +351,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
               // Starts the day after her last farrowing.
               minDate: _minBreedingDate(context),
               onChanged: (v) => setState(() => _breedingDate = v),
+              errorText: _tried && _breedingDate.isEmpty ? context.t('pickBreedingDate') : null,
             ),
           if (pickedSow != null &&
               block == null &&
@@ -392,6 +400,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
                 initialValue: _boarId,
                 isExpanded: true,
                 decoration: InputDecoration(hintText: context.t('chooseBoar')),
+                validator: (v) => v == null ? context.tRead('selectBoarError') : null,
                 items: [
                   for (final b in boars)
                     DropdownMenuItem(
@@ -417,16 +426,17 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
             ),
           ],
           const SizedBox(height: 24),
-          if (block?.reason != 'STILL_NURSING') StillNeeded(items: missing),
+          if (block?.reason != 'STILL_NURSING') StillNeeded(items: missing, tried: _tried),
           PrimaryButton(
             label: context.t('createBreeding'),
             loading: _saving,
             onPressed:
                 available.isEmpty ||
                     boars.isEmpty ||
-                    missing.isNotEmpty ||
                     dateTooEarly ||
-                    block != null
+                    block != null ||
+                    // No date can be right yet (she farrowed today).
+                    (canBreedFrom != null && canBreedFrom.compareTo(today) > 0)
                 ? null
                 : () => _submit(available),
           ),

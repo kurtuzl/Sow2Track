@@ -26,13 +26,23 @@ export function RecordDoneModal({
   const [date, setDate] = useState(
     record.scheduledDate && record.scheduledDate <= today ? record.scheduledDate : today,
   )
+  // Pressed with no date: red under it.
+  const [tried, setTried] = useState(false)
   return (
     <Modal open onClose={onClose} title={t('vaxRecordAsDoneTitle', { name: record.name })}>
       <div className="space-y-4 p-6">
         <p className="text-sm text-neutral-600">{t('vaxRecordAsDoneHint')}</p>
-        <DateField label={t('vaxRecordAsDoneDate')} value={date} onChange={setDate} minDate={minDate} maxDate={today} />
+        <DateField
+          label={t('vaxRecordAsDoneDate')}
+          required
+          value={date}
+          onChange={setDate}
+          minDate={minDate}
+          maxDate={today}
+          error={tried && !date ? t('pickDate') : undefined}
+        />
         <ModalFooter>
-          <Button fullWidth size="lg" loading={busy} disabled={!date} onClick={() => onSave(date)}>
+          <Button fullWidth size="lg" loading={busy} onClick={() => (date ? onSave(date) : setTried(true))}>
             {t('vaxRecordAsDone')}
           </Button>
         </ModalFooter>

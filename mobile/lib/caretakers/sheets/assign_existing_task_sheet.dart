@@ -16,6 +16,8 @@ import '../../shared/widgets/sow_stage_chip.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/task_controller.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../../shared/widgets/highlight_frame.dart';
+import '../../shared/widgets/form_notes.dart';
 
 /// Assigns one or more already-existing, unassigned tasks to [caretaker] by
 /// PATCHing each task's `assignedTo`. Only tasks that are both unassigned
@@ -46,6 +48,9 @@ class _AssignExistingTaskFormState extends State<_AssignExistingTaskForm> {
   final Set<String> _selected = {};
   bool _saving = false;
 
+  /// Pressed with nothing picked: said in red above the button.
+  bool _nonePicked = false;
+
   @override
   void initState() {
     super.initState();
@@ -59,7 +64,10 @@ class _AssignExistingTaskFormState extends State<_AssignExistingTaskForm> {
       c.tasks.where((t) => t.assignedTo == null && !t.completed).toList();
 
   Future<void> _submit(List<Task> assignable) async {
-    if (_selected.isEmpty) return;
+    if (_selected.isEmpty) {
+      setState(() => _nonePicked = true);
+      return;
+    }
     setState(() => _saving = true);
     try {
       final controller = context.read<TaskController>();
@@ -68,6 +76,7 @@ class _AssignExistingTaskFormState extends State<_AssignExistingTaskForm> {
       }
       if (!mounted) return;
       Navigator.of(context).pop();
+      JustDone.mark(_selected.map(JustDone.task), context.tRead('flashAssigned'));
       showSnack(
         context,
         _selected.length > 1
@@ -172,12 +181,17 @@ class _AssignExistingTaskFormState extends State<_AssignExistingTaskForm> {
             ),
           ),
         const SizedBox(height: 16),
+        if (_nonePicked && _selected.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: FieldError(context.t('pickAtLeastOneTask')),
+          ),
         PrimaryButton(
           label: _selected.length > 1
               ? context.t('assignSelectedTasks', {'n': _selected.length})
               : context.t('assignSelectedTask'),
           loading: _saving,
-          onPressed: _selected.isEmpty ? null : () => _submit(assignable),
+          onPressed: () => _submit(assignable),
         ),
       ],
     );

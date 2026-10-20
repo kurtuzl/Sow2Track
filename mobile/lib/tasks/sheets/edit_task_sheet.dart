@@ -19,6 +19,7 @@ import '../widgets/task_form_fields.dart';
 import '../widgets/vax_plan_task.dart';
 import 'sow_task_edit_sheet.dart';
 import '../../shared/widgets/form_notes.dart';
+import '../../shared/widgets/highlight_frame.dart';
 
 /// Figma Make `EditTaskModal` → `PATCH /api/tasks/:id`. Same fields as Create,
 /// but a single Related Sow dropdown (an edit applies to one task record).
@@ -67,6 +68,9 @@ class _EditTaskFormState extends State<_EditTaskForm> {
       widget.task.dueTime.isEmpty ? '09:00' : widget.task.dueTime;
   bool _saving = false;
 
+  /// Save was pressed: what's missing shows in red.
+  bool _tried = false;
+
   /// A changed date / time: not today at a time that has already passed.
   bool get _pastTime =>
       (_dueDate != widget.task.dueDate || _dueTime != (widget.task.dueTime.isEmpty ? '09:00' : widget.task.dueTime)) &&
@@ -89,7 +93,11 @@ class _EditTaskFormState extends State<_EditTaskForm> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    setState(() => _tried = true);
+    if (!_formKey.currentState!.validate()) {
+      goToFirstProblem(context);
+      return;
+    }
     setState(() => _saving = true);
     try {
       await context.read<TaskController>().updateTask(
@@ -105,6 +113,7 @@ class _EditTaskFormState extends State<_EditTaskForm> {
       if (!mounted) return;
       Navigator.of(context).pop();
       showSnack(context, context.tRead('taskUpdatedSuccess'));
+      JustDone.mark([JustDone.task(widget.task.id)], context.tRead('flashUpdated'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -119,6 +128,8 @@ class _EditTaskFormState extends State<_EditTaskForm> {
 
     return Form(
       key: _formKey,
+      // After Save: each red message goes as soon as it is fixed.
+      autovalidateMode: _tried ? AutovalidateMode.always : AutovalidateMode.disabled,
       // Early warnings: re-checked as you type.
       onChanged: () => setState(() {}),
       child: Column(
@@ -223,12 +234,11 @@ class _EditTaskFormState extends State<_EditTaskForm> {
             const SizedBox(height: 8),
             FieldNote(key: const Key('taskPastTime'), tone: NoteTone.error, text: context.t('pickLaterTime')),
           ],
-          StillNeeded(items: [if (_title.text.trim().isEmpty) context.t('taskTitleLabel')]),
+          StillNeeded(tried: _tried, items: [if (_title.text.trim().isEmpty) context.t('taskTitleLabel')]),
           PrimaryButton(
             label: context.t('updateTask'),
             loading: _saving,
-            onPressed: _title.text.trim().isEmpty ||
-                    (_dueDate != widget.task.dueDate && _dueDate.compareTo(todayString()) < 0) ||
+            onPressed: (_dueDate != widget.task.dueDate && _dueDate.compareTo(todayString()) < 0) ||
                     _pastTime
                 ? null
                 : _submit,

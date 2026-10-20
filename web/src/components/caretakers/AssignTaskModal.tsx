@@ -18,6 +18,7 @@ import { ownerHeatWork, ownerPlanWork, type HeatWork, type PlanWork } from '../.
 import { SowStageChip } from '../sows/SowStageChip'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Caretaker, Task, Sow } from '../../lib/types'
+import { FieldError } from '../ui/FormNotes'
 
 interface Props {
   /** The farm's sows — to show each item's sow and her stage. */
@@ -123,7 +124,14 @@ export function AssignTaskModal({ caretaker, sows = [], onClose, onAssigned }: P
     })
   }
 
+  // Pressed with nothing picked: say so in red, right above the button.
+  const [nonePicked, setNonePicked] = useState(false)
+
   async function handleAssign() {
+    if (selectedIds.length === 0) {
+      setNonePicked(true)
+      return
+    }
     const chosen = items.filter((it) => selectedIds.includes(it.id))
     if (chosen.length === 0) return
     setSubmitting(true)
@@ -253,12 +261,12 @@ export function AssignTaskModal({ caretaker, sows = [], onClose, onAssigned }: P
               </div>
             )}
 
+            <FieldError error={nonePicked && selectedIds.length === 0 && t('pickAtLeastOneTask')} testId="give-none-picked" />
             <Button
               type="button"
               fullWidth
               size="lg"
               loading={submitting}
-              disabled={selectedIds.length === 0}
               onClick={() => void handleAssign()}
             >
               {t('assignSelectedButton', { name: caretaker.name, n: selectedIds.length })}

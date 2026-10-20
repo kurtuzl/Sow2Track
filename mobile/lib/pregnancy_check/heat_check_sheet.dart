@@ -5,6 +5,7 @@ import '../core/date_utils.dart';
 import '../core/pregnancy_check.dart';
 import '../i18n/t.dart';
 import '../shared/widgets/date_field.dart';
+import '../shared/widgets/form_notes.dart';
 import '../shared/widgets/lucide_icons.dart';
 import 'heat_meaning_box.dart';
 
@@ -37,13 +38,16 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
   late String _date = todayString();
   final _notes = TextEditingController();
 
+  /// Save was pressed: what's missing shows in red.
+  bool _tried = false;
+
   @override
   void dispose() {
     _notes.dispose();
     super.dispose();
   }
 
-  Widget _choice(String key, String label, bool selected, VoidCallback onTap) => InkWell(
+  Widget _choice(String key, String label, bool selected, VoidCallback onTap, {bool invalid = false}) => InkWell(
         key: Key(key),
         onTap: onTap,
         borderRadius: BorderRadius.circular(12),
@@ -52,7 +56,14 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           decoration: BoxDecoration(
             color: selected ? AppColors.emerald50 : AppColors.white,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: selected ? AppColors.emerald600 : AppColors.neutral200, width: 2),
+            border: Border.all(
+              color: selected
+                  ? AppColors.emerald600
+                  : invalid
+                  ? AppColors.red500
+                  : AppColors.neutral200,
+              width: 2,
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -89,7 +100,8 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
     final error = _method == null || _result == null
         ? null
         : checkInputError(method: _method!, checkDate: _date, breedingDate: widget.breedingDate, today: today);
-    final canSave = _method != null && _result != null && error == null;
+    final resultMissing = _tried && _result == null;
+    final methodMissing = _tried && _method == null;
     const results = [('no-heat', 'heatResultNoHeat'), ('heat', 'heatResultHeat')];
     final date = _date.isEmpty ? today : _date;
     final round = checkRoundOf(widget.breedingDate, date);
@@ -137,25 +149,35 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           padding: const EdgeInsets.only(bottom: 8),
           child: Text(context.t('heatSignsHint'), style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
         ),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final (value, key) in results)
-              _choice('heatResult-$value', context.t(key), _result == value, () => setState(() => _result = value)),
-          ],
+        ProblemSpot(
+          on: resultMissing,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (value, key) in results)
+                _choice('heatResult-$value', context.t(key), _result == value, () => setState(() => _result = value),
+                    invalid: resultMissing),
+            ],
+          ),
         ),
+        FieldError(resultMissing ? context.t('pickHeatResult') : null),
         const SizedBox(height: 16),
         // Small farms check by watching her (no ultrasound; old scan records still show).
         _label(context.t('heatCheckHowLabel')),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final m in const ['back-pressure', 'boar'])
-              _choice('heatMethod-$m', context.t(checkMethodKeys[m]!), _method == m, () => setState(() => _method = m)),
-          ],
+        ProblemSpot(
+          on: methodMissing,
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final m in const ['back-pressure', 'boar'])
+                _choice('heatMethod-$m', context.t(checkMethodKeys[m]!), _method == m, () => setState(() => _method = m),
+                    invalid: methodMissing),
+            ],
+          ),
         ),
+        FieldError(methodMissing ? context.t('pickHeatMethod') : null),
         const SizedBox(height: 16),
         DateField(
           label: context.t('heatCheckDateLabel'),
@@ -194,14 +216,22 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
         ElevatedButton(
           key: const Key('saveHeatCheck'),
           style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
-          onPressed: canSave
-              ? () => Navigator.of(context).pop((
+          // A date outside her check days already says why (red, above).
+          onPressed: error != null
+              ? null
+              : () {
+                  if (_method == null || _result == null) {
+                    setState(() => _tried = true);
+                    goToFirstProblem(context);
+                    return;
+                  }
+                  Navigator.of(context).pop((
                     method: _method!,
                     result: _result!,
                     checkDate: _date,
                     notes: _notes.text.trim(),
-                  ))
-              : null,
+                  ));
+                },
           child: Text(context.t('saveHeatCheck')),
         ),
       ],

@@ -110,7 +110,7 @@ export function HeatCheckTaskFields({
           </p>
         )}
         {error && (
-          <p role="alert" className="mt-1.5 text-xs text-red-600">
+          <p role="alert" data-invalid="true" className="mt-1.5 text-sm text-red-600">
             {error}
           </p>
         )}

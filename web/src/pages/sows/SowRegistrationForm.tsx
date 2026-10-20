@@ -10,6 +10,7 @@ import { StillNeeded } from '../../components/ui/FormNotes'
 import { ModalFooter } from '../../components/ui/Modal'
 import { useTakenIds } from '../../hooks/useTakenIds'
 import { IdentificationFields } from '../../components/sows/IdentificationFields'
+import { useFormCheck } from '../../hooks/useFormCheck'
 
 const EMPTY: SowRegistrationInput = {
   tagId: '',
@@ -66,7 +67,14 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
     ...(typedId || !form.idType ? [] : [t('sowIdLabel')]),
     ...(form.breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
   ]
-  const blocked = idTaken || missing.length > 0
+  // What needs fixing — red on its field once Save is pressed (a used ID
+  // is red right away).
+  const check = useFormCheck()
+  const problems = {
+    idType: !form.idType && t('pickIdType'),
+    tagId: form.idType && !typedId ? t('sowIdRequired') : idTaken && t('idAlreadyUsed', { id: typedId }),
+    otherBreed: form.breed === OTHER_BREED && !otherBreedText.trim() && t('pleaseEnterBreed'),
+  }
 
   function update<K extends keyof SowRegistrationInput>(
     key: K,
@@ -84,35 +92,19 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
   function resetFields() {
     setForm((prev) => ({ ...EMPTY, idType: prev.idType }))
     setOtherBreedText('')
+    check.reset()
   }
 
   /** Validates and creates one sow. Returns it on success, `null` on failure
    *  (a toast has already been shown). */
   async function create(): Promise<Sow | null> {
-    const tagId = form.tagId.trim()
-    if (!form.idType) {
-      toast.error(t('idTypeNotSetHint'))
-      return null
-    }
-    if (!tagId) {
-      toast.error(t('sowIdRequired'))
-      return null
-    }
-
-    // Instant check against IDs added earlier this session (the backend also
+    // A used ID includes ones added earlier this session (the backend also
     // rejects duplicates with a 409 + the same message).
-    if (addedThisSession.some((n) => n.toLowerCase() === tagId.toLowerCase())) {
-      toast.error(t('sowIdExists'))
-      return null
-    }
-
+    if (!check.passes(Object.values(problems))) return null
+    const tagId = form.tagId.trim()
     // "Other" saves the typed text as the actual breed — never the literal
     // word "Other".
     const breed = form.breed === OTHER_BREED ? otherBreedText.trim() : form.breed
-    if (form.breed === OTHER_BREED && !breed) {
-      toast.error(t('pleaseEnterBreed'))
-      return null
-    }
 
     setSubmitting(true)
     try {
@@ -227,7 +219,8 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
           onIdType={(type) => update('idType', type)}
           idValue={form.tagId}
           onIdValue={(value) => update('tagId', value)}
-          idError={idTaken ? t('idAlreadyUsed', { id: typedId }) : undefined}
+          idError={idTaken ? t('idAlreadyUsed', { id: typedId }) : check.show(problems.tagId)}
+          idTypeError={check.show(problems.idType)}
           looks={form.looks ?? ''}
           onLooks={(value) => update('looks', value)}
           pen={form.pen ?? ''}
@@ -263,6 +256,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
             value={otherBreedText}
             onChange={(e) => setOtherBreedText(e.target.value)}
             placeholder={t('enterBreedName')}
+            error={check.show(problems.otherBreed)}
           />
         )}
 
@@ -300,14 +294,14 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
         />
 
         <ModalFooter>
-          <StillNeeded items={missing} />
+          <StillNeeded items={missing} tried={check.tried} />
           {mode === 'single' ? (
-            <Button type="submit" loading={submitting} fullWidth size="lg" disabled={blocked}>
+            <Button type="submit" loading={submitting} fullWidth size="lg">
               {t('addSow')}
             </Button>
           ) : (
             <div className="flex gap-3">
-              <Button type="submit" loading={submitting} fullWidth size="lg" disabled={blocked}>
+              <Button type="submit" loading={submitting} fullWidth size="lg">
                 {t('saveAndAddAnother')}
               </Button>
               <Button

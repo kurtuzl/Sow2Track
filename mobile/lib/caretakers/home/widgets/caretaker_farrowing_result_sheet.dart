@@ -285,7 +285,7 @@ class _NumberField extends StatelessWidget {
           decoration: const InputDecoration(hintText: '0'),
           validator: (v) {
             final n = int.tryParse((v ?? '').trim());
-            if (n == null || n < 0) return context.t('enterANumber');
+            if (n == null || n < 0) return context.tRead('enterANumber');
             return null;
           },
         ),

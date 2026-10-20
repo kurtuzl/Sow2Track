@@ -15,6 +15,7 @@ import '../../shared/widgets/time_field.dart';
 import '../../state/task_controller.dart';
 import '../../tasks/widgets/task_form_fields.dart';
 import '../widgets/schedule_recheck.dart' show addDaysIso, recheckPresetDays;
+import '../../shared/widgets/highlight_frame.dart';
 
 /// "Plan check" / "Change" on a Health card: when, and who checks her — Me
 /// or any active caretaker (no sow assignment). One Health Assessment task (assessing her completes it):
@@ -65,6 +66,9 @@ class _PlanHealthCheckState extends State<_PlanHealthCheck> {
   String? _who;
   bool _saving = false;
 
+  /// Save was pressed: an empty date shows in red.
+  bool _tried = false;
+
   @override
   void initState() {
     super.initState();
@@ -89,6 +93,10 @@ class _PlanHealthCheckState extends State<_PlanHealthCheck> {
       ];
 
   Future<void> _save() async {
+    if (_dueDate.isEmpty) {
+      setState(() => _tried = true);
+      return;
+    }
     setState(() => _saving = true);
     final assignedTo = _who;
     final api = widget.tasks.taskApi;
@@ -114,6 +122,7 @@ class _PlanHealthCheckState extends State<_PlanHealthCheck> {
       ]);
       if (!mounted) return;
       showSnack(context, context.tRead('planCheckSaved'));
+      JustDone.mark([JustDone.sow(widget.sow.id)], context.tRead('flashSaved'));
       Navigator.of(context).pop();
     } catch (error) {
       if (!mounted) return;
@@ -185,6 +194,7 @@ class _PlanHealthCheckState extends State<_PlanHealthCheck> {
                 minDate: _today,
                 enabled: !_saving,
                 onChanged: (v) => setState(() => _dueDate = v),
+                errorText: _tried && _dueDate.isEmpty ? context.t('pickDate') : null,
               ),
             ),
             const SizedBox(width: 12),
@@ -225,7 +235,7 @@ class _PlanHealthCheckState extends State<_PlanHealthCheck> {
         const SizedBox(height: 24),
         FilledButton(
           key: const Key('planCheckSave'),
-          onPressed: _saving || _dueDate.isEmpty || _pastTime ? null : _save,
+          onPressed: _saving || _pastTime ? null : _save,
           style: FilledButton.styleFrom(
             backgroundColor: AppColors.emerald600,
             minimumSize: const Size.fromHeight(48),

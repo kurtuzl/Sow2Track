@@ -48,6 +48,7 @@ import { ARCHIVE_REASONS, ARCHIVE_REASON_KEY } from '../../lib/archiveReason'
 import { compareChronology } from '../../lib/cycles'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { IdTypeBadge } from '../../components/sows/IdentificationFields'
+import { useFlash } from '../../hooks/useFlash'
 
 // Cycle numbers: lib/cycles.ts compareChronology (when each cycle was entered,
 // breeding date as tie-breaker) — the same rule on every page. The list is
@@ -68,6 +69,7 @@ export function SowDetailsPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const { t, language } = useLanguage()
+  const flash = useFlash()
   const { user } = useAuth()
 
   const [sow, setSow] = useState<Sow | null>(null)
@@ -207,6 +209,7 @@ export function SowDetailsPage() {
   function handleUpdated(updated: Sow) {
     setSow(updated)
     setShowEdit(false)
+    flash('[data-flash-target="sow-info"]', t('flashUpdated'))
   }
 
   async function handleArchive() {
@@ -451,7 +454,7 @@ export function SowDetailsPage() {
 
       <div className="space-y-6 px-8 py-6">
         {/* Sow Information */}
-        <div className="rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm">
+        <div data-flash-target="sow-info" className="rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm">
           <h2 className="mb-4 font-semibold text-neutral-900">{t('sowInformation')}</h2>
           <div className="grid grid-cols-2 gap-4">
             <div>

@@ -16,6 +16,7 @@ import '../photo_capture.dart';
 import '../widgets/assessment_checklist.dart';
 import '../widgets/assessment_photo_field.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../../shared/widgets/form_notes.dart';
 
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -81,6 +82,9 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
   final List<String> _photos = [];
   bool _photoLoading = false;
   bool _submitting = false;
+
+  /// Submit was pressed with questions left: those turn red.
+  bool _tried = false;
   HealthAssessment? _saved;
 
   static const int _maxPhotos = 5;
@@ -179,7 +183,12 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
   bool get _complete => isChecklistComplete(_form, widget.stage);
 
   Future<void> _submit() async {
-    if (!_complete || _submitting) return;
+    if (_submitting) return;
+    if (!_complete) {
+      setState(() => _tried = true);
+      goToFirstProblem(context);
+      return;
+    }
     setState(() => _submitting = true);
     try {
       final saved = await widget.submit(
@@ -470,6 +479,7 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
           daysAfterFarrowing: l?.day,
           enabled: !_submitting,
           onChanged: () => setState(() {}),
+          showMissing: _tried,
         ),
         const SizedBox(height: 24),
         Text(
@@ -558,7 +568,7 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
           width: double.infinity,
           child: ElevatedButton(
             key: const Key('submitAssessment'),
-            onPressed: _complete && !_submitting ? _submit : null,
+            onPressed: _submitting ? null : _submit,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.emerald600,
               foregroundColor: AppColors.white,
@@ -593,7 +603,11 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
           Text(
             context.t('answerAllQuestions'),
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
+            style: TextStyle(
+              fontSize: 12,
+              color: _tried ? AppColors.red600 : AppColors.neutral400,
+              fontWeight: _tried ? FontWeight.w500 : FontWeight.w400,
+            ),
           ),
         ],
       ],

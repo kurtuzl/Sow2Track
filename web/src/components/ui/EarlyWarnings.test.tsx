@@ -90,10 +90,14 @@ describe('New Breeding — before Create', () => {
       />,
     )
 
-  it('nothing picked: Create waits, saying what is still needed', () => {
+  it('nothing picked: says what is still needed; Create turns them red and saves nothing', () => {
     renderForm(addDaysToDate(today, -60))
     expect(screen.getByTestId('still-needed').textContent).toBe(t('stillNeeded', { items: `${en.sow}, ${en.boar}` }))
-    expect((screen.getByRole('button', { name: en.createBreeding }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: en.createBreeding }))
+    expect(screen.getByTestId('still-needed').textContent).toBe(t('fixFieldsInRed', { items: `${en.sow}, ${en.boar}` }))
+    expect(screen.getByText(en.selectSowError)).toBeTruthy()
+    expect(screen.getByText(en.selectBoarError)).toBeTruthy()
+    expect(breedingsApi.breedingApi.create).not.toHaveBeenCalled()
   })
 
   it('she farrowed today (no live piglets): the date starts empty and says from when', () => {
@@ -130,8 +134,10 @@ describe('Farrowed — before Save', () => {
   it('Save waits for all four numbers; 27 piglets shows the amber note as you type', () => {
     withLanguage(<FarrowingResultModal breeding={breeding()} onClose={vi.fn()} onSaved={vi.fn()} />)
     const save = () => screen.getByRole('button', { name: en.saveFarrowingResult }) as HTMLButtonElement
-    expect(save().disabled).toBe(true)
     expect(screen.getByTestId('still-needed').textContent).toContain(en.totalBorn)
+    // Save with nothing typed: each number turns red.
+    fireEvent.click(save())
+    expect(screen.getAllByText(en.enterNumberOrZero)).toHaveLength(4)
     const set = (label: string, v: number) =>
       fireEvent.change(screen.getByLabelText(new RegExp(`^${label}`)), { target: { value: String(v) } })
     set(en.totalBorn, 27)
@@ -150,7 +156,8 @@ describe('Register Sow — a used ID', () => {
     await waitFor(() => expect(sowsApi.sowApi.list).toHaveBeenCalled())
     fireEvent.change(screen.getByLabelText(new RegExp(`^${en.sow} ID`)), { target: { value: 'bella' } })
     expect(await screen.findByText(t('idAlreadyUsed', { id: 'bella' }))).toBeTruthy()
-    expect((screen.getByRole('button', { name: en.addSow }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: en.addSow }))
+    expect(sowsApi.sowApi.create).not.toHaveBeenCalled()
   })
 })
 
@@ -278,7 +285,8 @@ describe('Invite caretaker — while typing', () => {
   it('a used email (any case) or an incomplete one is said right away; Send waits', () => {
     withLanguage(<InviteCaretakerModal onClose={vi.fn()} onInvited={vi.fn()} takenEmails={['maria@farm.com']} />)
     const send = () => screen.getByRole('button', { name: en.sendInvitation }) as HTMLButtonElement
-    expect(send().disabled).toBe(true)
+    fireEvent.click(send())
+    expect(screen.getByText(en.caretakerEmailRequired)).toBeTruthy()
     const field = screen.getByLabelText(new RegExp(en.caretakerEmailLabel))
     fireEvent.change(field, { target: { value: 'MARIA@farm.com' } })
     expect(screen.getByText(t('emailAlreadyInvited', { email: 'MARIA@farm.com' }))).toBeTruthy()

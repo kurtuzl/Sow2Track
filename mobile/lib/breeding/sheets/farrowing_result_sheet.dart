@@ -23,6 +23,7 @@ import '../widgets/farrowing_sow_check.dart';
 import 'remove_farrowing_dialog.dart';
 import '../../core/vaccination_timeline.dart' show vaxAddDays;
 import '../../shared/widgets/lucide_icons.dart';
+import '../../shared/widgets/highlight_frame.dart';
 
 /// Figma `modals/FarrowingResultModal.tsx` → `POST /api/breedings/:id/farrow`.
 ///
@@ -74,6 +75,9 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
 
   String _farrowingDate = todayString();
   bool _saving = false;
+
+  /// Save was pressed: what's missing shows in red.
+  bool _tried = false;
   final Set<String> _givenIds = {};
   final Set<String> _givenNames = {};
 
@@ -244,7 +248,14 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    // Every empty or wrong number turns red at once; the sheet goes to the
+    // first.
+    setState(() => _tried = true);
+    final formOk = _formKey.currentState!.validate();
+    if (!formOk || _farrowingDate.isEmpty) {
+      goToFirstProblem(context);
+      return;
+    }
     if (_sumMismatch || _limitError(context) != null) return;
     if (_overlapError(context, listen: false) != null) return;
     // Something to look at (amber): ask once.
@@ -334,6 +345,10 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
       if (!mounted) return;
       Navigator.of(context).pop();
       showSnack(context, context.tRead('farrowingResultSaved'));
+      JustDone.mark(
+        [JustDone.sow(widget.breeding.sowId)],
+        context.tRead(widget.edit ? 'flashUpdated' : 'flashMovedHere'),
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -354,6 +369,8 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
 
     return Form(
       key: _formKey,
+      // After Save: each red message goes as soon as it is fixed.
+      autovalidateMode: _tried ? AutovalidateMode.always : AutovalidateMode.disabled,
       onChanged: () => setState(() {}),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -375,6 +392,7 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
             minDate: _dateLimits(context).min,
             maxDate: _dateLimits(context).max,
             onChanged: (v) => setState(() => _farrowingDate = v),
+            errorText: _tried && _farrowingDate.isEmpty ? context.t('pickFarrowingDate') : null,
           ),
           if (_overlapError(context) case final overlap?) ...[
             const SizedBox(height: 8),
@@ -508,6 +526,7 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
           ],
           const SizedBox(height: 24),
           StillNeeded(
+            tried: _tried,
             items: [
               if (_total.text.trim().isEmpty) context.t('totalBorn'),
               if (_alive.text.trim().isEmpty) context.t('bornAlive'),
@@ -521,8 +540,7 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
             ),
             loading: _saving,
             onPressed:
-                !_allEntered ||
-                    _sumMismatch ||
+                _sumMismatch ||
                     _limitError(context) != null ||
                     _overlapError(context) != null
                 ? null
@@ -589,8 +607,10 @@ class _NumberField extends StatelessWidget {
           keyboardType: TextInputType.number,
           decoration: const InputDecoration(hintText: '0'),
           validator: (v) {
-            final n = int.tryParse((v ?? '').trim());
-            if (n == null || n < 0) return context.t('enterANumber');
+            final text = (v ?? '').trim();
+            if (text.isEmpty) return context.tRead('enterNumberOrZero');
+            final n = int.tryParse(text);
+            if (n == null || n < 0) return context.tRead('enterWholeNumber');
             return null;
           },
         ),

@@ -44,12 +44,18 @@ export function RemoveFarrowingModal({
   const [outcome, setOutcome] = useState<Outcome>(canBePregnant ? 'still-pregnant' : 'not-farrowed')
   const [lostDate, setLostDate] = useState(today)
   const [removing, setRemoving] = useState(false)
+  // Pressed with no date: red under it.
+  const [tried, setTried] = useState(false)
 
   const fmt = (d: string) => formatDisplayDate(d, language)
 
   async function remove() {
     if (outcome === 'other-date') {
       onFixDate()
+      return
+    }
+    if (outcome === 'not-farrowed' && !lostDate) {
+      setTried(true)
       return
     }
     setRemoving(true)
@@ -121,6 +127,7 @@ export function RemoveFarrowingModal({
             onChange={setLostDate}
             minDate={breeding.breedingDate}
             maxDate={today}
+            error={tried && !lostDate ? t('pickDate') : undefined}
           />
         )}
 
@@ -145,7 +152,7 @@ export function RemoveFarrowingModal({
           <button
             type="button"
             data-testid="remove-farrowing-yes"
-            disabled={removing || (outcome === 'not-farrowed' && !lostDate)}
+            disabled={removing}
             onClick={() => void remove()}
             className={`flex-1 rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-60 ${
               outcome === 'other-date' ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-red-600 hover:bg-red-700'

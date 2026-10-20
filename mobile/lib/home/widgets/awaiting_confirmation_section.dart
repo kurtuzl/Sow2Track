@@ -54,6 +54,7 @@ class AwaitingConfirmationSection extends StatelessWidget {
             HighlightFrame(
               key: b.sowId == highlight?.highlightSowId ? ObjectKey(highlight) : null,
               on: b.sowId == highlight?.highlightSowId,
+              markKey: JustDone.sow(b.sowId),
               child: AwaitingConfirmationCard(key: ValueKey('awaiting-${b.id}'), breeding: b),
             ),
             const SizedBox(height: 12),

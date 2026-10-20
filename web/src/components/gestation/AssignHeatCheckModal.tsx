@@ -11,6 +11,8 @@ import { checkStatusOf, attemptChecks, type OpenHeatTask, type PregnancyCheck, h
 import { HEAT_CHECK_CATEGORY } from '../../lib/heatCheckTasks'
 import type { Breeding, Caretaker, Sow } from '../../lib/types'
 import { WhoPicker } from '../tasks/WhoPicker'
+import { FieldError } from '../ui/FormNotes'
+import { useFormCheck } from '../../hooks/useFormCheck'
 
 interface AssignHeatCheckModalProps {
   breeding: Breeding
@@ -53,8 +55,15 @@ export function AssignHeatCheckModal({ breeding, checks, openTask, onClose, onCr
   const [pickedId, setPickedId] = useState('')
   const caretaker = active.find((c) => c.id === pickedId) ?? (active.length === 1 ? active[0] : null)
 
+  // What needs fixing — red on its field once Save is pressed.
+  const check = useFormCheck()
+  const problems = {
+    who: !caretaker && t('chooseWhoDoesIt'),
+    date: !dueDate && t('pickDate'),
+  }
+
   async function create() {
-    if (!caretaker) return
+    if (!check.passes(Object.values(problems)) || !caretaker) return
     setSaving(true)
     try {
       await taskApi.create({
@@ -85,13 +94,14 @@ export function AssignHeatCheckModal({ breeding, checks, openTask, onClose, onCr
           {caretakers === null ? (
             <p className="text-sm text-neutral-400">…</p>
           ) : active.length > 0 ? (
-            <div data-testid="assign-heat-caretaker">
+            <div data-testid="assign-heat-caretaker" data-invalid={check.show(problems.who) ? true : undefined}>
               <WhoPicker
                 caretakers={active.map((c) => ({ id: c.id, name: c.name }))}
                 value={caretaker?.id ?? ''}
                 onChange={setPickedId}
                 allowMe={false}
               />
+              <FieldError error={check.show(problems.who)} />
             </div>
           ) : (
             <p data-testid="assign-heat-no-caretaker" className="text-sm text-neutral-500">
@@ -114,6 +124,7 @@ export function AssignHeatCheckModal({ breeding, checks, openTask, onClose, onCr
           onChange={setDueDate}
           minDate={today}
           highlightRange={nextWindow}
+          error={check.show(problems.date)}
         />
         <p className="text-xs text-neutral-500">{t('heatCheckTaskHelp')}</p>
         <ModalFooter>
@@ -121,7 +132,7 @@ export function AssignHeatCheckModal({ breeding, checks, openTask, onClose, onCr
             <Button
               type="button"
               className="flex-1"
-              disabled={saving || !caretaker || !dueDate || Boolean(openTask)}
+              disabled={saving || active.length === 0 || Boolean(openTask)}
               loading={saving}
               onClick={() => void create()}
               data-testid="create-heat-check-task"

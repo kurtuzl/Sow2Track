@@ -54,6 +54,9 @@ class _EditMyTaskFormState extends State<_EditMyTaskForm> {
       widget.task.dueTime.isEmpty ? '09:00' : widget.task.dueTime;
   bool _saving = false;
 
+  /// Save was pressed: what's missing shows in red.
+  bool _tried = false;
+
   /// A changed date / time: not today at a time that has already passed.
   bool get _pastTime =>
       (_dueDate != widget.task.dueDate || _dueTime != (widget.task.dueTime.isEmpty ? '09:00' : widget.task.dueTime)) &&
@@ -67,7 +70,11 @@ class _EditMyTaskFormState extends State<_EditMyTaskForm> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    setState(() => _tried = true);
+    if (!_formKey.currentState!.validate()) {
+      goToFirstProblem(context);
+      return;
+    }
     setState(() => _saving = true);
     try {
       await context.read<MyTaskController>().update(
@@ -95,6 +102,8 @@ class _EditMyTaskFormState extends State<_EditMyTaskForm> {
 
     return Form(
       key: _formKey,
+      // After Save: each red message goes as soon as it is fixed.
+      autovalidateMode: _tried ? AutovalidateMode.always : AutovalidateMode.disabled,
       // Early warnings: re-checked as you type.
       onChanged: () => setState(() {}),
       child: Column(
@@ -165,12 +174,11 @@ class _EditMyTaskFormState extends State<_EditMyTaskForm> {
             const SizedBox(height: 8),
             FieldNote(key: const Key('taskPastTime'), tone: NoteTone.error, text: context.t('pickLaterTime')),
           ],
-          StillNeeded(items: [if (_title.text.trim().isEmpty) context.t('taskTitleLabel')]),
+          StillNeeded(tried: _tried, items: [if (_title.text.trim().isEmpty) context.t('taskTitleLabel')]),
           PrimaryButton(
             label: context.t('updateTask'),
             loading: _saving,
-            onPressed: _title.text.trim().isEmpty ||
-                    (_dueDate != widget.task.dueDate && _dueDate.compareTo(todayString()) < 0) ||
+            onPressed: (_dueDate != widget.task.dueDate && _dueDate.compareTo(todayString()) < 0) ||
                     _pastTime
                 ? null
                 : _submit,

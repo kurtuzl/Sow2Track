@@ -32,6 +32,7 @@ import { getMyProfile } from '../../lib/api/users'
 import { formatReadableDate } from '../../lib/dates'
 import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
 import { FieldNote, StillNeeded } from '../ui/FormNotes'
+import { goToFirstProblem } from '../../hooks/useFormCheck'
 import { TaskKindsGuide } from './TaskKindsGuide'
 
 interface CreateTaskModalProps {
@@ -234,7 +235,8 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
     ...((healthAssessment || heatCheck) && selectedSowIds.length === 0 ? [t('sow')] : []),
     ...(!effectiveDueDate ? [t('dueDate')] : []),
   ]
-  const createBlocked = stillNeeded.length > 0 || Boolean(liveSowError) || pastDue || pastTime
+  // Missing fields turn red on Create; these already say why, right away.
+  const createBlocked = Boolean(liveSowError) || pastDue || pastTime
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -244,6 +246,7 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
     // defaults to "Health Assessment - <its sow's tag>".
     if (!title.trim() && !healthAssessment && !heatCheck) nextErrors.title = t('taskTitleRequired')
     if (heatCheck && selectedSowIds.length === 0) nextErrors.sow = t('heatCheckTaskNeedsSow')
+    if (healthAssessment && selectedSowIds.length === 0) nextErrors.sow = t('selectSowError')
     if (!effectiveDueDate) nextErrors.dueDate = t('dueDateRequired')
     if (healthAssessment) {
       const invalid = healthAssessmentTaskError(activeSows, selectedSowIds, assignedTo || null)
@@ -251,6 +254,7 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
     }
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors)
+      requestAnimationFrame(goToFirstProblem)
       return
     }
     setErrors({})
@@ -420,10 +424,13 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
             <button
               type="button"
               onClick={() => setShowSowDropdown((v) => !v)}
+              aria-invalid={errors.sow ? true : undefined}
               className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left text-sm transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent ${
                 showSowDropdown
                   ? 'border-emerald-500 ring-2 ring-emerald-500'
-                  : 'border-neutral-300 hover:border-neutral-400'
+                  : errors.sow
+                    ? 'border-red-400'
+                    : 'border-neutral-300 hover:border-neutral-400'
               }`}
             >
               <span className={selectedSowIds.length === 0 ? 'text-neutral-400' : 'text-neutral-900'}>
@@ -466,7 +473,7 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
               </div>
             )}
 
-            {errors.sow && <p role="alert" className="mt-1.5 text-xs text-red-600">{errors.sow}</p>}
+            {errors.sow && <p role="alert" className="mt-1.5 text-sm text-red-600">{errors.sow}</p>}
 
             {showSowDropdown && (
               <div className="absolute left-0 right-0 z-20 mt-1 overflow-hidden rounded-xl border border-neutral-200 bg-white shadow-lg">
@@ -696,7 +703,7 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
               </FieldNote>
             </div>
           )}
-          <StillNeeded items={stillNeeded} />
+          <StillNeeded items={stillNeeded} tried={Object.values(errors).some(Boolean)} />
           <Button type="submit" fullWidth size="lg" loading={submitting} disabled={createBlocked}>
             {selectedSowIds.length > 1
               ? t('createTasksCount', { n: selectedSowIds.length })

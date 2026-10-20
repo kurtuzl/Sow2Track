@@ -8,6 +8,7 @@ import { sowApi } from '../../lib/api/sows'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Sow } from '../../lib/types'
 import { StillNeeded } from '../ui/FormNotes'
+import { useFormCheck } from '../../hooks/useFormCheck'
 import { useTakenIds } from '../../hooks/useTakenIds'
 import { IdentificationFields } from './IdentificationFields'
 import type { IdType } from '../../lib/identification'
@@ -78,40 +79,25 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
       return !Number.isInteger(days) || days < MIN_GESTATION_DAYS || days > MAX_GESTATION_DAYS
     })()
 
+  // What needs fixing — red on its field once Save is pressed (a used ID
+  // or an out-of-range number is red right away).
+  const check = useFormCheck()
+  const idTaken = Boolean(tagId.trim()) && takenIds.has(tagId.trim().toLowerCase())
+  const gestationRange = t('previousGestationDaysRange', { min: MIN_GESTATION_DAYS, max: MAX_GESTATION_DAYS })
+  const problems = {
+    tagId: !tagId.trim() ? t('sowIdRequired') : idTaken && t('idAlreadyUsed', { id: tagId.trim() }),
+    otherBreed: breed === OTHER_BREED && !otherBreedText.trim() && t('pleaseEnterBreed'),
+    previousGestation:
+      hasPreviousGestation && (!previousGestationDaysText.trim() || previousGestationBad) && gestationRange,
+  }
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (!tagId.trim()) {
-      toast.error(t('sowIdRequired'))
-      return
-    }
-
+    if (!check.passes(Object.values(problems))) return
     // "Other" saves the typed text as the actual breed — never the literal
     // word "Other".
     const finalBreed = breed === OTHER_BREED ? otherBreedText.trim() : breed
-    if (breed === OTHER_BREED && !finalBreed) {
-      toast.error(t('pleaseEnterBreed'))
-      return
-    }
-
-    let previousGestationDays: number | null = null
-    if (hasPreviousGestation) {
-      const days = Number(previousGestationDaysText)
-      if (
-        !previousGestationDaysText.trim() ||
-        !Number.isInteger(days) ||
-        days < MIN_GESTATION_DAYS ||
-        days > MAX_GESTATION_DAYS
-      ) {
-        toast.error(
-          t('previousGestationDaysRange', {
-            min: MIN_GESTATION_DAYS,
-            max: MAX_GESTATION_DAYS,
-          }),
-        )
-        return
-      }
-      previousGestationDays = days
-    }
+    const previousGestationDays = hasPreviousGestation ? Number(previousGestationDaysText) : null
 
     setSubmitting(true)
     try {
@@ -146,7 +132,7 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
           onIdType={setIdType}
           idValue={tagId}
           onIdValue={setTagId}
-          idError={tagId.trim() && takenIds.has(tagId.trim().toLowerCase()) ? t('idAlreadyUsed', { id: tagId.trim() }) : undefined}
+          idError={idTaken ? t('idAlreadyUsed', { id: tagId.trim() }) : check.show(problems.tagId)}
           looks={looks}
           onLooks={setLooks}
           pen={pen}
@@ -182,6 +168,7 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
             value={otherBreedText}
             onChange={(e) => setOtherBreedText(e.target.value)}
             placeholder={t('enterBreedName')}
+            error={check.show(problems.otherBreed)}
           />
         )}
 
@@ -233,7 +220,7 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
                 value={previousGestationDaysText}
                 onChange={(e) => setPreviousGestationDaysText(e.target.value)}
                 placeholder="116"
-                error={previousGestationBad ? t('previousGestationDaysRange', { min: MIN_GESTATION_DAYS, max: MAX_GESTATION_DAYS }) : undefined}
+                error={previousGestationBad ? gestationRange : check.show(problems.previousGestation)}
               />
             </div>
           )}
@@ -254,19 +241,9 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
               ...(breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
               ...(hasPreviousGestation && !previousGestationDaysText.trim() ? [t('previousGestationDays')] : []),
             ]}
+            tried={check.tried}
           />
-          <Button
-            type="submit"
-            loading={submitting}
-            fullWidth
-            size="lg"
-            disabled={
-              !tagId.trim() ||
-              takenIds.has(tagId.trim().toLowerCase()) ||
-              (breed === OTHER_BREED && !otherBreedText.trim()) ||
-              (hasPreviousGestation && (!previousGestationDaysText.trim() || previousGestationBad))
-            }
-          >
+          <Button type="submit" loading={submitting} fullWidth size="lg">
             {t('updateSow')}
           </Button>
         </ModalFooter>

@@ -137,14 +137,16 @@ describe('Tasks page — my own care work', () => {
     renderPage()
     fireEvent.click(await screen.findByTestId('work-mark-done-v1'))
     await waitFor(() => expect(vaxApi.vaccinationRecordApi.complete).toHaveBeenCalledWith('v1'))
-    await waitFor(() => expect(screen.queryByTestId('work-plan-v1')).toBeNull())
+    // "✓ Done" on it for a moment, then it leaves the list.
+    await waitFor(() => expect(screen.getByTestId('work-plan-v1').textContent).toContain(en.flashDone))
+    await waitFor(() => expect(screen.queryByTestId('work-plan-v1')).toBeNull(), { timeout: 3000 })
   })
 
   it('Record heat check opens the form for that sow, right here', async () => {
     renderPage()
     fireEvent.click(await screen.findByTestId('work-record-heat-b2'))
     expect(await screen.findByTestId('heat-check-form')).toBeTruthy()
-    expect(screen.getByText(/^SEP 22 · Day 20/)).toBeTruthy()
+    expect(screen.getByText(/^SEP 22 · 1st heat check · Day 20/)).toBeTruthy()
   })
 
   it('a heat check not open yet: Record heat check is there, light grey', async () => {

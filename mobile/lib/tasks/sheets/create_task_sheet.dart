@@ -30,16 +30,22 @@ import '../widgets/task_kinds_guide.dart';
 
 /// Figma Make `CreateTaskModal` → one `POST /api/tasks` per selected sow (or a
 /// single unassigned task when none are selected).
-Future<void> openCreateTaskSheet(BuildContext context) {
-  return showAppBottomSheet<void>(
+/// Returns the ids of the tasks made, so the list can outline them.
+Future<List<String>> openCreateTaskSheet(BuildContext context) async {
+  final created = <String>[];
+  await showAppBottomSheet<void>(
     context,
     title: context.tRead('createTask'),
-    child: const _CreateTaskForm(),
+    child: _CreateTaskForm(created: created),
   );
+  return created;
 }
 
 class _CreateTaskForm extends StatefulWidget {
-  const _CreateTaskForm();
+  const _CreateTaskForm({required this.created});
+
+  /// Filled with each new task's id.
+  final List<String> created;
 
   @override
   State<_CreateTaskForm> createState() => _CreateTaskFormState();
@@ -58,6 +64,9 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
   // 9:00 AM — or, today and that has passed, the next full hour.
   String _dueTime = isPastTimeToday(todayString(), '09:00') ? nextFullHour() : '09:00';
   bool _saving = false;
+
+  /// Create was pressed: what's missing shows in red.
+  bool _tried = false;
   // Health Assessment task (Health Monitoring only, opt-in).
   // On by default: a Health Monitoring task for a caretaker is usually "check
   // this sow" — turn it off for a plain health task.
@@ -160,9 +169,16 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-    if (_heatCheck && _sowIds.isEmpty) {
-      setState(() => _healthTaskError = context.tRead('heatCheckTaskNeedsSow'));
+    // Everything that needs fixing turns red at once; the sheet goes to the
+    // first.
+    setState(() => _tried = true);
+    final formOk = _formKey.currentState!.validate();
+    final sowError = (_heatCheck || _healthAssessment) && _sowIds.isEmpty
+        ? context.tRead(_heatCheck ? 'heatCheckTaskNeedsSow' : 'selectSowError')
+        : null;
+    if (sowError != null) setState(() => _healthTaskError = sowError);
+    if (!formOk || sowError != null) {
+      goToFirstProblem(context);
       return;
     }
     if (_healthAssessment) {
@@ -214,6 +230,7 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
         assignedTo: _assignedTo,
       );
       if (!mounted) return;
+      widget.created.addAll(context.read<TaskController>().lastCreatedIds);
       Navigator.of(context).pop();
       showSnack(
         context,
@@ -253,6 +270,7 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
           sowIds: [sowId],
           assignedTo: _heatWho,
         );
+        widget.created.addAll(tasks.lastCreatedIds);
       }
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -317,6 +335,8 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
 
     return Form(
       key: _formKey,
+      // After Save: each red message goes as soon as it is fixed.
+      autovalidateMode: _tried ? AutovalidateMode.always : AutovalidateMode.disabled,
       // Early warnings: re-checked as you type.
       onChanged: () => setState(() {}),
       child: Column(
@@ -425,9 +445,12 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
             ),
             if (_healthTaskError != null) ...[
               const SizedBox(height: 6),
-              Text(
-                _healthTaskError!,
-                style: const TextStyle(fontSize: 12, color: AppColors.red600),
+              ProblemSpot(
+                on: true,
+                child: Text(
+                  _healthTaskError!,
+                  style: const TextStyle(fontSize: 12, color: AppColors.red600),
+                ),
               ),
             ],
           ],
@@ -591,7 +614,7 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
             const SizedBox(height: 8),
             FieldNote(key: const Key('taskPastTime'), tone: NoteTone.error, text: context.t('pickLaterTime')),
           ],
-          StillNeeded(items: [
+          StillNeeded(tried: _tried, items: [
             if (!_healthAssessment && !_heatCheck && _title.text.trim().isEmpty) context.t('taskTitleLabel'),
             if ((_healthAssessment || _heatCheck) && _sowIds.isEmpty) context.t('sow'),
           ]),
@@ -600,12 +623,9 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
                 ? context.t('createTasksCount', {'n': _sowIds.length})
                 : context.t('createTask'),
             loading: _saving,
-            onPressed: (!_healthAssessment && !_heatCheck && _title.text.trim().isEmpty) ||
-                    ((_healthAssessment || _heatCheck) && _sowIds.isEmpty) ||
-                    (_healthAssessment &&
-                        healthAssessmentTaskError(context.read<TaskController>().activeSows, _sowIds, _assignedTo) !=
-                            null) ||
-                    _effectiveDue(heatChecks).compareTo(todayString()) < 0 ||
+            // Missing fields turn red on Create; a past date/time says why
+            // right away.
+            onPressed: _effectiveDue(heatChecks).compareTo(todayString()) < 0 ||
                     isPastTimeToday(_effectiveDue(heatChecks), _effectiveTime)
                 ? null
                 : _submit,

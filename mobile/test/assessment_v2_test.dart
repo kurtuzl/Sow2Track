@@ -177,7 +177,8 @@ void main() {
       expect(find.byKey(const Key('q-udderSigns')), findsNothing);
       expect(tester.widget<Text>(find.byKey(const Key('assessmentStageLine'))).data, 'Open');
       final submit = find.byKey(const Key('submitAssessment'));
-      expect(tester.widget<ElevatedButton>(submit).onPressed, isNull);
+      // Nothing answered yet: no result to preview.
+      expect(find.byKey(const Key('assessmentRiskPreview')), findsNothing);
       await _answerAllNormal(tester, stageList: '');
       await _pick(tester, 'opt-bodySigns-sores');
       await _pick(tester, 'opt-bodySigns-vulva-injury');

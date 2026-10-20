@@ -26,6 +26,7 @@ import '../../tasks/widgets/vax_plan_task.dart';
 import '../../tasks/widgets/auto_task_name.dart';
 import '../../shared/widgets/form_notes.dart';
 import '../../tasks/widgets/task_kinds_guide.dart';
+import '../../shared/widgets/highlight_frame.dart';
 
 /// Same fields as the Tasks screen's `CreateTaskModal`, minus caretaker-
 /// irrelevant multi-sow selection (a single optional related sow instead) —
@@ -123,6 +124,9 @@ class _CreateTaskForCaretakerFormState
   String _autoTitle = '';
   String? _planError;
 
+  /// Create was pressed: what's missing shows in red.
+  bool _tried = false;
+
   String _planTitle(VaccinationRecord p, List<Sow> sows) {
     final tag =
         sows.where((s) => s.id == p.sowId).map((s) => s.tagId).firstOrNull ??
@@ -199,16 +203,20 @@ class _CreateTaskForCaretakerFormState
       ];
 
   Future<void> _submit() async {
-    // Check everything at once, so every missing field is shown together.
+    // Check everything at once, so every missing field is shown together —
+    // in red — and the sheet goes to the first.
+    setState(() => _tried = true);
     final formOk = _formKey.currentState!.validate();
+    final missingPlan = _isVaccination && _plans.isEmpty;
     if (_isVaccination) {
-      final missingPlan = _plans.isEmpty;
       setState(() => _planError = missingPlan ? context.tRead('vaxTaskChoosePlan') : null);
-      if (missingPlan) return;
     }
-    if (!formOk) return;
-    if (_heatCheck && _sowId == null) {
-      setState(() => _healthTaskError = context.tRead('heatCheckTaskNeedsSow'));
+    final sowError = (_heatCheck || _healthAssessment) && _sowId == null
+        ? context.tRead(_heatCheck ? 'heatCheckTaskNeedsSow' : 'selectSowError')
+        : null;
+    if (sowError != null) setState(() => _healthTaskError = sowError);
+    if (!formOk || missingPlan || sowError != null || _caretaker == null) {
+      goToFirstProblem(context);
       return;
     }
     if (_healthAssessment) {
@@ -281,6 +289,10 @@ class _CreateTaskForCaretakerFormState
       if (!mounted) return;
       Navigator.of(context).pop();
       showSnack(context, context.tRead('taskCreatedSuccess'));
+      JustDone.mark(
+        context.read<TaskController>().lastCreatedIds.map(JustDone.task),
+        context.tRead('flashJustAdded'),
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -342,6 +354,8 @@ class _CreateTaskForCaretakerFormState
 
     return Form(
       key: _formKey,
+      // After Save: each red message goes as soon as it is fixed.
+      autovalidateMode: _tried ? AutovalidateMode.always : AutovalidateMode.disabled,
       // Early warnings: re-checked as you type.
       onChanged: () => setState(() {}),
       child: Column(
@@ -408,13 +422,17 @@ class _CreateTaskForCaretakerFormState
                       children: [
                         TaskFormLabel(context.t('assignTo')),
                         const SizedBox(height: 6),
-                        CaretakerAssigneeDropdown(
-                          caretakers: widget.chooseFrom!,
-                          value: _pickedId,
-                          allowMe: false,
-                          enabled: !_saving,
-                          onChanged: (v) => setState(() => _pickedId = v),
+                        ProblemSpot(
+                          on: _tried && _caretaker == null,
+                          child: CaretakerAssigneeDropdown(
+                            caretakers: widget.chooseFrom!,
+                            value: _pickedId,
+                            allowMe: false,
+                            enabled: !_saving,
+                            onChanged: (v) => setState(() => _pickedId = v),
+                          ),
                         ),
+                        FieldError(_tried && _caretaker == null ? context.t('chooseWhoDoesIt') : null),
                       ],
                     ),
               lockedPlan: widget.plan,
@@ -573,22 +591,15 @@ class _CreateTaskForCaretakerFormState
             const SizedBox(height: 8),
             FieldNote(key: const Key('taskPastTime'), tone: NoteTone.error, text: context.t('pickLaterTime')),
           ],
-          StillNeeded(items: _stillNeeded(context)),
+          StillNeeded(items: _stillNeeded(context), tried: _tried),
           PrimaryButton(
             label: _manyPlans
                 ? context.t('vaxTaskCreateN', {'n': _plans.length})
                 : context.t('createTaskForCaretaker'),
             loading: _saving,
-            onPressed: _stillNeeded(context).isNotEmpty ||
-                    (_healthAssessment &&
-                        _sowId != null &&
-                        healthAssessmentTaskError(
-                              context.read<TaskController>().activeSows,
-                              [_sowId!],
-                              _caretakerId,
-                            ) !=
-                            null) ||
-                    (!_isVaccination && _dueDate.compareTo(todayString()) < 0) ||
+            // Missing fields turn red on Create; a past date/time says why
+            // right away.
+            onPressed: (!_isVaccination && _dueDate.compareTo(todayString()) < 0) ||
                     (!_isVaccination && isPastTimeToday(_dueDate, _dueTime))
                 ? null
                 : _submit,

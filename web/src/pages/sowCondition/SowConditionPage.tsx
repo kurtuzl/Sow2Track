@@ -41,6 +41,7 @@ import { cycleNumbersOf } from '../../lib/cycles'
 import type { AssessmentStage, Breeding, Caretaker, HealthAssessment, RiskLevel, Sow, Task } from '../../lib/types'
 import { TaskBanner } from '../../components/ui/TaskBanner'
 import { flashElement } from '../../lib/flash'
+import { useFlash } from '../../hooks/useFlash'
 import { HealthIcon } from '../../components/icons/HealthIcon'
 import { ViewAllSowsButton } from '../../components/ui/ViewAllSowsButton'
 import { WhoBox } from '../../components/ui/WhoBox'
@@ -108,6 +109,13 @@ export function SowConditionPage() {
   const [errorMessage, setErrorMessage] = useState('')
 
   const [filter, setFilter] = useState<RiskFilter>('all')
+  // After a save: her card outlined (once her check's result is closed).
+  const flash = useFlash()
+  const justAssessed = useRef<string | null>(null)
+  function showHerCard(sowId: string) {
+    setFilter('all')
+    flash(`[data-testid="health-card-${sowId}"]`, t('flashSaved'))
+  }
   const [assessingSowId, setAssessingSowId] = useState<string | null>(null)
   const [historyFor, setHistoryFor] = useState<{
     breedingId: string | null
@@ -978,9 +986,12 @@ export function SowConditionPage() {
           onClose={() => {
             setAssessingSowId(null)
             setAssessTaskId(null)
+            if (justAssessed.current) showHerCard(justAssessed.current)
+            justAssessed.current = null
           }}
           onSaved={(assessment) => {
             handleSaved(assessment)
+            justAssessed.current = assessment.sowId
             if (assessTaskId) {
               toast.success(t('assessTaskCompleted'))
               // Its task is done: drop it from the sow's card.
@@ -1082,8 +1093,10 @@ export function SowConditionPage() {
           riskLevel={planningFor.riskLevel}
           onClose={() => setPlanningFor(null)}
           onSaved={() => {
+            const sowId = planningFor.sow.id
             setPlanningFor(null)
             void loadData()
+            showHerCard(sowId)
           }}
         />
       )}

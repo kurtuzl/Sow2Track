@@ -22,6 +22,7 @@ import type { AssessmentStage, Breeding, HealthAssessment, Sow } from '../../lib
 import { RISK_STYLES } from './riskStyles'
 import { AssessmentChecklist } from './AssessmentChecklist'
 import { AssessmentDetails } from './AssessmentDetails'
+import { goToFirstProblem } from '../../hooks/useFormCheck'
 
 interface Props {
   sow: Sow
@@ -170,8 +171,16 @@ export function HealthAssessmentModal({
     setForm((prev) => ({ ...prev, [key]: value }))
   }
 
+  // Pressed Submit with questions left: those turn red.
+  const [tried, setTried] = useState(false)
+
   async function handleSubmit() {
-    if (!complete || submitting) return
+    if (submitting) return
+    if (!complete) {
+      setTried(true)
+      requestAnimationFrame(goToFirstProblem)
+      return
+    }
     setSubmitting(true)
     try {
       const assessment = await healthAssessmentApi.create(
@@ -375,7 +384,7 @@ export function HealthAssessmentModal({
               </div>
             </div>
 
-            <AssessmentChecklist form={form} onChange={setForm} days={days} />
+            <AssessmentChecklist form={form} onChange={setForm} days={days} showMissing={tried} />
 
             {/* Notes */}
             <div>
@@ -494,7 +503,7 @@ export function HealthAssessmentModal({
 
             <button
               type="button"
-              disabled={!complete || submitting}
+              disabled={submitting}
               onClick={handleSubmit}
               className="w-full rounded-xl bg-emerald-600 py-4 font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
             >
@@ -502,7 +511,7 @@ export function HealthAssessmentModal({
             </button>
 
             {!complete && (
-              <p className="-mt-3 text-center text-xs text-neutral-400">
+              <p className={`-mt-3 text-center text-xs ${tried ? 'font-medium text-red-600' : 'text-neutral-400'}`}>
                 {t('answerAllQuestions')}
               </p>
             )}

@@ -14,6 +14,7 @@ import type { Breeding, VaccinationRecord } from '../../lib/types'
 import { CATEGORY_STYLES } from '../sowCondition/vaccination/categoryStyles'
 import { farrowingDaySuggestions } from '../../lib/vaccinationRecommendations'
 import { FieldNote, StillNeeded } from '../ui/FormNotes'
+import { useFormCheck } from '../../hooks/useFormCheck'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
 import { sowApi } from '../../lib/api/sows'
@@ -97,6 +98,18 @@ export function FarrowingResultModal({
     totalBorn !== '' && bornAlive !== '' && stillborn !== '' && mummified !== ''
   const sum = alive + still + mumm
   const sumMismatch = allEntered && sum !== total
+  // What needs fixing — red on its field once Save is pressed. A count that
+  // doesn't add up, or a day out of range, already says so right away.
+  const check = useFormCheck()
+  const countProblem = (v: string) =>
+    v.trim() === '' ? t('enterNumberOrZero') : !/^\d+$/.test(v.trim()) && t('enterWholeNumber')
+  const problems = {
+    date: !farrowingDate && t('pickFarrowingDate'),
+    totalBorn: countProblem(totalBorn),
+    bornAlive: countProblem(bornAlive),
+    stillborn: countProblem(stillborn),
+    mummified: countProblem(mummified),
+  }
 
   // Real-farm limits: Day 105–125 (an unchanged date on an edit is left
   // alone), 1–30 piglets. Shown here and Save waits until it's fixed.
@@ -178,6 +191,7 @@ export function FarrowingResultModal({
 
   async function handleSubmit(event: FormEvent | null, bigLitterOk = false, editOk = false, sowOk = false) {
     event?.preventDefault()
+    if (!check.passes(Object.values(problems))) return
     if (limitError || overlapError) return
     // Something to look at (amber): ask once.
     if (!editOk && farrowingPreviewWarns(preview)) {
@@ -190,10 +204,6 @@ export function FarrowingResultModal({
       return
     }
     setBigLitterAsk(false)
-    if (!allEntered) {
-      toast.error(t('farrowingCountsRequired'))
-      return
-    }
     if (sumMismatch) {
       toast.error(t('farrowingCountsMismatch', { total, sum }))
       return
@@ -302,6 +312,7 @@ export function FarrowingResultModal({
             onChange={setFarrowingDate}
             minDate={limitsFit ? earliest : breeding.breedingDate}
             maxDate={limitsFit ? latest : today}
+            error={check.show(problems.date)}
           />
         )}
         {overlapError && (
@@ -320,6 +331,7 @@ export function FarrowingResultModal({
             value={totalBorn}
             onChange={(e) => setTotalBorn(e.target.value)}
             placeholder="0"
+            error={check.show(problems.totalBorn)}
           />
           <TextField
             label={t('bornAlive')}
@@ -329,6 +341,7 @@ export function FarrowingResultModal({
             value={bornAlive}
             onChange={(e) => setBornAlive(e.target.value)}
             placeholder="0"
+            error={check.show(problems.bornAlive)}
           />
         </div>
 
@@ -341,6 +354,7 @@ export function FarrowingResultModal({
             value={stillborn}
             onChange={(e) => setStillborn(e.target.value)}
             placeholder="0"
+            error={check.show(problems.stillborn)}
           />
           <TextField
             label={t('mummified')}
@@ -350,6 +364,7 @@ export function FarrowingResultModal({
             value={mummified}
             onChange={(e) => setMummified(e.target.value)}
             placeholder="0"
+            error={check.show(problems.mummified)}
           />
         </div>
 
@@ -510,13 +525,14 @@ export function FarrowingResultModal({
               ...(stillborn === '' ? [t('stillborn')] : []),
               ...(mummified === '' ? [t('mummified')] : []),
             ]}
+            tried={check.tried}
           />
           <Button
             type="submit"
             fullWidth
             size="lg"
             loading={submitting}
-            disabled={Boolean(limitError) || Boolean(overlapError) || !allEntered || sumMismatch}
+            disabled={Boolean(limitError) || Boolean(overlapError) || sumMismatch}
           >
             {editMode ? t('updateFarrowingRecord') : t('saveFarrowingResult')}
           </Button>

@@ -5,6 +5,7 @@ import {
   type ReactNode,
 } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
+import { REQUIRED_MARK } from '../../lib/formStyles'
 
 interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
   label: ReactNode
@@ -41,7 +42,11 @@ export function TextField({
   return (
     <div className={className}>
       <div className="mb-1.5 flex items-center justify-between">
-        <label htmlFor={inputId} className="block text-sm font-medium text-neutral-700">
+        <label
+          // A label that brings its own * (a fragment) keeps it.
+          htmlFor={inputId}
+          className={`block text-sm font-medium text-neutral-700 ${props.required && typeof label === 'string' ? REQUIRED_MARK : ''}`}
+        >
           {label}
         </label>
         {labelAccessory}

@@ -1,4 +1,5 @@
 import { useLanguage } from '../../hooks/useLanguage'
+import { FieldError } from '../ui/FormNotes'
 import {
   sectionsFor,
   stageContext,
@@ -15,13 +16,15 @@ interface Props {
   days: StageDays
   /** Smaller controls (Condition History's inline edit). */
   compact?: boolean
+  /** Save was pressed with questions left: those turn red. */
+  showMissing?: boolean
 }
 
 // The Health Assessment v2 checklist: short sections, one tap per answer.
 // Single questions are levels of one thing (pick one); sign lists can have
 // several at once ("None" clears the rest). The stage decides the stage-only
 // section (pregnancy signs / udder & nursing / none when Open).
-export function AssessmentChecklist({ form, onChange, days, compact = false }: Props) {
+export function AssessmentChecklist({ form, onChange, days, compact = false, showMissing = false }: Props) {
   const { t } = useLanguage()
   const sections = sectionsFor(days.stage)
   const ctx = stageContext(days)
@@ -39,7 +42,7 @@ export function AssessmentChecklist({ form, onChange, days, compact = false }: P
     onChange({ ...form, [key]: next })
   }
 
-  const chip = (selected: boolean, label: string, onClick: () => void, testId: string, multi: boolean) => (
+  const chip = (selected: boolean, label: string, onClick: () => void, testId: string, multi: boolean, missing = false) => (
     <button
       key={testId}
       type="button"
@@ -51,7 +54,9 @@ export function AssessmentChecklist({ form, onChange, days, compact = false }: P
       } ${
         selected
           ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
-          : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300'
+          : missing
+            ? 'border-red-400 bg-white text-neutral-700 hover:border-red-500'
+            : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300'
       }`}
     >
       <span
@@ -68,8 +73,9 @@ export function AssessmentChecklist({ form, onChange, days, compact = false }: P
   function renderQuestion(question: QuestionV2) {
     const multi = question.multi
     const list = multi ? form[question.key as MultiKey] : null
+    const missing = showMissing && (multi ? list === null : form[question.key as SingleKey] === '')
     return (
-      <div key={question.key} data-testid={`q-${question.key}`}>
+      <div key={question.key} data-testid={`q-${question.key}`} data-invalid={missing ? true : undefined}>
         <div className="mb-2 flex items-baseline gap-2">
           <span className="flex size-6 flex-shrink-0 items-center justify-center self-center rounded-full bg-emerald-600 text-xs font-bold text-white">
             {numbers.get(question.key)}
@@ -80,7 +86,7 @@ export function AssessmentChecklist({ form, onChange, days, compact = false }: P
         <div className="flex flex-wrap gap-2">
           {multi
             ? [
-                chip(list !== null && list.length === 0, t('optNoneSeen'), () => toggleMulti(question.key as MultiKey, null), `opt-${question.key}-none`, true),
+                chip(list !== null && list.length === 0, t('optNoneSeen'), () => toggleMulti(question.key as MultiKey, null), `opt-${question.key}-none`, true, missing),
                 ...question.options.map((opt) =>
                   chip(
                     Boolean(list?.includes(opt.value)),
@@ -88,6 +94,7 @@ export function AssessmentChecklist({ form, onChange, days, compact = false }: P
                     () => toggleMulti(question.key as MultiKey, opt.value),
                     `opt-${question.key}-${opt.value}`,
                     true,
+                    missing,
                   ),
                 ),
               ]
@@ -98,9 +105,11 @@ export function AssessmentChecklist({ form, onChange, days, compact = false }: P
                   () => setSingle(question.key as SingleKey, opt.value),
                   `opt-${question.key}-${opt.value}`,
                   false,
+                  missing,
                 ),
               )}
         </div>
+        <FieldError error={missing && t('answerThis')} />
       </div>
     )
   }

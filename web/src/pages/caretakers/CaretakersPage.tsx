@@ -27,6 +27,8 @@ import { useLanguage } from '../../hooks/useLanguage'
 import type { AppNotification, Breeding, Caretaker, HealthAssessment, Sow, Task, VaccinationRecord } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import type { StatKey } from '../../components/tasks/TaskStatTiles'
+import { useFlash } from '../../hooks/useFlash'
+import type { TranslationKey } from '../../lib/i18n/translations'
 
 /**
  * Owner-side Caretaker management (Figma `CaretakerManagement` screen, Owner
@@ -47,6 +49,9 @@ export function CaretakersPage() {
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const [caretakers, setCaretakers] = useState<Caretaker[]>([])
+  // After a save: the card(s) outlined where they now are.
+  const flash = useFlash()
+  const taskCards = (ids: string[]) => ids.map((id) => `#caretaker-task-${id}`)
   const [sows, setSows] = useState<Sow[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [notifications, setNotifications] = useState<AppNotification[]>([])
@@ -121,6 +126,8 @@ export function CaretakersPage() {
     if (!caretakerId || status !== 'ready') return
     const taskId = searchParams.get('taskId')
     const review = searchParams.get('review')
+    // Tasks just given from the Tasks page: outlined in their details.
+    const given = location.state as { flashTaskIds?: string[]; flashTag?: TranslationKey } | null
     const target = caretakers.find((c) => c.id === caretakerId && c.status === 'active')
     if (!target) {
       // Arrived from a notification about someone who has since left.
@@ -136,6 +143,7 @@ export function CaretakersPage() {
     } else {
       // Their details (on that task, if a notification sent one).
       setViewing({ id: target.id, taskId })
+      if (given?.flashTaskIds?.length) flash(taskCards(given.flashTaskIds), t(given.flashTag ?? 'flashJustAdded'))
     }
     setSearchParams(
       (prev) => {
@@ -147,7 +155,7 @@ export function CaretakersPage() {
       },
       { replace: true },
     )
-  }, [searchParams, setSearchParams, caretakers, status, t])
+  }, [searchParams, setSearchParams, caretakers, status, t, location.state, flash])
 
   // Scrolls to the Team Members section when arriving via a `#team-members`
   // link (the Dashboard's "View All" for Caretaker Tasks) — client-side route
@@ -190,6 +198,13 @@ export function CaretakersPage() {
 
   function handleInvited(caretaker: Caretaker) {
     setCaretakers((prev) => [caretaker, ...prev])
+    flash(`[data-caretaker-id="${caretaker.id}"]`, t('flashJustAdded'))
+  }
+
+  /** Tasks just created or given: their details open, those outlined. */
+  function showTheirTasks(caretakerId: string, ids: string[], tag: TranslationKey) {
+    setViewing((v) => (v?.id === caretakerId ? v : { id: caretakerId, taskId: null }))
+    flash(taskCards(ids), t(tag))
   }
 
   async function handleResend(caretaker: Caretaker) {
@@ -319,14 +334,15 @@ export function CaretakersPage() {
                     </h3>
                     <div className="space-y-3">
                       {pending.map((caretaker) => (
-                        <PendingInvitationCard
-                          key={caretaker.id}
-                          caretaker={caretaker}
-                          busy={busyId === caretaker.id}
-                          farmName={currentFarm?.name ?? ''}
-                          onResend={() => void handleResend(caretaker)}
-                          onCancel={() => setCancelingId(caretaker.id)}
-                        />
+                        <div key={caretaker.id} data-caretaker-id={caretaker.id} className="rounded-2xl">
+                          <PendingInvitationCard
+                            caretaker={caretaker}
+                            busy={busyId === caretaker.id}
+                            farmName={currentFarm?.name ?? ''}
+                            onResend={() => void handleResend(caretaker)}
+                            onCancel={() => setCancelingId(caretaker.id)}
+                          />
+                        </div>
                       ))}
                     </div>
                   </section>
@@ -431,6 +447,7 @@ export function CaretakersPage() {
           onCreated={(task) => {
             handleTaskCreated(task)
             setTaskModalFor(null)
+            showTheirTasks(taskModalFor.id, [task.id], 'flashJustAdded')
           }}
         />
       )}
@@ -443,6 +460,7 @@ export function CaretakersPage() {
           onAssigned={(updated) => {
             handleTasksAssigned(updated)
             setAssignModalFor(null)
+            showTheirTasks(assignModalFor.id, updated.map((tsk) => tsk.id), 'flashAssigned')
           }}
         />
       )}

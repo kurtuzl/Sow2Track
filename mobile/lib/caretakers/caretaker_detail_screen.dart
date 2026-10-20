@@ -36,6 +36,7 @@ import '../state/vaccination_controller.dart';
 import '../tasks/widgets/task_card_parts.dart';
 import 'widgets/caretaker_summary.dart';
 import '../tasks/widgets/task_stat_cards.dart';
+import '../shared/widgets/highlight_frame.dart';
 
 /// Figma `Caretaker.tsx`'s "Caretaker Details" — pushed (not a modal, per
 /// Figma Mobile's own full-screen detail view): profile summary, a 3-stat
@@ -163,7 +164,8 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
               : Colors.transparent,
         ),
         padding: const EdgeInsets.all(2),
-        child: child,
+        // Also "what you just did" (given, added, changed) — see JustDone.
+        child: HighlightFrame(markKey: JustDone.task(task.id), radius: 18, child: child),
       ),
     );
   }

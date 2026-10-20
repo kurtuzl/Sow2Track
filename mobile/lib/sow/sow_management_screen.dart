@@ -29,6 +29,7 @@ import 'widgets/sow_list_card.dart';
 import 'widgets/sow_stat_card.dart';
 import '../shared/widgets/lucide_icons.dart';
 import 'widgets/identification_fields.dart';
+import '../shared/widgets/highlight_frame.dart';
 
 /// Sow & Boar Management — Figma `pages/SowProfile.tsx`. A Sows / Boars tab
 /// switch; each tab lists its herd from real data (`GET /api/sows`,
@@ -81,6 +82,20 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
     });
   }
 
+  // Registered: show them where they now are — a new sow is Open — each
+  // outlined with "✓ Just added".
+  Future<void> _register() async {
+    final sowsTab = _tab == _Tab.sows;
+    final ids = sowsTab ? await openAddSowSheet(context) : await openAddBoarSheet(context);
+    if (!mounted || ids.isEmpty) return;
+    setState(() {
+      _query = '';
+      _search.clear();
+      if (sowsTab) _statusTab = _StatusTab.open;
+    });
+    JustDone.mark(ids.map(sowsTab ? JustDone.sow : JustDone.boar), context.tRead('flashJustAdded'));
+  }
+
   Future<void> _refresh() async {
     await Future.wait([
       context.read<SowController>().load(silent: true),
@@ -112,9 +127,7 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
               sowCount: sows.activeSows.length,
               boarCount: boars.activeBoars.length,
               onTab: _switchTab,
-              onRegister: () => _tab == _Tab.sows
-                  ? openAddSowSheet(context)
-                  : openAddBoarSheet(context),
+              onRegister: _register,
             ),
             if (_tab == _Tab.sows)
               _SowsSection(
@@ -485,13 +498,16 @@ class _SowsSection extends StatelessWidget {
                 )
               else
                 for (final sow in statusFiltered) ...[
-                  SowListCard(
-                    sow: sow,
-                    breedings: c.breedings,
-                    careRecords: careRecords,
-                    careController: context.read<VaccinationController?>(),
-                    onOpenFullPlan: () => context.push('/care', extra: HealthVaccinationLaunch(sowId: sow.id)),
-                    onTap: () => context.push('/sow/${sow.id}', extra: sow),
+                  HighlightFrame(
+                    markKey: JustDone.sow(sow.id),
+                    child: SowListCard(
+                      sow: sow,
+                      breedings: c.breedings,
+                      careRecords: careRecords,
+                      careController: context.read<VaccinationController?>(),
+                      onOpenFullPlan: () => context.push('/care', extra: HealthVaccinationLaunch(sowId: sow.id)),
+                      onTap: () => context.push('/sow/${sow.id}', extra: sow),
+                    ),
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -654,7 +670,10 @@ class _BoarsSection extends StatelessWidget {
                 )
               else
                 for (final boar in active) ...[
-                  BoarListCard(boar: boar, onTap: () => onOpenBoar(boar.id)),
+                  HighlightFrame(
+                    markKey: JustDone.boar(boar.id),
+                    child: BoarListCard(boar: boar, onTap: () => onOpenBoar(boar.id)),
+                  ),
                   const SizedBox(height: 12),
                 ],
               if (isOwner && archived.isNotEmpty)
@@ -1105,7 +1124,7 @@ class _BoarDetailBodyState extends State<_BoarDetailBody> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _Card(
+              HighlightFrame(markKey: JustDone.boar(boar.id), child: _Card(
                 title: context.t('boarInformation'),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1157,7 +1176,7 @@ class _BoarDetailBodyState extends State<_BoarDetailBody> {
                     ],
                   ],
                 ),
-              ),
+              )),
               const SizedBox(height: 24),
               _Card(
                 title: context.t('breedingHistory'),

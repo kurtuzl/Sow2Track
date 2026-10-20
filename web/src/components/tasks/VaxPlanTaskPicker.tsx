@@ -213,7 +213,7 @@ export function VaxPlanTaskFields({
       )}
 
       {error && (
-        <p role="alert" className="text-xs text-red-600">
+        <p role="alert" data-invalid="true" className="text-sm text-red-600">
           {error}
         </p>
       )}

@@ -16,12 +16,15 @@ import '../widgets/identification_fields.dart';
 /// Figma `pages/SowProfile.tsx` → `AddBoarSheet` → `POST /api/boars`. Register
 /// Single or Register Multiple (Save & Add Another / Done, with a session chip
 /// list). Mirrors `openAddSowSheet`.
-Future<void> openAddBoarSheet(BuildContext context) {
-  return showAppBottomSheet<void>(
+/// Returns the ids of the boars registered (however the sheet was closed).
+Future<List<String>> openAddBoarSheet(BuildContext context) async {
+  final created = <String>[];
+  await showAppBottomSheet<void>(
     context,
     title: '${context.tRead('add')} ${context.tRead('boar')}',
-    child: const _AddBoarForm(),
+    child: _AddBoarForm(created: created),
   );
+  return created;
 }
 
 enum _Mode { single, multiple }
@@ -41,7 +44,10 @@ const _breeds = [
 ];
 
 class _AddBoarForm extends StatefulWidget {
-  const _AddBoarForm();
+  const _AddBoarForm({required this.created});
+
+  /// Filled with each registered boar's id.
+  final List<String> created;
 
   @override
   State<_AddBoarForm> createState() => _AddBoarFormState();
@@ -62,6 +68,9 @@ class _AddBoarFormState extends State<_AddBoarForm> {
   _Mode _mode = _Mode.single;
   String _breed = _breeds.first;
   bool _saving = false;
+
+  /// Save was pressed: what's missing shows in red.
+  bool _tried = false;
   final List<String> _added = [];
 
   @override
@@ -83,16 +92,20 @@ class _AddBoarFormState extends State<_AddBoarForm> {
     _otherBreedText.clear();
     _looks.clear();
     _pen.clear();
+    _tried = false;
     setState(() => _breed = _breeds.first);
   }
 
   /// Creates one boar. Returns the trimmed Boar ID on success, `null` on failure.
   Future<String?> _create() async {
-    if (_idType == null) {
-      showSnack(context, context.tRead('idTypeNotSetHint'), isError: true);
+    // Everything that needs fixing turns red at once; the sheet goes to the
+    // first. (A used ID — also one added earlier here — is the ID's red.)
+    setState(() => _tried = true);
+    final formOk = _formKey.currentState!.validate();
+    if (_idType == null || !formOk) {
+      goToFirstProblem(context);
       return null;
     }
-    if (!_formKey.currentState!.validate()) return null;
     final boarNumber = _boarId.text.trim();
 
     // Instant check against IDs added earlier this session (the backend also
@@ -117,7 +130,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
 
     setState(() => _saving = true);
     try {
-      await context.read<BoarController>().createBoar(
+      final boar = await context.read<BoarController>().createBoar(
             boarNumber: boarNumber,
             idType: _idType,
             // Looks only go with a name.
@@ -127,6 +140,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
             weight: _weight.text.trim().isEmpty ? null : _weight.text.trim(),
             notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
           );
+      widget.created.add(boar.id);
       return boarNumber;
     } catch (error) {
       if (mounted) {
@@ -188,7 +202,6 @@ class _AddBoarFormState extends State<_AddBoarForm> {
       if (typed.isEmpty && _idType != null) context.t('boarIdLabel'),
       if (_breed == _otherBreed && _otherBreedText.text.trim().isEmpty) context.t('otherBreed'),
     ];
-    final blocked = missing.isNotEmpty || taken.contains(typed.toLowerCase());
     return Form(
       key: _formKey,
       autovalidateMode: AutovalidateMode.onUserInteraction,
@@ -219,6 +232,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
               pen: _pen,
               enabled: !_saving,
               takenIds: taken,
+              idTypeError: _tried && _idType == null ? context.t('pickIdType') : null,
             ),
             boarId: _boarId,
             weight: _weight,
@@ -230,12 +244,12 @@ class _AddBoarFormState extends State<_AddBoarForm> {
             takenIds: taken,
           ),
           const SizedBox(height: 24),
-          StillNeeded(items: missing),
+          StillNeeded(items: missing, tried: _tried),
           if (_mode == _Mode.single)
             PrimaryButton(
               label: '${context.t('add')} ${context.t('boar')}',
               loading: _saving,
-              onPressed: blocked ? null : _submitSingle,
+              onPressed: _submitSingle,
             )
           else
             Row(
@@ -244,7 +258,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
                   child: PrimaryButton(
                     label: context.t('saveAndAddAnother'),
                     loading: _saving,
-                    onPressed: blocked ? null : _saveAndAddAnother,
+                    onPressed: _saveAndAddAnother,
                   ),
                 ),
                 const SizedBox(width: 12),

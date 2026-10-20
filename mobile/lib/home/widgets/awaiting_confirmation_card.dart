@@ -30,6 +30,7 @@ import '../../tasks/sheets/edit_task_sheet.dart';
 import 'delete_breeding_flow.dart';
 import 'previous_plan_sheet.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../../shared/widgets/highlight_frame.dart';
 
 /// Figma `Home.tsx` "Awaiting Confirmation" card: pending → Confirm Pregnant /
 /// Unsuccessful; unsuccessful → Rebreed Sow (inline form).
@@ -83,7 +84,10 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
         checkDate: input.checkDate,
         notes: input.notes,
       );
-      if (mounted) showSnack(context, context.tRead('heatCheckSaved'));
+      if (mounted) {
+        showSnack(context, context.tRead('heatCheckSaved'));
+        JustDone.mark([JustDone.sow(b.sowId)], context.tRead('flashSaved'));
+      }
       return true;
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
@@ -194,11 +198,14 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
       if (!mounted) return;
       setState(() => _busy = false);
       final id = b.id;
+      final sowKey = JustDone.sow(b.sowId);
+      final moved = context.tRead('flashMovedHere');
+      JustDone.mark([sowKey], moved);
       showSnack(
         context,
         context.tRead('breedingMarkedNotPregnant', {'sow': b.sowNumber}),
         actionLabel: context.tRead('undoAction'),
-        onAction: () => c.undoUnsuccessful(id).catchError((_) {}),
+        onAction: () => c.undoUnsuccessful(id).then((_) => JustDone.mark([sowKey], moved)).catchError((_) {}),
       );
     } catch (error) {
       if (mounted) {
@@ -259,6 +266,8 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
       if (!mounted) return;
       setState(() => _busy = false);
       showSnack(context, okMessage);
+      // Confirmed or bred again: she's in another list now, outlined there.
+      JustDone.mark([JustDone.sow(b.sowId)], context.tRead('flashMovedHere'));
     } catch (error) {
       if (mounted) {
         setState(() => _busy = false);

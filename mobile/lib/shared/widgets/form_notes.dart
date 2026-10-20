@@ -64,10 +64,12 @@ class FieldNote extends StatelessWidget {
 }
 
 /// "Still needed: Sow ID, Breed" above a Save button, until they're filled.
+/// After Save was pressed ([tried]) it turns red: "Fix the fields in red".
 class StillNeeded extends StatelessWidget {
-  const StillNeeded({super.key, required this.items});
+  const StillNeeded({super.key, required this.items, this.tried = false});
 
   final List<String> items;
+  final bool tried;
 
   @override
   Widget build(BuildContext context) {
@@ -75,11 +77,73 @@ class StillNeeded extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(
-        context.t('stillNeeded', {'items': items.join(', ')}),
+        context.t(tried ? 'fixFieldsInRed' : 'stillNeeded', {'items': items.join(', ')}),
         key: const Key('stillNeeded'),
         textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+        style: TextStyle(
+          fontSize: 12,
+          color: tried ? AppColors.red600 : AppColors.neutral500,
+          fontWeight: tried ? FontWeight.w500 : FontWeight.w400,
+        ),
       ),
     );
   }
+}
+
+/// The reason under a field that needs fixing (same look as a text box's
+/// red message). Nothing when [error] is null.
+class FieldError extends StatelessWidget {
+  const FieldError(this.error, {super.key});
+
+  final String? error;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = error;
+    if (e == null || e.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(e, key: const Key('fieldError'), style: const TextStyle(fontSize: 12, color: AppColors.red600)),
+    );
+  }
+}
+
+/// Marks a picker (not a text box) that needs fixing, so [goToFirstProblem]
+/// can find it.
+class ProblemSpot extends StatelessWidget {
+  const ProblemSpot({super.key, required this.on, required this.child});
+
+  final bool on;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+/// After Save found something to fix: scrolls to the first red field (a
+/// text box with its message, or a [ProblemSpot] that's on).
+void goToFirstProblem(BuildContext formContext) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!formContext.mounted) return;
+    Element? found;
+    void visit(Element e) {
+      if (found != null) return;
+      final widget = e.widget;
+      if (widget is ProblemSpot && widget.on) {
+        found = e;
+        return;
+      }
+      if (e is StatefulElement && e.state is FormFieldState && (e.state as FormFieldState).hasError) {
+        found = e;
+        return;
+      }
+      e.visitChildren(visit);
+    }
+
+    (formContext as Element).visitChildren(visit);
+    final target = found;
+    if (target != null) {
+      Scrollable.ensureVisible(target, duration: const Duration(milliseconds: 300), alignment: 0.2);
+    }
+  });
 }

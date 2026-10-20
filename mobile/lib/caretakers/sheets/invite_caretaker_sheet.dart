@@ -8,6 +8,7 @@ import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/caretaker_controller.dart';
+import '../../shared/widgets/highlight_frame.dart';
 
 /// `POST /api/caretakers` — invites a caretaker by email. This never sends a
 /// real email: it just creates a "pending" record the Owner UI then shows.
@@ -51,6 +52,7 @@ class _InviteCaretakerFormState extends State<_InviteCaretakerForm> {
       if (!mounted) return;
       Navigator.of(context).pop();
       showSnack(context, context.tRead('invitationSentMessage', {'email': email}));
+      JustDone.mark([JustDone.invite(email)], context.tRead('flashJustAdded'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -102,11 +104,11 @@ class _InviteCaretakerFormState extends State<_InviteCaretakerForm> {
               final value = (v ?? '').trim();
               if (value.isNotEmpty &&
                   context.read<CaretakerController>().caretakers.any((c) => c.email.trim().toLowerCase() == value.toLowerCase())) {
-                return context.t('emailAlreadyInvited', {'email': value});
+                return context.tRead('emailAlreadyInvited', {'email': value});
               }
-              if (value.isEmpty) return context.t('emailRequired');
+              if (value.isEmpty) return context.tRead('emailRequired');
               if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(value)) {
-                return context.t('enterValidEmail');
+                return context.tRead('enterValidEmail');
               }
               return null;
             },
@@ -115,7 +117,9 @@ class _InviteCaretakerFormState extends State<_InviteCaretakerForm> {
           PrimaryButton(
             label: context.t('inviteCaretaker'),
             loading: _saving,
-            onPressed: typed.isEmpty || badEmail || taken ? null : _submit,
+            // Empty: Send says so in red. A used or unfinished email already
+            // says why while typing.
+            onPressed: taken || (typed.isNotEmpty && badEmail) ? null : _submit,
           ),
         ],
       ),

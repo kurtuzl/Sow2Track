@@ -23,7 +23,9 @@ import {
   healthAssessmentTaskError,
 } from '../../lib/healthAssessmentTasks'
 import type { Caretaker, Sow, Task, TaskCategory, VaccinationRecord } from '../../lib/types'
-import { FieldNote, StillNeeded } from '../ui/FormNotes'
+import { FieldError, FieldNote, StillNeeded } from '../ui/FormNotes'
+import { selectClass } from '../../lib/formStyles'
+import { goToFirstProblem } from '../../hooks/useFormCheck'
 import { TaskKindsGuide } from '../tasks/TaskKindsGuide'
 import { WhoPicker } from '../tasks/WhoPicker'
 
@@ -75,7 +77,7 @@ export function CreateCaretakerTaskModal({ caretaker: fixed, chooseFrom, sows, o
   // 9:00 AM — or, today and that has passed, the next full hour.
   const [dueTime, setDueTime] = useState(() => (isPastTimeToday(getTodayString(), '09:00') ? nextFullHour() : '09:00'))
   const [submitting, setSubmitting] = useState(false)
-  const [errors, setErrors] = useState<{ title?: string; dueDate?: string; sow?: string }>({})
+  const [errors, setErrors] = useState<{ title?: string; dueDate?: string; sow?: string; who?: string }>({})
   // Health Assessment task — the caretaker completes it by submitting the
   // sow's Health Risk Assessment (never by ticking it).
   // On by default: a Health Monitoring task for a caretaker is usually "check
@@ -125,22 +127,25 @@ export function CreateCaretakerTaskModal({ caretaker: fixed, chooseFrom, sows, o
     ...(!isVaccination && !dueDate ? [t('dueDate')] : []),
     ...(!caretaker ? [t('assignTo')] : []),
   ]
-  const createBlocked = stillNeeded.length > 0 || Boolean(liveSowError) || pastDue || pastTime
+  // Missing fields turn red on Create; these already say why, right away.
+  const createBlocked = Boolean(liveSowError) || pastDue || pastTime
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     if (createBlocked) return
-    const nextErrors: { title?: string; dueDate?: string; sow?: string } = {}
+    const nextErrors: { title?: string; dueDate?: string; sow?: string; who?: string } = {}
     const sow = activeSows.find((s) => s.id === sowId)
+    if (!caretaker) nextErrors.who = t('chooseWhoDoesIt')
+    if (healthAssessment && !sowId) nextErrors.sow = t('selectSowError')
     // A Health Assessment task may leave the title blank — it defaults to
     // "Health Assessment - <sow tag>".
     const finalTitle =
       title.trim() ||
       (healthAssessment && sow ? t('healthAssessmentTaskDefaultTitle', { sow: sow.tagId }) : '')
     if (!finalTitle && !manyPlans) nextErrors.title = t('taskTitleRequired')
-    if (!dueDate) nextErrors.dueDate = t('dueDateRequired')
-    if (healthAssessment) {
-      const invalid = healthAssessmentTaskError(activeSows, sowId ? [sowId] : [], caretakerId)
+    if (!dueDate && !isVaccination) nextErrors.dueDate = t('dueDateRequired')
+    if (healthAssessment && sowId) {
+      const invalid = healthAssessmentTaskError(activeSows, [sowId], caretakerId)
       if (invalid) nextErrors.sow = t(invalid.key, { sow: invalid.sow ?? '' })
     }
     // A plan is required (any sow of the farm — no sow assignment any more).
@@ -150,6 +155,7 @@ export function CreateCaretakerTaskModal({ caretaker: fixed, chooseFrom, sows, o
     }
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors)
+      requestAnimationFrame(goToFirstProblem)
       return
     }
     setErrors({})
@@ -261,14 +267,18 @@ export function CreateCaretakerTaskModal({ caretaker: fixed, chooseFrom, sows, o
             fixedCaretakerId={chooseFrom ? undefined : caretakerId}
             whoSlot={
               chooseFrom ? (
-                <div data-testid="vax-task-who">
+                <div data-testid="vax-task-who" data-invalid={errors.who ? true : undefined}>
                   <WhoPicker
                     caretakers={chooseFrom.map((c) => ({ id: c.id, name: c.name }))}
                     value={pickedId}
-                    onChange={setPickedId}
+                    onChange={(id) => {
+                      setPickedId(id)
+                      setErrors((p) => ({ ...p, who: undefined }))
+                    }}
                     allowMe={false}
                     disabled={submitting}
                   />
+                  <FieldError error={errors.who} />
                 </div>
               ) : undefined
             }
@@ -344,7 +354,8 @@ export function CreateCaretakerTaskModal({ caretaker: fixed, chooseFrom, sows, o
                 setSowId(e.target.value)
                 setErrors((p) => ({ ...p, sow: undefined }))
               }}
-              className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              aria-invalid={errors.sow && !isVaccination ? true : undefined}
+              className={selectClass(!isVaccination && errors.sow)}
             >
               {healthAssessment ? (
                 // A Health Assessment task: any sow of the farm — the ones that
@@ -390,7 +401,7 @@ export function CreateCaretakerTaskModal({ caretaker: fixed, chooseFrom, sows, o
                   </option>
                 ))}
             </select>
-            {errors.sow && <p role="alert" className="mt-1.5 text-xs text-red-600">{errors.sow}</p>}
+            {errors.sow && <p role="alert" className="mt-1.5 text-sm text-red-600">{errors.sow}</p>}
           </div>
         )}
 
@@ -410,7 +421,7 @@ export function CreateCaretakerTaskModal({ caretaker: fixed, chooseFrom, sows, o
           </FieldNote>
         )}
         <ModalFooter>
-          <StillNeeded items={stillNeeded} />
+          <StillNeeded items={stillNeeded} tried={Object.values(errors).some(Boolean)} />
           <Button type="submit" fullWidth size="lg" loading={submitting} disabled={createBlocked}>
             {manyPlans ? t('vaxTaskCreateN', { n: plans.length }) : t('createTask')}
           </Button>

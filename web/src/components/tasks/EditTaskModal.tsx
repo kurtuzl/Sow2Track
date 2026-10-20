@@ -15,6 +15,7 @@ import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
 import { SowTaskEditModal } from './SowTaskEditModal'
 import { WhoPicker } from './WhoPicker'
 import { FieldNote, StillNeeded } from '../ui/FormNotes'
+import { goToFirstProblem } from '../../hooks/useFormCheck'
 import { getTodayString, isPastTimeToday } from '../../lib/dates'
 
 interface EditTaskModalProps {
@@ -106,6 +107,7 @@ function GeneralEditTaskModal({
     if (!dueDate) nextErrors.dueDate = t('dueDateRequired')
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors)
+      requestAnimationFrame(goToFirstProblem)
       return
     }
     setErrors({})
@@ -238,8 +240,8 @@ function GeneralEditTaskModal({
           </FieldNote>
         )}
         <ModalFooter>
-          <StillNeeded items={stillNeeded} />
-          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={stillNeeded.length > 0 || pastDue || pastTime}>
+          <StillNeeded items={stillNeeded} tried={Object.values(errors).some(Boolean)} />
+          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={pastDue || pastTime}>
             {t('updateTask')}
           </Button>
         </ModalFooter>

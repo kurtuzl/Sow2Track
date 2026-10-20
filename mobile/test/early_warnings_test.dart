@@ -163,13 +163,16 @@ void main() {
     expect(tester.widget<ElevatedButton>(create).onPressed, isNull);
   });
 
-  testWidgets('Farrowed: Save waits for all four numbers; 27 piglets shows the amber note while typing', (tester) async {
+  testWidgets('Farrowed: Save with nothing typed turns the four numbers red; 27 piglets shows the amber note while typing', (tester) async {
     final b = _breeding();
     await _pump(tester, [b], _opener((c) => openFarrowingResultSheet(c, b)));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     final save = find.widgetWithText(ElevatedButton, _en('saveFarrowingResult'));
-    expect(tester.widget<ElevatedButton>(save).onPressed, isNull);
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text(_en('enterNumberOrZero')), findsNWidgets(4));
     Finder field(String label) => find.descendant(
           of: find.ancestor(of: find.text(_en(label)), matching: find.byType(Column)).first,
           matching: find.byType(TextFormField),
@@ -180,10 +183,10 @@ void main() {
     await tester.enterText(field('mummified'), '0');
     await tester.pumpAndSettle();
     expect(find.text(_en('bigLitterNote', {'n': 27})), findsOneWidget);
-    expect(tester.widget<ElevatedButton>(save).onPressed, isNotNull);
+    expect(find.text(_en('enterNumberOrZero')), findsNothing);
   });
 
-  testWidgets('Add Sow: a used ID is said while typing (any case) and Add waits', (tester) async {
+  testWidgets('Add Sow: a used ID is said while typing (any case); Add saves nothing', (tester) async {
     await _pump(tester, const [], _opener(openAddSowSheet));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
@@ -194,7 +197,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(_en('idAlreadyUsed', {'id': 'ayuns'})), findsOneWidget);
     final add = find.widgetWithText(ElevatedButton, _en('addSow'));
-    expect(tester.widget<ElevatedButton>(add).onPressed, isNull);
+    await tester.ensureVisible(add);
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    // Still open, still red — nothing saved.
+    expect(find.text(_en('idAlreadyUsed', {'id': 'ayuns'})), findsOneWidget);
+    expect(find.byKey(const Key('idValue')), findsOneWidget);
   });
 
   testWidgets('Delete breeding with care marked done: same warning + code as a sow, Pregnancy lost instead', (tester) async {

@@ -15,6 +15,7 @@ import 'widgets/home_hero.dart';
 import '../shared/widgets/manila_clock.dart';
 import '../shared/widgets/lucide_icons.dart';
 import '../shared/widgets/view_all_sows_button.dart';
+import '../shared/widgets/highlight_frame.dart';
 
 /// Home / Sow in Gestation — Figma `pages/Home.tsx`.
 class HomeScreen extends StatefulWidget {
@@ -83,9 +84,46 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// The sows marked just now (by a save) — followed to the list each is
+  /// now in, where her card is outlined.
+  DateTime _seenUpTo = DateTime.now();
+
+  void _followMarks() {
+    if (!mounted) return;
+    final since = _seenUpTo;
+    final fresh = [
+      for (final e in JustDone.marks.value.entries)
+        if (e.value.at.isAfter(since)) e.key,
+    ];
+    _seenUpTo = DateTime.now();
+    if (_focusSowId != null) return;
+    final c = context.read<BreedingController>();
+    for (final key in fresh) {
+      if (!key.startsWith('sow:')) continue;
+      final place = _herPlace(c, key.substring(4));
+      if (place == null) continue;
+      if (place.view != _view || _fromReminder) {
+        setState(() {
+          _view = place.view;
+          _fromReminder = false;
+          _due = DueFilter.all;
+        });
+      }
+      _showList();
+      return;
+    }
+  }
+
+  @override
+  void dispose() {
+    JustDone.marks.removeListener(_followMarks);
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    JustDone.marks.addListener(_followMarks);
     if (widget.awaitingLaunch != null) _openAwaiting();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<BreedingController>().load();

@@ -86,7 +86,7 @@ export function InviteCaretakerModal({ onClose, onInvited, takenEmails = [] }: P
         />
 
         <ModalFooter>
-          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={Boolean(liveError) || !email.trim()}>
+          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={Boolean(liveError)}>
             {t('sendInvitation')}
           </Button>
         </ModalFooter>

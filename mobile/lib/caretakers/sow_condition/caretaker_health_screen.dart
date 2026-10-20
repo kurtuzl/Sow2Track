@@ -492,6 +492,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
                       ? const Key('highlightedSow')
                       : null,
                   on: row.sowId == _highlightSowId,
+                  markKey: JustDone.sow(row.sowId),
                   child: CaretakerConditionSowCard(
                     key: Key('conditionCard-${row.sowId}'),
                     forTask: bannerShown && row.sowId == task.sowId,

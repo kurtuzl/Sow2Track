@@ -34,6 +34,7 @@ import { daysUntilFarrowing, gestationDay } from '../../lib/gestation'
 import { formatDisplayDate, formatTimeString12h, getTodayString } from '../../lib/dates'
 import { attemptChecks, checkRowsOf, checkStatusOf, recordBlockOf } from '../../lib/pregnancyCheck'
 import { flashElement } from '../../lib/flash'
+import { sowCard, useFlash } from '../../hooks/useFlash'
 import { TaskBanner } from '../../components/ui/TaskBanner'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Caretaker, LitterEndReason, LostReason, PreviousPlan, PreviousPlanItem, Sow, Task, VaccinationRecord } from '../../lib/types'
@@ -132,6 +133,12 @@ export function GestationPage() {
   const [previousPlanFor, setPreviousPlanFor] = useState<string | null>(null)
   // "Pregnancy lost?" — the confirmed breeding being marked lost.
   const [losing, setLosing] = useState<Breeding | null>(null)
+  // After a save: show her in the list she's now in, outlined for a moment.
+  const flash = useFlash()
+  function showHer(sowId: string, where: GestationView | null, tag: TranslationKey) {
+    if (where) pickView(where)
+    flash(sowCard(sowId), t(tag))
+  }
 
   async function handleLost(input: { lostDate: string; reason: LostReason; note?: string }): Promise<boolean> {
     if (!losing) return false
@@ -140,6 +147,7 @@ export function GestationPage() {
       setBreedings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
       toast.success(t('pregnancyLostToast', { sow: losing.sowNumber }))
       setLosing(null)
+      showHer(updated.sowId, 'rebreed', 'flashMovedHere')
       // Her open plans for it are gone.
       loadVaccinationRecords()
       void loadPreviousPlans()
@@ -259,6 +267,7 @@ export function GestationPage() {
       // Recording completes her Heat Check task — no need to reload everything.
       setOpenHeatTasks((prev) => prev.filter((o) => o.sowId !== saved.sowId))
       toast.success(t('heatCheckSaved'))
+      showHer(saved.sowId, null, 'flashSaved')
       return true
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotSaveHeatCheck'))
@@ -321,6 +330,7 @@ export function GestationPage() {
       })
       setVaccinationRecords((prev) => [...prev, created])
       toast.success(t(plan === PEN_CLEANING ? 'penCleanAddedToast' : 'penMoveAddedToast'))
+      showHer(breeding.sowId, null, 'flashJustAdded')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotSaveRecordGeneric'))
     }
@@ -485,14 +495,17 @@ export function GestationPage() {
     void loadData()
   }
 
+  // A new breeding waits for her Day 18 check: Awaiting Check.
   function handleCreated(breeding: Breeding) {
     setBreedings((prev) => [breeding, ...prev])
     setCreateOpen(false)
+    showHer(breeding.sowId, 'awaiting', 'flashJustAdded')
   }
 
   function handleUpdated(breeding: Breeding) {
     setBreedings((prev) => prev.map((b) => (b.id === breeding.id ? breeding : b)))
     setEditing(null)
+    showHer(breeding.sowId, null, 'flashUpdated')
   }
 
   function handleFarrowed(updated: Breeding) {
@@ -502,6 +515,7 @@ export function GestationPage() {
     // History, so there is no "Farrowed" section here.
     setBreedings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
     setFarrowingFor(null)
+    showHer(updated.sowId, 'after', 'flashMovedHere')
     // Recording a farrowing recalculates the sow's previousGestationDays on the
     // backend — refresh sows so Create/Edit Breeding's Gestation Days dropdown
     // picks up the new value instead of the stale one from initial page load.
@@ -516,12 +530,14 @@ export function GestationPage() {
     id: string,
     fn: () => Promise<Breeding>,
     successMessage: string,
+    after?: (updated: Breeding) => void,
   ) {
     setBusyId(id)
     try {
       const updated = await fn()
       setBreedings((prev) => prev.map((b) => (b.id === id ? updated : b)))
       toast.success(successMessage)
+      after?.(updated)
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : t('couldNotUpdateBreeding'),
@@ -535,7 +551,9 @@ export function GestationPage() {
     // Confirming plans "Transfer to Farrowing Pen" on the server — reload the
     // plans so the card shows it straight away (no page refresh needed).
     // Then, if she has a plan from her last farrowing, offer it right away.
-    void runAction(id, () => breedingApi.confirm(id), t('pregnancyConfirmedMessage')).then(() => {
+    void runAction(id, () => breedingApi.confirm(id), t('pregnancyConfirmedMessage'), (b) =>
+      showHer(b.sowId, 'gestation', 'flashMovedHere'),
+    ).then(() => {
       loadVaccinationRecords()
       void loadPreviousPlans().then((plans) => {
         if (plans.some((p) => p.breedingId === id)) setPreviousPlanFor(id)
@@ -549,11 +567,15 @@ export function GestationPage() {
     try {
       const updated = await breedingApi.markUnsuccessful(id, reason)
       setBreedings((prev) => prev.map((b) => (b.id === id ? updated : b)))
+      showHer(updated.sowId, 'rebreed', 'flashMovedHere')
       toast.success(t('breedingMarkedNotPregnant', { sow: updated.sowNumber }), {
         duration: 8000,
         action: {
           label: t('undoAction'),
-          onClick: () => void runAction(id, () => breedingApi.undoUnsuccessful(id), t('notPregnantUndone')),
+          onClick: () =>
+            void runAction(id, () => breedingApi.undoUnsuccessful(id), t('notPregnantUndone'), (b) =>
+              showHer(b.sowId, 'awaiting', 'flashMovedHere'),
+            ),
         },
       })
     } catch (error) {
@@ -568,6 +590,7 @@ export function GestationPage() {
       id,
       () => breedingApi.rebreed(id, input),
       t('rebreedingRecordedMessage'),
+      (b) => showHer(b.sowId, 'awaiting', 'flashMovedHere'),
     )
   }
 
@@ -1202,7 +1225,10 @@ export function GestationPage() {
           checks={pregnancyChecks}
           openTask={openHeatTasks.find((o) => o.sowId === assigningCheck.sowId) ?? null}
           onClose={() => setAssigningCheck(null)}
-          onCreated={loadPregnancyChecks}
+          onCreated={() => {
+            loadPregnancyChecks()
+            showHer(assigningCheck.sowId, null, 'flashAssigned')
+          }}
           heatHour={heatReminderHour}
         />
       )}
@@ -1216,6 +1242,7 @@ export function GestationPage() {
           onUpdated={() => {
             setChangingTask(null)
             loadPregnancyChecks()
+            showHer(changingTask.sowId ?? '', null, 'flashUpdated')
           }}
         />
       )}

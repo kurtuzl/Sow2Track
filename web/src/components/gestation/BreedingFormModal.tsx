@@ -13,11 +13,10 @@ import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, LitterEndReason, Sow } from '../../lib/types'
 import { LitterEndChoice } from './LitterEndChoice'
 import { litterEndButtonKey } from '../../lib/litterEnd'
-import { FieldNote, StillNeeded } from '../ui/FormNotes'
+import { FieldError, FieldNote, StillNeeded } from '../ui/FormNotes'
+import { REQUIRED_MARK, selectClass } from '../../lib/formStyles'
+import { useFormCheck } from '../../hooks/useFormCheck'
 import { breedBlockOf } from '../../lib/litterCare'
-
-const SELECT_CLASS =
-  'block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500'
 
 interface BreedingFormModalProps {
   open: boolean
@@ -99,6 +98,15 @@ export function BreedingFormModal({
     ...(breedingDate ? [] : [t('breedingDate')]),
     ...(boarId ? [] : [t('boar')]),
   ]
+  // What needs fixing — red on its field once Save is pressed. A date
+  // that's too early already says so under it.
+  const check = useFormCheck()
+  const problems = {
+    sow: !sowId && t('selectSowError'),
+    date: !breedingDate && t('pickBreedingDate'),
+    boar: !boarId && t('selectBoarError'),
+    early: dateTooEarly && t('pickBreedingDate'),
+  }
 
   // Picking a sow whose last farrowing rules out the date: start it empty
   // (e.g. she farrowed today — no date can be right yet).
@@ -133,6 +141,7 @@ export function BreedingFormModal({
       : ''
 
   function reset() {
+    check.reset()
     setSowId('')
     setBreedingDate(getTodayString())
     setBoarId('')
@@ -147,15 +156,9 @@ export function BreedingFormModal({
 
   async function handleSubmit(event: FormEvent | null) {
     event?.preventDefault()
+    if (!check.passes(Object.values(problems))) return
     const sow = availableSows.find((s) => s.id === sowId)
-    if (!sow) {
-      toast.error(t('selectSowError'))
-      return
-    }
-    if (!boarId) {
-      toast.error(t('selectBoarError'))
-      return
-    }
+    if (!sow) return
     // Two cycles can't overlap: bred after her last farrowing…
     const lastFarrowing = lastFarrowingOf(breedings, sow.id)
     if (lastFarrowing && breedingDate <= lastFarrowing) {
@@ -194,7 +197,7 @@ export function BreedingFormModal({
         <div>
           <label
             htmlFor={sowSelectId}
-            className="mb-1.5 block text-sm font-medium text-neutral-700"
+            className={`mb-1.5 block text-sm font-medium text-neutral-700 ${REQUIRED_MARK}`}
           >
             {t('selectSow')}
           </label>
@@ -208,7 +211,8 @@ export function BreedingFormModal({
               required
               value={sowId}
               onChange={(e) => pickSow(e.target.value)}
-              className={SELECT_CLASS}
+              aria-invalid={check.show(problems.sow) ? true : undefined}
+              className={selectClass(check.show(problems.sow))}
             >
               <option value="">{t('chooseSow')}</option>
               {availableSows.map((sow) => (
@@ -218,6 +222,7 @@ export function BreedingFormModal({
               ))}
             </select>
           )}
+          <FieldError error={check.show(problems.sow)} />
         </div>
 
         {/* Her piglets are still nursing: she can't be bred (one cycle at a
@@ -298,6 +303,7 @@ export function BreedingFormModal({
             onChange={setBreedingDate}
             maxDate={today}
             minDate={minBreedDate}
+            error={check.show(problems.date)}
           />
         )}
         {dateNote && (
@@ -328,7 +334,7 @@ export function BreedingFormModal({
         <div>
           <label
             htmlFor={boarSelectId}
-            className="mb-1.5 block text-sm font-medium text-neutral-700"
+            className={`mb-1.5 block text-sm font-medium text-neutral-700 ${REQUIRED_MARK}`}
           >
             {t('selectBoar')}
           </label>
@@ -342,7 +348,8 @@ export function BreedingFormModal({
               required
               value={boarId}
               onChange={(e) => setBoarId(e.target.value)}
-              className={SELECT_CLASS}
+              aria-invalid={check.show(problems.boar) ? true : undefined}
+              className={selectClass(check.show(problems.boar))}
             >
               <option value="">{t('chooseBoar')}</option>
               {availableBoars.map((boar) => (
@@ -353,6 +360,7 @@ export function BreedingFormModal({
               ))}
             </select>
           )}
+          <FieldError error={check.show(problems.boar)} />
         </div>
 
         <TextArea
@@ -378,13 +386,13 @@ export function BreedingFormModal({
         )}
 
         <ModalFooter>
-          {!nursingBlock && <StillNeeded items={missing} />}
+          {!nursingBlock && <StillNeeded items={missing} tried={check.tried} />}
           <Button
             type="submit"
             fullWidth
             size="lg"
             loading={submitting}
-            disabled={noSows || noBoars || missing.length > 0 || dateTooEarly || Boolean(block)}
+            disabled={noSows || noBoars || Boolean(block) || Boolean(canBreedFrom && canBreedFrom > today)}
           >
             {t('createBreeding')}
           </Button>

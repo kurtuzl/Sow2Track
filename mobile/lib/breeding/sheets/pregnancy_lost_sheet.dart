@@ -13,6 +13,8 @@ import '../../shared/widgets/snack.dart';
 import '../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/vaccination_controller.dart';
+import '../../shared/widgets/highlight_frame.dart';
+import '../../shared/widgets/form_notes.dart';
 
 /// "Pregnancy lost?" on a confirmed card — she came back into heat or
 /// aborted before farrowing (`POST /api/breedings/:id/lost`). Kept as a
@@ -52,6 +54,9 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
   final _note = TextEditingController();
   bool _saving = false;
 
+  /// Save was pressed: what's missing shows in red.
+  bool _tried = false;
+
   @override
   void dispose() {
     _note.dispose();
@@ -67,7 +72,11 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
 
   Future<void> _save() async {
     final reason = _reason;
-    if (reason == null || _blocked) return;
+    if (reason == null || _blocked || _lostDate.isEmpty) {
+      setState(() => _tried = true);
+      goToFirstProblem(context);
+      return;
+    }
     setState(() => _saving = true);
     final vax = readVaxController<VaccinationController>(context);
     try {
@@ -88,6 +97,7 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
         context,
         context.tRead('pregnancyLostToast', {'sow': widget.breeding.sowNumber}),
       );
+      JustDone.mark([JustDone.sow(widget.breeding.sowId)], context.tRead('flashMovedHere'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -113,6 +123,7 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
           minDate: widget.breeding.breedingDate,
           maxDate: todayString(),
           onChanged: (v) => setState(() => _lostDate = v),
+          errorText: _tried && _lostDate.isEmpty ? context.t('pickDate') : null,
         ),
         const SizedBox(height: 16),
         Text(
@@ -120,7 +131,9 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 6),
-        RadioGroup<String>(
+        ProblemSpot(
+          on: _tried && _reason == null,
+          child: RadioGroup<String>(
           groupValue: _reason,
           onChanged: (v) {
             if (!_saving) setState(() => _reason = v);
@@ -153,6 +166,16 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
             ],
           ),
         ),
+        ),
+        FieldError(
+          !_tried
+              ? null
+              : _reason == null
+              ? context.t('pickWhatHappened')
+              : _reason == 'not-farrowed' && _beforeDue
+              ? context.t('lostNotFarrowedFrom', {'date': context.fmtDate(widget.breeding.expectedFarrowingDate)})
+              : null,
+        ),
         if (_reason == 'other') ...[
           const SizedBox(height: 8),
           TextField(
@@ -165,6 +188,7 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
             decoration: InputDecoration(
               labelText: '${context.t('lostOtherNoteLabel')} *',
               hintText: context.t('lostOtherNotePlaceholder'),
+              errorText: _tried && _note.text.trim().isEmpty ? context.t('writeWhatHappened') : null,
             ),
           ),
         ],
@@ -184,9 +208,7 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.red600,
                 ),
-                onPressed: _saving || _reason == null || _blocked
-                    ? null
-                    : _save,
+                onPressed: _saving ? null : _save,
                 child: Text(context.t('markPregnancyLost')),
               ),
             ),

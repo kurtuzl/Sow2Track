@@ -25,6 +25,7 @@ import '../../models/health_assessment.dart';
 import '../../state/vaccination_controller.dart';
 import '../widgets/edit_consequences_notes.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../../shared/widgets/highlight_frame.dart';
 
 const _standardGestationDays = 114;
 
@@ -192,6 +193,7 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
         context,
         movedSnack(context, moved) ?? context.tRead('breedingUpdatedMessage'),
       );
+      JustDone.mark([JustDone.sow(widget.breeding.sowId)], context.tRead('flashUpdated'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);

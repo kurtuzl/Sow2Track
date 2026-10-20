@@ -19,6 +19,9 @@ import {
   type PregnancyCheckInput,
 } from '../../lib/pregnancyCheck'
 import { HeatMeaningBox } from './HeatMeaningBox'
+import { FieldError } from '../ui/FormNotes'
+import { REQUIRED_MARK } from '../../lib/formStyles'
+import { useFormCheck } from '../../hooks/useFormCheck'
 
 interface HeatCheckModalProps {
   open: boolean
@@ -73,7 +76,19 @@ export function HeatCheckModal({
     result && !error ? meaningOf(breedingDate, [...checks, { checkDate, result, createdAt: '~' }], today) : null
   const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
 
-  const choice = (selected: boolean, label: string, onClick: () => void, testId: string) => (
+  // What needs fixing — red on its field once Save is pressed (a date
+  // outside her check days says so right away).
+  const check = useFormCheck()
+  const problems = {
+    result: !result && t('pickHeatResult'),
+    method: !method && t('pickHeatMethod'),
+    date: !checkDate && t('pickDate'),
+  }
+  function save() {
+    if (!check.passes(Object.values(problems)) || !input) return
+    onSave(input)
+  }
+  const choice = (selected: boolean, label: string, onClick: () => void, testId: string, invalid = false) => (
     <button
       key={testId}
       type="button"
@@ -81,7 +96,11 @@ export function HeatCheckModal({
       aria-pressed={selected}
       data-testid={testId}
       className={`flex items-center gap-2 rounded-xl border-2 px-3.5 py-2.5 text-left text-sm font-medium transition-colors ${
-        selected ? 'border-emerald-600 bg-emerald-50 text-emerald-800' : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300'
+        selected
+          ? 'border-emerald-600 bg-emerald-50 text-emerald-800'
+          : invalid
+            ? 'border-red-400 bg-white text-neutral-700 hover:border-red-500'
+            : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-300'
       }`}
     >
       <span
@@ -112,19 +131,25 @@ export function HeatCheckModal({
             {taskLine}
           </p>
         )}
-        <div>
-          <p className="text-sm font-semibold text-neutral-800">{t('heatCheckSignsLabel')}</p>
+        <div data-invalid={check.show(problems.result) ? true : undefined}>
+          <p className={`text-sm font-semibold text-neutral-800 ${REQUIRED_MARK}`}>{t('heatCheckSignsLabel')}</p>
           <p className="mb-2 mt-0.5 text-xs text-neutral-500">{t('heatSignsHint')}</p>
           <div className="flex flex-wrap gap-2">
-            {RESULTS.map(([r, key]) => choice(result === r, t(key), () => setResult(r), `heat-result-${r}`))}
+            {RESULTS.map(([r, key]) =>
+              choice(result === r, t(key), () => setResult(r), `heat-result-${r}`, Boolean(check.show(problems.result))),
+            )}
           </div>
+          <FieldError error={check.show(problems.result)} />
         </div>
 
-        <div>
-          <p className="mb-2 text-sm font-semibold text-neutral-800">{t('heatCheckHowLabel')}</p>
+        <div data-invalid={check.show(problems.method) ? true : undefined}>
+          <p className={`mb-2 text-sm font-semibold text-neutral-800 ${REQUIRED_MARK}`}>{t('heatCheckHowLabel')}</p>
           <div className="flex flex-wrap gap-2">
-            {METHODS.map(([m, key]) => choice(method === m, t(key), () => setMethod(m), `heat-method-${m}`))}
+            {METHODS.map(([m, key]) =>
+              choice(method === m, t(key), () => setMethod(m), `heat-method-${m}`, Boolean(check.show(problems.method))),
+            )}
           </div>
+          <FieldError error={check.show(problems.method)} />
         </div>
 
         <DateField
@@ -134,6 +159,7 @@ export function HeatCheckModal({
           onChange={setCheckDate}
           minDate={addDays(breedingDate, FIRST_WINDOW.from)}
           maxDate={today}
+          error={check.show(problems.date)}
         />
 
         {preview && (
@@ -158,9 +184,9 @@ export function HeatCheckModal({
             <Button
               type="button"
               className="flex-1"
-              disabled={!input || Boolean(error) || saving}
+              disabled={Boolean(error) || saving}
               loading={saving}
-              onClick={() => input && onSave(input)}
+              onClick={save}
               data-testid="save-heat-check"
             >
               {t('saveHeatCheck')}

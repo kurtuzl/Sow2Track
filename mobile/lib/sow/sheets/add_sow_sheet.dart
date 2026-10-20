@@ -15,12 +15,16 @@ import '../widgets/identification_fields.dart';
 
 /// Figma `modals/AddSowModal.tsx` → `POST /api/sows`. Register Single or
 /// Register Multiple (Save & Add Another / Done, with a session chip list).
-Future<void> openAddSowSheet(BuildContext context) {
-  return showAppBottomSheet<void>(
+/// Returns the ids of the sows registered (however the sheet was closed), so
+/// the list can show them.
+Future<List<String>> openAddSowSheet(BuildContext context) async {
+  final created = <String>[];
+  await showAppBottomSheet<void>(
     context,
     title: context.tRead('addSow'),
-    child: const _AddSowForm(),
+    child: _AddSowForm(created: created),
   );
+  return created;
 }
 
 enum _Mode { single, multiple }
@@ -43,7 +47,10 @@ const _maxGestationDays = 125;
 const _standardGestationDays = 114;
 
 class _AddSowForm extends StatefulWidget {
-  const _AddSowForm();
+  const _AddSowForm({required this.created});
+
+  /// Filled with each registered sow's id.
+  final List<String> created;
 
   @override
   State<_AddSowForm> createState() => _AddSowFormState();
@@ -64,6 +71,9 @@ class _AddSowFormState extends State<_AddSowForm> {
   _Mode _mode = _Mode.single;
   String _breed = _breeds.first;
   bool _saving = false;
+
+  /// Save was pressed: what's missing shows in red.
+  bool _tried = false;
   final List<String> _added = [];
 
   @override
@@ -86,6 +96,7 @@ class _AddSowFormState extends State<_AddSowForm> {
     _otherBreedText.clear();
     _looks.clear();
     _pen.clear();
+    _tried = false;
     setState(() {
       _breed = _breeds.first;
     });
@@ -94,11 +105,14 @@ class _AddSowFormState extends State<_AddSowForm> {
   /// Creates one sow. Returns the trimmed Sow ID on success, `null` on failure
   /// (a snackbar has already been shown).
   Future<String?> _create() async {
-    if (_idType == null) {
-      showSnack(context, context.tRead('idTypeNotSetHint'), isError: true);
+    // Everything that needs fixing turns red at once; the sheet goes to the
+    // first. (A used ID — also one added earlier here — is the ID's red.)
+    setState(() => _tried = true);
+    final formOk = _formKey.currentState!.validate();
+    if (_idType == null || !formOk) {
+      goToFirstProblem(context);
       return null;
     }
-    if (!_formKey.currentState!.validate()) return null;
     final tagId = _sowId.text.trim();
 
     // Match the Figma's instant check against IDs added earlier this session
@@ -123,7 +137,7 @@ class _AddSowFormState extends State<_AddSowForm> {
 
     setState(() => _saving = true);
     try {
-      await context.read<SowController>().createSow(
+      final sow = await context.read<SowController>().createSow(
             tagId: tagId,
             idType: _idType,
             // Looks only go with a name.
@@ -133,6 +147,7 @@ class _AddSowFormState extends State<_AddSowForm> {
             weight: _weight.text.trim().isEmpty ? null : _weight.text.trim(),
             notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
           );
+      widget.created.add(sow.id);
       return tagId;
     } catch (error) {
       if (mounted) {
@@ -194,7 +209,6 @@ class _AddSowFormState extends State<_AddSowForm> {
       if (typed.isEmpty && _idType != null) context.t('sowIdLabel'),
       if (_breed == _otherBreed && _otherBreedText.text.trim().isEmpty) context.t('otherBreed'),
     ];
-    final blocked = missing.isNotEmpty || taken.contains(typed.toLowerCase());
     return Form(
       key: _formKey,
       autovalidateMode: AutovalidateMode.onUserInteraction,
@@ -225,6 +239,7 @@ class _AddSowFormState extends State<_AddSowForm> {
               pen: _pen,
               enabled: !_saving,
               takenIds: taken,
+              idTypeError: _tried && _idType == null ? context.t('pickIdType') : null,
             ),
             sowId: _sowId,
             weight: _weight,
@@ -237,12 +252,12 @@ class _AddSowFormState extends State<_AddSowForm> {
             takenIds: taken,
           ),
           const SizedBox(height: 24),
-          StillNeeded(items: missing),
+          StillNeeded(items: missing, tried: _tried),
           if (_mode == _Mode.single)
             PrimaryButton(
               label: context.t('addSow'),
               loading: _saving,
-              onPressed: blocked ? null : _submitSingle,
+              onPressed: _submitSingle,
             )
           else
             Row(
@@ -251,7 +266,7 @@ class _AddSowFormState extends State<_AddSowForm> {
                   child: PrimaryButton(
                     label: context.t('saveAndAddAnother'),
                     loading: _saving,
-                    onPressed: blocked ? null : _saveAndAddAnother,
+                    onPressed: _saveAndAddAnother,
                   ),
                 ),
                 const SizedBox(width: 12),

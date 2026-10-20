@@ -68,6 +68,8 @@ import {
 } from '../../lib/ownerWork'
 import { HealthIcon } from '../../components/icons/HealthIcon'
 import { TaskStatTiles } from '../../components/tasks/TaskStatTiles'
+import { flashElements } from '../../lib/flash'
+import { useFlash } from '../../hooks/useFlash'
 
 type Filter = 'all' | 'due-today' | 'missing' | 'upcoming' | 'completed'
 
@@ -92,6 +94,8 @@ function isDueToday(task: Task, win: HeatWin = null): boolean {
 
 /** Relative hints only for dates within this many days of today. */
 const RELATIVE_DAYS_LIMIT = 30
+// How long a ticked-off card stays, ticked, before it leaves the list.
+const DONE_LINGER_MS = 1200
 
 /** The four Figma card states. Upcoming = an active task due after today. */
 type CardState = 'overdue' | 'due-today' | 'upcoming' | 'completed'
@@ -151,6 +155,10 @@ export function TasksPage() {
   const [recordingHeatFor, setRecordingHeatFor] = useState<Breeding | null>(null)
   const [savingHeat, setSavingHeat] = useState(false)
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null)
+  // After a save: the card(s) outlined where they now are.
+  const flash = useFlash()
+  // Ticked off: shown ticked with "✓ Done" for a moment, then it leaves.
+  const [justDone, setJustDone] = useState<string[]>([])
   const mountedRef = useRef(true)
   const highlightTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // My own care work that isn't a task: planned vaccines / medications /
@@ -287,13 +295,31 @@ export function TasksPage() {
       : items.sort((a, b) => a.key.localeCompare(b.key))
   }, [filteredTasks, filteredWork, filter])
 
+  /** "✓ Done" on the card for a moment, then [apply] takes it off the list
+   *  (on Completed it stays, so it's applied right away). */
+  function doneThenLeave(elementId: string, apply: () => void) {
+    if (filter === 'completed') {
+      apply()
+      return
+    }
+    setJustDone((prev) => [...prev, elementId])
+    const cancel = flashElements([`#${elementId}`], t('flashDone'))
+    setTimeout(() => {
+      cancel()
+      apply()
+      setJustDone((prev) => prev.filter((id) => id !== elementId))
+    }, DONE_LINGER_MS)
+  }
+
   async function togglePlan(record: VaccinationRecord) {
     setBusyId(record.id)
     try {
       const updated = record.completed
         ? await vaccinationRecordApi.undo(record.id)
         : await vaccinationRecordApi.complete(record.id)
-      setPlans((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+      const apply = () => setPlans((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+      if (updated.completed) doneThenLeave(`work-plan-${updated.id}`, apply)
+      else apply()
       toast.success(updated.completed ? t('recordMarkedDone') : t('recordUndone'))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotUpdateRecordGeneric'))
@@ -309,7 +335,9 @@ export function TasksPage() {
     setBusyId(recordingDone.id)
     try {
       const updated = await vaccinationRecordApi.complete(recordingDone.id, { completedDate })
-      setPlans((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+      doneThenLeave(`work-plan-${updated.id}`, () =>
+        setPlans((prev) => prev.map((r) => (r.id === updated.id ? updated : r))),
+      )
       toast.success(t('recordMarkedDone'))
       setRecordingDone(null)
     } catch (error) {
@@ -459,9 +487,22 @@ export function TasksPage() {
     }
   }, [highlightedTaskId, filteredTasks, filteredWork])
 
+  // Mine: shown here, all of them outlined. Given to a caretaker: their
+  // details on the Caretakers page, outlined there.
   function handleCreated(created: Task[]) {
-    setTasks((prev) => sortByDeadline([...prev, ...created]))
+    const mine = created.filter(isStillOwnerTask)
+    setTasks((prev) => sortByDeadline([...prev, ...mine]))
     setShowCreate(false)
+    const given = created.find((task) => !isStillOwnerTask(task))
+    if (given?.assignedTo) {
+      navigate(`/caretaker?caretakerId=${given.assignedTo}`, {
+        state: { flashTaskIds: created.map((task) => task.id), flashTag: 'flashJustAdded' },
+      })
+      return
+    }
+    setFilter('all')
+    setCategoryFilter('all')
+    flash(mine.map((task) => `#task-${task.id}`), t('flashJustAdded'))
   }
 
   function handleUpdated(task: Task) {
@@ -471,6 +512,7 @@ export function TasksPage() {
         : prev.filter((t) => t.id !== task.id),
     )
     setEditingTask(null)
+    if (isStillOwnerTask(task)) flash(`#task-${task.id}`, t('flashUpdated'))
   }
 
   // The Owner's own Health Assessment task (a recheck they took) is done by
@@ -535,9 +577,12 @@ export function TasksPage() {
     try {
       await pregnancyCheckApi.record(recordingHeatFor.id, input)
       toast.success(t('heatCheckSaved'))
+      const breedingId = recordingHeatFor.id
       setRecordingHeatFor(null)
       // Recording completes her Heat Check task.
-      void loadData()
+      const heat = work.find((w) => w.kind === 'heat' && w.heat.breedingId === breedingId)
+      if (heat) doneThenLeave(`work-${heat.id}`, () => void loadData())
+      else void loadData()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotSaveHeatCheck'))
     } finally {
@@ -558,11 +603,14 @@ export function TasksPage() {
       // handleUpdated already drops a task whose assignment changed, rather
       // than being patched in place and incorrectly lingering under Owner
       // Active Tasks.
-      setTasks((prev) =>
-        isStillOwnerTask(updated)
-          ? prev.map((t) => (t.id === task.id ? updated : t))
-          : prev.filter((t) => t.id !== task.id),
-      )
+      const apply = () =>
+        setTasks((prev) =>
+          isStillOwnerTask(updated)
+            ? prev.map((t) => (t.id === task.id ? updated : t))
+            : prev.filter((t) => t.id !== task.id),
+        )
+      if (updated.completed) doneThenLeave(`task-${task.id}`, apply)
+      else apply()
       toast.success(updated.completed ? t('taskCompletedMessage') : t('taskMarkedIncomplete'))
     } catch (error) {
       // Ticking a Health Assessment task whose sow can be assessed: assess her.
@@ -804,7 +852,7 @@ export function TasksPage() {
                         disabled={busyId === task.id}
                         className="mt-1 flex-shrink-0 disabled:opacity-50"
                       >
-                        {task.completed ? (
+                        {task.completed || justDone.includes(`task-${task.id}`) ? (
                           <CheckCircle2 className="size-6 text-emerald-600" />
                         ) : (
                           <Circle className="size-6 text-neutral-300 hover:text-emerald-600" />
@@ -1075,6 +1123,7 @@ export function TasksPage() {
             setEditingPlan(null)
             // Given to her caretaker: it leaves my list.
             void loadWork()
+            flash(`#work-plan-${updated.id}`, t('flashUpdated'))
           }}
         />
       )}

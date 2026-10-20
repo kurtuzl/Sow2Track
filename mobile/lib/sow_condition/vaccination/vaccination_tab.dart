@@ -224,11 +224,16 @@ class _VaccinationTabState extends State<VaccinationTab> {
   Future<void> _run(
     Future<void> Function() action,
     String successKey,
-    String failureKey,
-  ) async {
+    String failureKey, {
+    String? doneRecordId,
+  }) async {
     try {
       await action();
       if (mounted) showSnack(context, context.tRead(successKey));
+      // Ticked off: the plan outlined with "✓ Done".
+      if (mounted && doneRecordId != null) {
+        JustDone.mark([JustDone.record(doneRecordId)], context.tRead('flashDone'));
+      }
     } catch (error) {
       if (!mounted) return;
       final message = describeError(error);
@@ -250,6 +255,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
       () => context.read<VaccinationController>().complete(r),
       'recordMarkedDone',
       'couldNotUpdateRecordGeneric',
+      doneRecordId: r.id,
     );
   }
 
@@ -274,6 +280,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
       },
       'weaningRecorded',
       'couldNotRecordWeaning',
+      doneRecordId: r.id,
     );
   }
 
@@ -285,6 +292,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
       () => context.read<VaccinationController>().recordDone(r, picked),
       'recordMarkedDone',
       'couldNotUpdateRecordGeneric',
+      doneRecordId: r.id,
     );
   }
 
@@ -3380,11 +3388,12 @@ class VaxHighlight extends InheritedWidget {
     final wanted = context
         .dependOnInheritedWidgetOfExactType<VaxHighlight>()
         ?.recordId;
-    if (wanted == null || wanted != id) return card;
+    // Also "what you just did" (added, changed, done) — see JustDone.
     return HighlightFrame(
-      key: Key('vaxHighlight-$id'),
-      on: true,
+      key: wanted == id ? Key('vaxHighlight-$id') : null,
+      on: wanted == id,
       radius: 12,
+      markKey: JustDone.record(id),
       child: card,
     );
   }

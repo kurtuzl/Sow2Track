@@ -47,6 +47,9 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
   final _emailPassword = TextEditingController();
   bool _savingAccount = false;
 
+  /// Save was pressed: what's missing shows in red.
+  bool _tried = false;
+
   // Contact (optional): phone, and the Owner's recovery email.
   final _phone = TextEditingController();
   final _recovery = TextEditingController();
@@ -93,14 +96,10 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
 
   Future<void> _saveAccount() async {
     final name = _name.text.trim();
-    if (name.isEmpty) {
-      showSnack(context, context.tRead('nameRequired'), isError: true);
-      return;
-    }
     final emailChanged = _emailChanged;
-    if (emailChanged && _emailPassword.text.isEmpty) {
-      showSnack(context, context.tRead('enterPasswordForEmailChange'),
-          isError: true);
+    if (name.isEmpty || (emailChanged && _emailPassword.text.isEmpty)) {
+      setState(() => _tried = true);
+      goToFirstProblem(context);
       return;
     }
 
@@ -150,10 +149,17 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
       children: [
         _Label(context.t('fullNameLabel')),
         const SizedBox(height: 6),
-        TextField(
-          controller: _name,
-          enabled: !_savingAccount,
-          decoration: const InputDecoration(hintText: 'Your name'),
+        ProblemSpot(
+          on: _tried && _name.text.trim().isEmpty,
+          child: TextField(
+            controller: _name,
+            enabled: !_savingAccount,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              hintText: 'Your name',
+              errorText: _tried && _name.text.trim().isEmpty ? context.t('nameRequired') : null,
+            ),
+          ),
         ),
         const SizedBox(height: 16),
         Row(
@@ -211,11 +217,15 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
         ],
         if (_emailChanged) ...[
           const SizedBox(height: 16),
-          PasswordField(
-            controller: _emailPassword,
-            label: context.t('currentPasswordLabel'),
-            enabled: !_savingAccount,
+          ProblemSpot(
+            on: _tried && _emailPassword.text.isEmpty,
+            child: PasswordField(
+              controller: _emailPassword,
+              label: context.t('currentPasswordLabel'),
+              enabled: !_savingAccount,
+            ),
           ),
+          FieldError(_tried && _emailPassword.text.isEmpty ? context.t('enterPasswordForEmailChange') : null),
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
@@ -225,14 +235,14 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
           ),
         ],
         const SizedBox(height: 24),
-        StillNeeded(items: [
+        StillNeeded(tried: _tried, items: [
           if (_name.text.trim().isEmpty) context.t('fullNameLabel'),
           if (_emailChanged && _emailPassword.text.isEmpty) context.t('currentPasswordLabel'),
         ]),
         PrimaryButton(
           label: context.t('saveChanges'),
           loading: _savingAccount,
-          onPressed: _name.text.trim().isEmpty || (_emailChanged && _emailPassword.text.isEmpty) ? null : _saveAccount,
+          onPressed: _saveAccount,
         ),
       ],
     );

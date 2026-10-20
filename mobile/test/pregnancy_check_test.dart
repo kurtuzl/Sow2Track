@@ -276,15 +276,18 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('recordHeatCheck')));
       await tester.tap(find.byKey(const Key('recordHeatCheck')));
       await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<ElevatedButton>(find.byKey(const Key('saveHeatCheck')))
-            .onPressed,
-        isNull,
-      );
+      // Nothing picked: Save says what's missing, in red, and saves nothing.
+      await tester.ensureVisible(find.byKey(const Key('saveHeatCheck')));
+      await tester.tap(find.byKey(const Key('saveHeatCheck')));
+      await tester.pumpAndSettle();
+      expect(find.text(_en('pickHeatResult')), findsOneWidget);
+      expect(find.text(_en('pickHeatMethod')), findsOneWidget);
+      expect(api.recorded, isEmpty);
+      await tester.ensureVisible(find.byKey(const Key('heatMethod-boar')));
       await tester.tap(find.byKey(const Key('heatMethod-boar')));
       await tester.pumpAndSettle();
       expect(find.text(_en('heatSignsHint')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('heatResult-no-heat')));
       await tester.tap(find.byKey(const Key('heatResult-no-heat')));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byKey(const Key('saveHeatCheck')));

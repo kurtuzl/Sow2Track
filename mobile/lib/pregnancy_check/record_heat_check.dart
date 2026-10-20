@@ -13,6 +13,7 @@ import '../core/date_utils.dart';
 import '../state/auth_controller.dart';
 
 import 'package:provider/provider.dart';
+import '../shared/widgets/highlight_frame.dart';
 
 /// "Record heat check" for THIS sow, right where you are (the calendar) —
 /// not a jump to a list where you'd have to find her again. The sheet's
@@ -56,6 +57,7 @@ Future<void> recordHeatCheckFor(
     );
     if (!context.mounted) return;
     showSnack(context, context.tRead('heatCheckSaved'));
+    JustDone.mark([JustDone.sow(breeding.sowId)], context.tRead('flashSaved'));
     await onRecorded?.call();
   } catch (error) {
     if (context.mounted) {

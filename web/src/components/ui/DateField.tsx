@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Calendar as CalendarIcon } from 'lucide-react'
 import { Calendar } from './Calendar'
 import { parseISODate, toISODate } from '../../lib/dates'
+import { REQUIRED_MARK } from '../../lib/formStyles'
 
 /** `YYYY-MM-DD` → `MM/DD/YYYY` for display; anything else → empty string. */
 function isoToMask(value: string): string {
@@ -176,7 +177,7 @@ export function DateField({
       {label && (
         <label
           htmlFor={inputId}
-          className="mb-1.5 block text-sm font-medium text-neutral-700"
+          className={`mb-1.5 block text-sm font-medium text-neutral-700 ${required ? REQUIRED_MARK : ''}`}
         >
           {label}
         </label>

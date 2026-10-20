@@ -95,8 +95,10 @@ describe('Pregnancy lost', () => {
     fireEvent.click(await screen.findByTestId('pregnancy-lost'))
     const modal = screen.getByTestId('pregnancy-lost-modal')
     expect(screen.getByText('Pregnancy lost — SOW-b1')).toBeTruthy()
-    // A reason is required.
-    expect((within(modal).getByTestId('pregnancy-lost-save') as HTMLButtonElement).disabled).toBe(true)
+    // A reason is required: saving without one says so, in red.
+    fireEvent.click(within(modal).getByTestId('pregnancy-lost-save'))
+    expect(within(modal).getByText(en.pickWhatHappened)).toBeTruthy()
+    expect(breedingsApi.breedingApi.markLost).not.toHaveBeenCalled()
     fireEvent.click(within(modal).getByLabelText(en.lostReasonAborted))
     fireEvent.click(within(modal).getByTestId('pregnancy-lost-save'))
 

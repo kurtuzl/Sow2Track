@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Archive, Plus, Search } from 'lucide-react'
 import { BoarHeadIcon } from '../../components/icons/PigIcons'
@@ -15,6 +15,7 @@ import { sowListGroupOf, type SowListGroup } from '../../lib/vaccinationTimeline
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Sow, VaccinationRecord } from '../../lib/types'
 import { ARCHIVE_REASON_KEY } from '../../lib/archiveReason'
+import { sowCard, useFlash } from '../../hooks/useFlash'
 import { SowRegistrationForm } from './SowRegistrationForm'
 import { BoarRegistrationForm } from './BoarRegistrationForm'
 
@@ -38,6 +39,10 @@ export function SowManagementPage() {
   const [showArchived, setShowArchived] = useState(false)
   const [showArchivedBoars, setShowArchivedBoars] = useState(false)
   const [statusTab, setStatusTab] = useState<'inGestation' | 'awaiting' | 'lactating' | 'open'>('inGestation')
+  // Registered while the form is open — highlighted once it closes.
+  const justSavedSows = useRef<string[]>([])
+  const justSavedBoars = useRef<string[]>([])
+  const flash = useFlash()
 
   const setTab = useCallback(
     (tab: Tab) => {
@@ -91,13 +96,22 @@ export function SowManagementPage() {
   // the form may still be open.
   function handleSowSaved(sow: Sow) {
     setSows((prev) => [sow, ...prev.filter((s) => s.id !== sow.id)])
+    justSavedSows.current.push(sow.id)
   }
 
   // Called once the registration flow is finished (single mode's submit, or
   // "Done" in multiple mode) — closes the form and reconciles with the server.
+  // Also when the form is closed with X after "Save & Add Another": the
+  // ones already saved are shown where they now are — a new sow is Open.
   function handleSowDone() {
     setSowModalOpen(false)
     void loadData()
+    const ids = justSavedSows.current
+    justSavedSows.current = []
+    if (ids.length === 0) return
+    setTab('sows')
+    setStatusTab('open')
+    flash(ids.map(sowCard), t('flashJustAdded'))
   }
 
   // Called after every successful registration — single mode's one save, or
@@ -105,6 +119,7 @@ export function SowManagementPage() {
   // the form may still be open.
   function handleBoarSaved(boar: Boar) {
     setBoars((prev) => [boar, ...prev.filter((b) => b.id !== boar.id)])
+    justSavedBoars.current.push(boar.id)
   }
 
   // Called once the registration flow is finished (single mode's submit, or
@@ -112,6 +127,11 @@ export function SowManagementPage() {
   function handleBoarDone() {
     setBoarModalOpen(false)
     void loadData()
+    const ids = justSavedBoars.current
+    justSavedBoars.current = []
+    if (ids.length === 0) return
+    setTab('boars')
+    flash(ids.map((id) => `[data-boar-id="${id}"]`), t('flashJustAdded'))
   }
 
   // ── Sow data ──────────────────────────────────────────────────────────────
@@ -428,15 +448,16 @@ export function SowManagementPage() {
                 {statusFilteredSows.length > 0 ? (
                   <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
                     {statusFilteredSows.map((sow) => (
-                      <SowCard
-                        key={sow.id}
-                        sow={sow}
-                        breedings={breedings}
-                        careRecords={careRecords}
-                        onCareChanged={(updated) =>
-                          setCareRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
-                        }
-                      />
+                      <div key={sow.id} data-sow-id={sow.id} className="rounded-2xl">
+                        <SowCard
+                          sow={sow}
+                          breedings={breedings}
+                          careRecords={careRecords}
+                          onCareChanged={(updated) =>
+                            setCareRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+                          }
+                        />
+                      </div>
                     ))}
                   </div>
                 ) : (
@@ -531,7 +552,9 @@ export function SowManagementPage() {
               <>
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
                   {filteredBoars.map((boar) => (
-                    <BoarCard key={boar.id} boar={boar} breedings={breedings} />
+                    <div key={boar.id} data-boar-id={boar.id} className="rounded-2xl">
+                      <BoarCard boar={boar} breedings={breedings} />
+                    </div>
                   ))}
                 </div>
                 {filteredBoars.length === 0 && (
@@ -594,7 +617,7 @@ export function SowManagementPage() {
 
       <Modal
         open={sowModalOpen}
-        onClose={() => setSowModalOpen(false)}
+        onClose={handleSowDone}
         title={t('addSow')}
       >
         <SowRegistrationForm onSaved={handleSowSaved} onDone={handleSowDone} />
@@ -602,7 +625,7 @@ export function SowManagementPage() {
 
       <Modal
         open={boarModalOpen}
-        onClose={() => setBoarModalOpen(false)}
+        onClose={handleBoarDone}
         title={t('registerBoar')}
       >
         <BoarRegistrationForm onSaved={handleBoarSaved} onDone={handleBoarDone} />

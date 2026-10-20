@@ -33,6 +33,7 @@ import '../shared/widgets/sow_stage_chip.dart';
 import '../breeding/sheets/farrowing_result_sheet.dart';
 import '../shared/widgets/lucide_icons.dart';
 import 'widgets/identification_fields.dart';
+import '../shared/widgets/highlight_frame.dart';
 
 /// Sow Details — Figma `pages/SowDetails.tsx`. Sow Information + Reproductive
 /// History, with Edit / Archive / Restore / Delete (Owner-only).
@@ -371,12 +372,15 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _InfoCard(
-                          sow: sow,
-                          totalFarrowings: history
-                              .where((b) => b.completed)
-                              .length,
-                          stage: sowStageOf(history, todayString()),
+                        HighlightFrame(
+                          markKey: JustDone.sow(sow.id),
+                          child: _InfoCard(
+                            sow: sow,
+                            totalFarrowings: history
+                                .where((b) => b.completed)
+                                .length,
+                            stage: sowStageOf(history, todayString()),
+                          ),
                         ),
                         const SizedBox(height: 24),
                         // Her care for the stage she's in now.

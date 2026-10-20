@@ -56,6 +56,8 @@ import { Modal, ModalFooter } from '../../ui/Modal'
 import { DateField } from '../../ui/DateField'
 import { Button } from '../../ui/Button'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
+import { useFlash } from '../../../hooks/useFlash'
+import type { TranslationKey } from '../../../lib/i18n/translations'
 
 interface Props {
   sows: Sow[]
@@ -134,6 +136,10 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
   const today = getTodayString()
 
   const [records, setRecords] = useState<VaccinationRecord[]>([])
+  // After a save: the plan(s) outlined, with what just happened.
+  const flash = useFlash()
+  const showRecords = (ids: string[], tag: TranslationKey) =>
+    flash(ids.map((id) => `[data-record-id="${id}"]`), t(tag))
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -652,6 +658,7 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
     try {
       const updated = await vaccinationRecordApi.complete(record.id)
       upsertLocal(updated)
+      showRecords([updated.id], 'flashDone')
       toast.success(t('recordMarkedDone'))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotUpdateRecordGeneric'))
@@ -666,6 +673,7 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
     try {
       const updated = await vaccinationRecordApi.complete(recordingDone.id, { completedDate: recordDoneDate })
       upsertLocal(updated)
+      showRecords([updated.id], 'flashDone')
       if (isWeaningPlan(recordingDone)) {
         // Her litter is weaned that day (the server saved it on her farrowing).
         const litterBreeding = breedings.find((b) => b.id === recordingDone.breedingId)
@@ -784,12 +792,15 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
         ),
       )
       let createdCount = 0
+      const createdIds: string[] = []
       for (const result of results) {
         if (result.status === 'fulfilled') {
           upsertLocal(result.value)
+          createdIds.push(result.value.id)
           createdCount++
         }
       }
+      showRecords(createdIds, 'flashJustAdded')
       const failedCount = results.length - createdCount
       if (failedCount === 0) {
         toast.success(t('vaxScheduleAppliedSuccess', { n: createdCount }))
@@ -1539,6 +1550,7 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
           onSaved={(record) => {
             upsertLocal(record)
             setAddingContext(null)
+            showRecords([record.id], 'flashJustAdded')
           }}
         />
       )}
@@ -1554,6 +1566,7 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
           onSaved={(record) => {
             upsertLocal(record)
             setEditingRecord(null)
+            showRecords([record.id], 'flashUpdated')
           }}
         />
       )}
@@ -1604,6 +1617,7 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
                   title: task.title,
                 },
               })
+              showRecords([assigningPlan.id], 'flashAssigned')
             }
           }}
         />

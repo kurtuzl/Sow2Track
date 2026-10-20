@@ -13,6 +13,7 @@ import 'awaiting_confirmation_section.dart';
 import 'empty_gestations.dart';
 import 'gestation_card.dart';
 import '../../models/notification.dart';
+import '../../shared/widgets/highlight_frame.dart';
 
 enum GestationView { gestation, awaiting, rebreed, after }
 
@@ -163,7 +164,10 @@ class _GestationListsState extends State<GestationLists> {
               ),
             ),
           for (final a in afterFarrowing) ...[
-            AfterFarrowingCard(breeding: a.breeding, sow: a.sow),
+            HighlightFrame(
+              markKey: JustDone.sow(a.sow.id),
+              child: AfterFarrowingCard(breeding: a.breeding, sow: a.sow),
+            ),
             const SizedBox(height: 12),
           ],
         ] else if (_view != GestationView.gestation)
@@ -279,7 +283,7 @@ class _GestationListsState extends State<GestationLists> {
               ),
             ),
           for (final b in shown) ...[
-            GestationCard(breeding: b),
+            HighlightFrame(markKey: JustDone.sow(b.sowId), child: GestationCard(breeding: b)),
             const SizedBox(height: 12),
           ],
         ],

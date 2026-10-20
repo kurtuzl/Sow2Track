@@ -36,13 +36,28 @@ export function FieldNote({
   )
 }
 
-/** "Still needed: Sow ID, Breed" above a Save button, until they're filled. */
-export function StillNeeded({ items }: { items: string[] }) {
+/** "Still needed: Sow ID, Breed" above a Save button, until they're filled.
+ *  After Save was pressed ([tried]) it turns red: "Fix the fields in red". */
+export function StillNeeded({ items, tried = false }: { items: string[]; tried?: boolean }) {
   const { t } = useLanguage()
   if (items.length === 0) return null
   return (
-    <p data-testid="still-needed" className="text-center text-xs text-neutral-500">
-      {t('stillNeeded', { items: items.join(', ') })}
+    <p
+      data-testid="still-needed"
+      data-tone={tried ? 'error' : undefined}
+      className={`text-center text-xs ${tried ? 'font-medium text-red-600' : 'text-neutral-500'}`}
+    >
+      {t(tried ? 'fixFieldsInRed' : 'stillNeeded', { items: items.join(', ') })}
+    </p>
+  )
+}
+
+/** The reason under a field that needs fixing (same look as TextField's). */
+export function FieldError({ error, testId }: { error?: string | false | null; testId?: string }) {
+  if (!error) return null
+  return (
+    <p data-testid={testId} className="mt-1.5 text-sm text-red-600">
+      {error}
     </p>
   )
 }

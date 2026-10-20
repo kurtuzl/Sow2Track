@@ -70,7 +70,10 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     final invite = find.widgetWithText(ElevatedButton, _en('inviteCaretaker'));
-    expect(tester.widget<ElevatedButton>(invite).onPressed, isNull);
+    // Empty: Invite says so, in red.
+    await tester.tap(invite);
+    await tester.pumpAndSettle();
+    expect(find.text(_en('emailRequired')), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField), 'MARIA@farm.com');
     await tester.pumpAndSettle();

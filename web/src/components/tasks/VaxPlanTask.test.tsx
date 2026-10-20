@@ -212,12 +212,15 @@ describe('Give a plan to a caretaker (Vaccination & Care) — who is picked in t
     await waitFor(() => expect(create()).toHaveBeenCalledWith(expect.objectContaining({ assignedTo: 'c1', vaccinationRecordId: 'v1' })))
   })
 
-  it('several caretakers: nobody picked — Create waits until you choose', async () => {
+  it('several caretakers: nobody picked — Create says to choose, in red', async () => {
     withLang(<CreateCaretakerTaskModal chooseFrom={[MARIA, JUAN]} sows={[AYUN, BELLA]} preset={{ plan: PLAN }} onClose={vi.fn()} onCreated={vi.fn()} />)
     expect(screen.getByTestId('who-c1').getAttribute('aria-checked')).toBe('false')
     expect(screen.getByTestId('who-c2').getAttribute('aria-checked')).toBe('false')
-    expect((screen.getByRole('button', { name: en('createTask') }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: en('createTask') }))
+    expect(screen.getByText(en('chooseWhoDoesIt'))).toBeTruthy()
+    expect(create()).not.toHaveBeenCalled()
     fireEvent.click(screen.getByTestId('who-c2'))
+    expect(screen.queryByText(en('chooseWhoDoesIt'))).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: en('createTask') }))
     await waitFor(() => expect(create()).toHaveBeenCalledWith(expect.objectContaining({ assignedTo: 'c2', vaccinationRecordId: 'v1' })))
   })

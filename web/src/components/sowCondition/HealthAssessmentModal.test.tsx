@@ -158,12 +158,14 @@ describe('HealthAssessmentModal — the stage-aware checklist', () => {
     expect(screen.getByTestId('opt-bodySigns-none').getAttribute('aria-pressed')).toBe('true')
   })
 
-  it('Submit only once every question is answered', () => {
+  it('Submit only once every question is answered: the ones left turn red', () => {
     renderModal('gestation')
     const submit = screen.getByRole('button', { name: en.submitAssessment }) as HTMLButtonElement
-    expect(submit.disabled).toBe(true)
+    fireEvent.click(submit)
+    expect(screen.getAllByText(en.answerThis).length).toBeGreaterThan(0)
+    expect(screen.getByTestId('q-appetite').getAttribute('data-invalid')).toBe('true')
     answerAllNormal('gestation')
-    expect(submit.disabled).toBe(false)
+    expect(screen.queryByText(en.answerThis)).toBeNull()
   })
 
   it('live preview: a warning sign alone → Needs Attention, listed by name', () => {

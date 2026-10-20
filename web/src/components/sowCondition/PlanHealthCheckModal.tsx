@@ -10,6 +10,9 @@ import { taskApi } from '../../lib/api/tasks'
 import { HEALTH_MONITORING_CATEGORY } from '../../lib/healthAssessmentTasks'
 import type { Caretaker, RiskLevel, Sow, Task } from '../../lib/types'
 import { WhoPicker } from '../tasks/WhoPicker'
+import { FieldError } from '../ui/FormNotes'
+import { REQUIRED_MARK } from '../../lib/formStyles'
+import { useFormCheck } from '../../hooks/useFormCheck'
 
 interface Props {
   sow: Sow
@@ -46,7 +49,16 @@ export function PlanHealthCheckModal({ sow, caretakers, task, riskLevel, onClose
     .filter((c) => c.status === 'active' || c.id === task?.assignedTo)
     .map((c) => ({ id: c.id, name: c.name }))
 
+  // What needs fixing — red on its field once Save is pressed (a time
+  // already past today is red right away).
+  const check = useFormCheck()
+  const problems = {
+    date: !dueDate && t('pickDate'),
+    time: !dueTime && t('pickTime'),
+  }
+
   async function save() {
+    if (!check.passes(Object.values(problems))) return
     setSaving(true)
     const assignedTo = who || null
     try {
@@ -101,9 +113,16 @@ export function PlanHealthCheckModal({ sow, caretakers, task, riskLevel, onClose
             ))}
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <DateField label={t('recheckDateLabel')} required value={dueDate} onChange={setDueDate} minDate={today} />
+            <DateField
+              label={t('recheckDateLabel')}
+              required
+              value={dueDate}
+              onChange={setDueDate}
+              minDate={today}
+              error={check.show(problems.date)}
+            />
             <div>
-              <label htmlFor="plan-check-time" className="mb-1.5 block text-sm font-medium text-neutral-700">
+              <label htmlFor="plan-check-time" className={`mb-1.5 block text-sm font-medium text-neutral-700 ${REQUIRED_MARK}`}>
                 {t('recheckTimeLabel')}
               </label>
               <input
@@ -111,11 +130,12 @@ export function PlanHealthCheckModal({ sow, caretakers, task, riskLevel, onClose
                 type="time"
                 value={dueTime}
                 onChange={(e) => setDueTime(e.target.value)}
-                aria-invalid={pastTime}
+                aria-invalid={pastTime || Boolean(check.show(problems.time))}
                 className={`block w-full rounded-xl border bg-white px-3 py-2.5 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
-                  pastTime ? 'border-red-400' : 'border-neutral-300'
+                  pastTime || check.show(problems.time) ? 'border-red-400' : 'border-neutral-300'
                 }`}
               />
+              <FieldError error={check.show(problems.time)} />
               {pastTime && (
                 <p data-testid="plan-check-past-time" role="alert" className="mt-1 text-xs text-red-600">
                   {t('pickLaterTime')}
@@ -132,7 +152,7 @@ export function PlanHealthCheckModal({ sow, caretakers, task, riskLevel, onClose
             <Button
               type="button"
               className="flex-1"
-              disabled={saving || !dueDate || !dueTime || pastTime}
+              disabled={saving || pastTime}
               loading={saving}
               onClick={() => void save()}
               data-testid="plan-check-save"

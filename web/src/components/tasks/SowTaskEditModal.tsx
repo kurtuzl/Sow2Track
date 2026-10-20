@@ -46,6 +46,8 @@ export function SowTaskEditModal({ task, sows, caretakers, onClose, onUpdated }:
     (dueDate !== task.dueDate || dueTime !== (task.dueTime || '06:00')) && isPastTimeToday(dueDate, dueTime)
   const [assignedTo, setAssignedTo] = useState(task.assignedTo ?? '')
   const [saving, setSaving] = useState(false)
+  // Saved with no date: red under it.
+  const [dateError, setDateError] = useState('')
   const [checkWindow, setCheckWindow] = useState<{ from: string; to: string; day: number } | null>(null)
 
   // Heat Check: her check window, for the hint and the warning.
@@ -70,7 +72,10 @@ export function SowTaskEditModal({ task, sows, caretakers, onClose, onUpdated }:
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-    if (!dueDate) return
+    if (!dueDate) {
+      setDateError(t('pickDate'))
+      return
+    }
     setSaving(true)
     try {
       const updated = await taskApi.update(task.id, {
@@ -111,7 +116,11 @@ export function SowTaskEditModal({ task, sows, caretakers, onClose, onUpdated }:
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <DateField
               value={dueDate}
-              onChange={setDueDate}
+              onChange={(d) => {
+                setDueDate(d)
+                setDateError('')
+              }}
+              error={dateError || undefined}
               minDate={today}
               highlightRange={checkWindow ? { from: checkWindow.from, to: checkWindow.to } : undefined}
             />

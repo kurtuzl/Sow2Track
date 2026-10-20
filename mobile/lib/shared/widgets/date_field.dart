@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
+import 'form_notes.dart';
 import 'lucide_icons.dart';
 
 /// Labelled, tappable date field. Shows the value as `MM/DD/YYYY` (the
@@ -15,9 +16,13 @@ class DateField extends StatelessWidget {
     this.enabled = true,
     this.minDate,
     this.maxDate,
+    this.errorText,
   });
 
   final String label;
+
+  /// Needs fixing (after Save was pressed): red, with this under it.
+  final String? errorText;
 
   /// `yyyy-MM-dd`.
   final String value;
@@ -62,11 +67,13 @@ class DateField extends StatelessWidget {
               ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 6),
-        InkWell(
+        ProblemSpot(
+          on: errorText != null,
+          child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: enabled ? () => _pick(context) : null,
           child: InputDecorator(
-            decoration: const InputDecoration(),
+            decoration: InputDecoration(errorText: errorText),
             child: Row(
               children: [
                 Expanded(
@@ -84,6 +91,7 @@ class DateField extends StatelessWidget {
               ],
             ),
           ),
+        ),
         ),
       ],
     );

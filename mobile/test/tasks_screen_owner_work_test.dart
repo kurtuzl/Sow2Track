@@ -240,9 +240,14 @@ void main() {
   testWidgets('Mark done completes the plan', (tester) async {
     final vax = await _pump(tester);
     await tester.tap(find.byKey(const Key('workMarkDone-v1')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump();
     expect(vax.completed, ['v1']);
-    expect(_work('plan-v1'), findsNothing); // moved to Completed
+    // "✓ Done" on it for a moment, then it moves to Completed.
+    expect(find.byKey(const Key('justDoneTag')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(_work('plan-v1'), findsNothing);
   });
 
   testWidgets('Record heat check opens the form for that sow, right here', (tester) async {

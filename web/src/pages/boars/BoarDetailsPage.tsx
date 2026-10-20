@@ -23,6 +23,7 @@ import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Boar, Breeding } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { IdTypeBadge } from '../../components/sows/IdentificationFields'
+import { useFlash } from '../../hooks/useFlash'
 
 // Pink sow badge from the Figma Make `BoarDetails.tsx` (`SOW_BADGE`).
 const SOW_BADGE =
@@ -37,6 +38,7 @@ export function BoarDetailsPage() {
   const { id = '' } = useParams()
   const navigate = useNavigate()
   const { t, language } = useLanguage()
+  const flash = useFlash()
 
   const [boar, setBoar] = useState<Boar | null>(null)
   const [breedings, setBreedings] = useState<Breeding[]>([])
@@ -340,7 +342,7 @@ export function BoarDetailsPage() {
 
       <div className="space-y-6 px-8 py-6">
         {/* Boar Information */}
-        <div className="rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm">
+        <div data-flash-target="boar-info" className="rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm">
           <h2 className="mb-4 font-semibold text-neutral-900">{t('boarInformation')}</h2>
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -659,6 +661,7 @@ export function BoarDetailsPage() {
           onUpdated={(updated) => {
             setBoar(updated)
             setShowEdit(false)
+            flash('[data-flash-target="boar-info"]', t('flashUpdated'))
           }}
         />
       )}

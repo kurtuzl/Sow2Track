@@ -137,8 +137,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.text(_en('pregnancyLostTitle', {'sow': 'SOW-b1'})), findsOneWidget);
-    // A reason is required.
-    expect(tester.widget<ElevatedButton>(find.byKey(const Key('pregnancyLostSave'))).onPressed, isNull);
+    // A reason is required: saving without one says so, in red.
+    await tester.ensureVisible(find.byKey(const Key('pregnancyLostSave')));
+    await tester.tap(find.byKey(const Key('pregnancyLostSave')));
+    await tester.pumpAndSettle();
+    expect(find.text(_en('pickWhatHappened')), findsOneWidget);
+    expect(api.lost, isNull);
+    await tester.ensureVisible(find.byKey(const Key('lostReason-aborted')));
     await tester.tap(find.byKey(const Key('lostReason-aborted')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const Key('pregnancyLostSave')));
@@ -162,12 +167,16 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('lostReason-other')));
     await tester.tap(find.byKey(const Key('lostReason-other')));
     await tester.pumpAndSettle();
-    ElevatedButton save() => tester.widget(find.byKey(const Key('pregnancyLostSave')));
-    expect(save().onPressed, isNull);
+    // No note yet: red under the box, nothing saved.
+    await tester.ensureVisible(find.byKey(const Key('pregnancyLostSave')));
+    await tester.tap(find.byKey(const Key('pregnancyLostSave')));
+    await tester.pumpAndSettle();
+    expect(find.text(_en('writeWhatHappened')), findsOneWidget);
+    expect(api.lost, isNull);
 
     await tester.enterText(find.byKey(const Key('lostNote')), 'Injured in the pen');
     await tester.pump();
-    expect(save().onPressed, isNotNull);
+    expect(find.text(_en('writeWhatHappened')), findsNothing);
     await tester.ensureVisible(find.byKey(const Key('pregnancyLostSave')));
     await tester.tap(find.byKey(const Key('pregnancyLostSave')));
     await tester.pumpAndSettle();

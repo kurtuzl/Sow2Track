@@ -495,6 +495,7 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
                   ? const Key('highlightedSow')
                   : null,
               on: rows[i].sowId == _highlightSowId,
+              markKey: JustDone.sow(rows[i].sowId),
               child: ConditionSowCard(
                 forTask: taskOpen && focus != null && rows[i].sowId == focus,
                 row: rows[i],

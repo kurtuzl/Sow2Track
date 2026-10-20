@@ -50,6 +50,9 @@ class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
   String _dueTime = isPastTimeToday(todayString(), '09:00') ? nextFullHour() : '09:00';
   bool _saving = false;
 
+  /// Save was pressed: what's missing shows in red.
+  bool _tried = false;
+
   @override
   void dispose() {
     _title.dispose();
@@ -58,7 +61,11 @@ class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    setState(() => _tried = true);
+    if (!_formKey.currentState!.validate()) {
+      goToFirstProblem(context);
+      return;
+    }
     setState(() => _saving = true);
     try {
       final created = await context.read<MyTaskController>().create(
@@ -84,6 +91,8 @@ class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
 
     return Form(
       key: _formKey,
+      // After Save: each red message goes as soon as it is fixed.
+      autovalidateMode: _tried ? AutovalidateMode.always : AutovalidateMode.disabled,
       // Early warnings: re-checked as you type.
       onChanged: () => setState(() {}),
       child: Column(
@@ -151,12 +160,11 @@ class _CreateMyTaskFormState extends State<_CreateMyTaskForm> {
             const SizedBox(height: 8),
             FieldNote(key: const Key('taskPastTime'), tone: NoteTone.error, text: context.t('pickLaterTime')),
           ],
-          StillNeeded(items: [if (_title.text.trim().isEmpty) context.t('taskTitleLabel')]),
+          StillNeeded(tried: _tried, items: [if (_title.text.trim().isEmpty) context.t('taskTitleLabel')]),
           PrimaryButton(
             label: context.t('createTask'),
             loading: _saving,
-            onPressed: _title.text.trim().isEmpty ||
-                    (_dueDate.compareTo(todayString()) < 0) ||
+            onPressed: (_dueDate.compareTo(todayString()) < 0) ||
                     isPastTimeToday(_dueDate, _dueTime)
                 ? null
                 : _submit,

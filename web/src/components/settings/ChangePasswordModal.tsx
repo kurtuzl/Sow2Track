@@ -6,6 +6,7 @@ import { TextField } from '../ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
 import { friendlyAuthError } from '../../lib/authErrors'
+import { useFormCheck } from '../../hooks/useFormCheck'
 
 interface ChangePasswordModalProps {
   onClose: () => void
@@ -22,13 +23,13 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [passwordError, setPasswordError] = useState<string | null>(null)
   const [changingPassword, setChangingPassword] = useState(false)
+  // Empty boxes turn red on Save, each with its reason.
+  const check = useFormCheck()
+  const empty = (v: string) => !v && t('fillThisIn')
 
   async function handleChangePassword(event: FormEvent) {
     event.preventDefault()
-    if (!currentPassword || !newPassword || !confirmPassword) {
-      setPasswordError(t('allFieldsRequired'))
-      return
-    }
+    if (!check.passes([empty(currentPassword), empty(newPassword), empty(confirmPassword)])) return
     if (newPassword !== confirmPassword) {
       setPasswordError(t('passwordsDoNotMatch'))
       return
@@ -59,6 +60,7 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
             setCurrentPassword(e.target.value)
             setPasswordError(null)
           }}
+          error={check.show(empty(currentPassword))}
         />
         <TextField
           label={t('newPasswordLabel')}
@@ -70,6 +72,7 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
             setNewPassword(e.target.value)
             setPasswordError(null)
           }}
+          error={check.show(empty(newPassword))}
         />
         <TextField
           label={t('confirmNewPasswordLabel')}
@@ -81,7 +84,7 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
             setConfirmPassword(e.target.value)
             setPasswordError(null)
           }}
-          error={passwordError ?? undefined}
+          error={passwordError ?? check.show(empty(confirmPassword))}
         />
 
         <ModalFooter>

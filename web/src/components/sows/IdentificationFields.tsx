@@ -1,5 +1,7 @@
 import { Scissors, Tag } from 'lucide-react'
 import { TextField } from '../ui/TextField'
+import { FieldError } from '../ui/FormNotes'
+import { REQUIRED_MARK } from '../../lib/formStyles'
 import { BoarHeadIcon, SowHeadIcon } from '../icons/PigIcons'
 import { useLanguage } from '../../hooks/useLanguage'
 import { ID_TYPES, ID_TYPE_TEXT, type IdType } from '../../lib/identification'
@@ -40,6 +42,8 @@ interface IdentificationFieldsProps {
   idValue: string
   onIdValue: (value: string) => void
   idError?: string
+  /** "Choose how you identify them" — red, after Save was pressed. */
+  idTypeError?: string
   looks: string
   onLooks: (value: string) => void
   pen: string
@@ -61,6 +65,7 @@ export function IdentificationFields({
   idValue,
   onIdValue,
   idError,
+  idTypeError,
   looks,
   onLooks,
   pen,
@@ -74,11 +79,11 @@ export function IdentificationFields({
 
   return (
     <>
-      <div>
-        <p className="mb-1.5 block text-sm font-medium text-neutral-700">
+      <div data-invalid={idTypeError ? true : undefined}>
+        <p className={`mb-1.5 block text-sm font-medium text-neutral-700 ${editing ? '' : REQUIRED_MARK}`}>
           {t(kind === 'boar' ? 'idHowBoar' : 'idHowSow')}
         </p>
-        <div role="radiogroup" className="grid grid-cols-3 gap-2">
+        <div role="radiogroup" aria-invalid={idTypeError ? true : undefined} className="grid grid-cols-3 gap-2">
           {ID_TYPES.map((type) => {
             const on = idType === type
             return (
@@ -92,7 +97,9 @@ export function IdentificationFields({
                 className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-2.5 text-sm font-medium transition-colors ${
                   on
                     ? 'border-emerald-500 bg-emerald-50 text-emerald-700'
-                    : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
+                    : idTypeError
+                      ? 'border-red-400 bg-white text-neutral-600 hover:bg-neutral-50'
+                      : 'border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-50'
                 }`}
               >
                 <IdTypeIcon type={type} kind={kind} className="size-4 flex-shrink-0" />
@@ -101,7 +108,8 @@ export function IdentificationFields({
             )
           })}
         </div>
-        {editing && !idType && (
+        <FieldError error={idTypeError} testId="id-type-error" />
+        {editing && !idType && !idTypeError && (
           <p data-testid="id-type-not-set" className="mt-1.5 text-xs text-amber-700">
             {t('idTypeNotSetHint')}
           </p>

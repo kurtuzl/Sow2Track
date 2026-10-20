@@ -16,6 +16,7 @@ import '../state/caretaker_controller.dart';
 import '../state/pregnancy_check_controller.dart';
 import '../state/task_controller.dart';
 import '../tasks/widgets/task_form_fields.dart';
+import '../shared/widgets/highlight_frame.dart';
 
 /// "Give to caretaker" (Owner): a Heat Check task for the caretaker you pick
 /// (any active one — no sow assignment), due on the next window's first day. Nobody chosen = the Owner checks her
@@ -84,6 +85,7 @@ class _AssignHeatCheckState extends State<_AssignHeatCheck> {
       if (!mounted) return;
       Navigator.of(context).pop();
       showSnack(context, context.tRead('heatCheckTaskCreated'));
+      JustDone.mark([JustDone.sow(widget.breeding.sowId)], context.tRead('flashAssigned'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);

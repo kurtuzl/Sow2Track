@@ -16,6 +16,7 @@ import '../../../state/my_caretaker_controller.dart';
 import '../../../state/my_sow_condition_controller.dart';
 import '../../../state/my_task_controller.dart';
 import '../../../shared/widgets/lucide_icons.dart';
+import '../../../shared/widgets/highlight_frame.dart';
 import '../../../sow_condition/previous_action_prompt.dart';
 
 /// Caretaker's own "Start Assessment"/"Reassess" — the same Health
@@ -41,7 +42,10 @@ Future<void> openCaretakerHealthAssessmentSheet(
     save: (id, text) => mine.updateAssessment(id, actionTaken: text),
   );
   if (!go || !context.mounted) return;
-  return showModalBottomSheet<void>(
+  // Saved: once the sheet (with her result) closes, her card is outlined.
+  var made = false;
+  final tag = context.tRead('flashSaved');
+  await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: AppColors.white,
@@ -87,6 +91,7 @@ Future<void> openCaretakerHealthAssessmentSheet(
           if (task != null && sheetContext.mounted) {
             sheetContext.read<MyTaskController>().load(silent: true);
           }
+          made = true;
           return saved;
         },
         resultBuilder: (saved) => AssessmentViewBody(
@@ -121,6 +126,7 @@ Future<void> openCaretakerHealthAssessmentSheet(
       );
     },
   );
+  if (made) JustDone.mark([JustDone.sow(sow.id)], tag);
 }
 
 /// "Health Assessment Completed · Task Completed: … · Completed by: …".

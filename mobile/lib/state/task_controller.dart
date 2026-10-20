@@ -195,6 +195,9 @@ class TaskController extends ChangeNotifier {
   /// Creates one task per id in [sowIds] (mirrors the Web multi-select — one
   /// `POST /api/tasks` per selected sow), or a single unassigned task when
   /// [sowIds] is empty. Returns the number of tasks created.
+  /// The ids made by the last [createTasks] — so the list can outline them.
+  List<String> lastCreatedIds = const [];
+
   Future<int> createTasks({
     required String title,
     required String dueDate,
@@ -213,8 +216,9 @@ class TaskController extends ChangeNotifier {
     final desc = (description ?? '').trim();
     final descOrNull = desc.isEmpty ? null : desc;
 
+    final List<Task> made;
     if (sowIds.isEmpty) {
-      await taskApi.create(
+      made = [await taskApi.create(
         title: title,
         dueDate: dueDate,
         dueTime: dueTime,
@@ -222,9 +226,9 @@ class TaskController extends ChangeNotifier {
         description: descOrNull,
         assignedTo: assignedTo,
         action: action,
-      );
+      )];
     } else {
-      await Future.wait(
+      made = await Future.wait(
         sowIds
             .map((sowId) => taskApi.create(
                   title: title.isEmpty && titleForSow != null ? titleForSow(sowId) : title,
@@ -240,6 +244,7 @@ class TaskController extends ChangeNotifier {
             .toList(),
       );
     }
+    lastCreatedIds = [for (final t in made) t.id];
     await _reloadBothSilently();
     return sowIds.isEmpty ? 1 : sowIds.length;
   }

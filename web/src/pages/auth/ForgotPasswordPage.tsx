@@ -51,7 +51,7 @@ export function ForgotPasswordPage() {
     try {
       await sendReset(email.trim())
       setSent(true)
-      toast.success('Password reset email sent.')
+      toast.success(t('authResetSent'))
       startCooldown()
     } catch (error) {
       toast.error(friendlyAuthError(error))
@@ -67,7 +67,7 @@ export function ForgotPasswordPage() {
     setResending(true)
     try {
       await sendReset(email.trim())
-      toast.success('Reset email sent again.')
+      toast.success(t('authResetSentAgain'))
       startCooldown()
     } catch (error) {
       toast.error(friendlyAuthError(error))
@@ -78,19 +78,12 @@ export function ForgotPasswordPage() {
 
   if (sent) {
     return (
-      <AuthShell cardClassName="text-center">
-        <div className="mx-auto mb-2 flex size-14 items-center justify-center rounded-full bg-emerald-100">
-          <Mail className="size-7 text-emerald-600" />
-        </div>
-        <h1 className="mb-1.5 text-2xl font-bold tracking-tight text-neutral-900">Check Your Email</h1>
-        <p className="mb-4 text-sm leading-relaxed text-neutral-500">
-          If an account exists with that email, we&apos;ve sent a password reset link.
-        </p>
+      <AuthShell title={t('authCheckEmailTitle')} subtitle={t('authCheckEmailBody')} cardClassName="text-center">
         <p data-testid="reset-check-spam" className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
           {t('authCheckSpam')}
         </p>
         <Button fullWidth onClick={() => navigate('/login')}>
-          Back to Sign In
+          {t('authBackToLogin')}
         </Button>
         <button
           type="button"
@@ -100,10 +93,10 @@ export function ForgotPasswordPage() {
         >
           <RotateCcw className={`size-4 ${resending ? 'animate-spin' : ''}`} />
           {resending
-            ? 'Sending...'
+            ? t('authSending')
             : cooldown > 0
-              ? `Resend available in ${cooldown}s`
-              : 'Resend Reset Link'}
+              ? t('authResendIn', { seconds: cooldown })
+              : t('authResendLink')}
         </button>
         <LoginHelpBox />
       </AuthShell>
@@ -111,27 +104,18 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <AuthShell>
-      <div className="mb-4 text-center">
-        <div className="mx-auto mb-2 flex size-14 items-center justify-center rounded-2xl bg-emerald-100">
-          <Mail className="size-7 text-emerald-600" />
-        </div>
-        <h1 className="text-2xl font-bold tracking-tight text-neutral-900">{t('authResetPassword')}</h1>
-        <p className="mt-1 text-sm leading-relaxed text-neutral-500">
-          Enter your email address and we&apos;ll send you a reset link.
-        </p>
-      </div>
-
-      <form onSubmit={handleSubmit} className="space-y-3" noValidate>
+    <AuthShell title={t('authResetPassword')} subtitle={t('authResetPasswordSubtitle')}>
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
         <TextField
-          label="Email Address"
+          label={t('emailLabel')}
           type="email"
           name="email"
           autoComplete="email"
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@example.com"
+          placeholder="you@farm.com"
+          leadingIcon={<Mail />}
         />
         <Button type="submit" loading={submitting} fullWidth>
           {t('authSendResetLink')}
@@ -140,10 +124,10 @@ export function ForgotPasswordPage() {
 
       <Link
         to="/login"
-        className="mt-3 flex w-full items-center justify-center gap-2 text-sm text-neutral-600 transition-colors hover:text-neutral-900"
+        className="mx-auto mt-3 flex w-fit items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-neutral-700 transition-colors hover:text-neutral-900"
       >
-        <ArrowLeft className="size-4" />
-        Back to Sign In
+        <ArrowLeft className="size-4" aria-hidden="true" />
+        {t('authBackToLogin')}
       </Link>
 
       <LoginHelpBox />

@@ -13,6 +13,8 @@ interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
   labelAccessory?: ReactNode
   hint?: ReactNode
   error?: string
+  /** A small icon inside the field, on the left (e.g. a mail or lock icon). */
+  leadingIcon?: ReactNode
 }
 
 // Input styling mirrors the Figma Make prototype:
@@ -25,6 +27,7 @@ export function TextField({
   className = '',
   id,
   type = 'text',
+  leadingIcon,
   ...props
 }: TextFieldProps) {
   const generatedId = useId()
@@ -51,7 +54,17 @@ export function TextField({
         </label>
         {labelAccessory}
       </div>
-      <div className="relative">
+      <div className="group relative">
+        {leadingIcon && (
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 transition-colors [&>svg]:size-[18px] ${
+              error ? 'text-red-400' : 'text-neutral-400 group-focus-within:text-emerald-600'
+            }`}
+          >
+            {leadingIcon}
+          </span>
+        )}
         <input
           id={inputId}
           type={resolvedType}
@@ -59,7 +72,7 @@ export function TextField({
           aria-describedby={describedBy}
           className={`block w-full rounded-xl border bg-white px-4 py-3 text-sm text-neutral-900 transition placeholder:text-neutral-400 focus:outline-none focus:ring-2 disabled:bg-neutral-50 disabled:text-neutral-500 ${
             isPassword ? 'pr-12' : ''
-          } ${
+          } ${leadingIcon ? 'pl-11' : ''} ${
             error
               ? 'border-red-400 focus:border-transparent focus:ring-red-300'
               : 'border-neutral-300 focus:border-transparent focus:ring-emerald-500'

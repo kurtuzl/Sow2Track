@@ -52,7 +52,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await signInWithEmailAndPassword(auth, email, password)
       },
 
-      async signUp({ displayName, email, password, phone }: SignUpParams) {
+      async signUp({ displayName, farmName, email, password, phone }: SignUpParams) {
         // 1. Create the auth user via the backend (Admin SDK).
         const { user: created } = await registerUser({ email, password, displayName })
 
@@ -69,6 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           email,
           displayName,
           role: 'Owner',
+          farmName: farmName?.trim() || undefined,
         })
 
         // Optional contact phone (best-effort: never blocks sign-up; it can

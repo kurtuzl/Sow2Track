@@ -6,6 +6,8 @@ interface CreateProfilePayload {
   email: string
   displayName: string
   role: UserRole
+  /** Owner sign-up: the name of their first farm (else "Main Farm"). */
+  farmName?: string
 }
 
 /** Language preference — Phase 2. Matches the Figma prototype's two options;

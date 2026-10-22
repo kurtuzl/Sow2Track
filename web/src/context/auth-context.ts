@@ -3,6 +3,8 @@ import type { User } from 'firebase/auth'
 
 export interface SignUpParams {
   displayName: string
+  /** The Owner's farm; its first farm is created with this name. */
+  farmName?: string
   email: string
   password: string
   /** Optional: so the Sow2Track team can confirm it's them if locked out. */

@@ -11,3 +11,44 @@
     @apply bg-neutral-50 text-neutral-900;
   }
 }
+
+/* Auth screens (Login, Sign Up, Reset): one calm motion style — fast .15s,
+   medium .3s, slow .45s, one easing. With "reduce motion" on, only fades. */
+:root {
+  --auth-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes auth-bg-in { from { opacity: 0; transform: scale(1.03) } to { opacity: 1; transform: scale(1) } }
+@keyframes auth-card-in { from { opacity: 0; transform: translateY(16px) } to { opacity: 1; transform: none } }
+@keyframes auth-slide-in { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
+@keyframes auth-fade-in { from { opacity: 0 } to { opacity: 1 } }
+@keyframes auth-fade-out { to { opacity: 0 } }
+@keyframes auth-pop-in { from { opacity: 0; transform: translateY(8px) scale(0.98) } to { opacity: 1; transform: none } }
+@keyframes auth-pop-out { to { opacity: 0; transform: translateY(6px) scale(0.98) } }
+@keyframes auth-tab-in { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
+@keyframes auth-tab-out { to { opacity: 0; transform: translateY(-4px) } }
+@keyframes auth-lang-in { from { opacity: 0; transform: translateY(8px); filter: blur(2px) } to { opacity: 1; transform: none; filter: none } }
+@keyframes auth-shake-b { 0%, 100% { transform: translateX(0) } 25% { transform: translateX(-4px) } 50% { transform: translateX(3px) } 75% { transform: translateX(-1px) } }
+@keyframes auth-shake { 0%, 100% { transform: translateX(0) } 25% { transform: translateX(-4px) } 50% { transform: translateX(3px) } 75% { transform: translateX(-1px) } }
+.auth-bg-in { animation: auth-bg-in 1s var(--auth-ease) both }
+.auth-card-in { animation: auth-card-in 0.45s var(--auth-ease) 0.15s both }
+.auth-slide-in { animation: auth-slide-in 0.45s var(--auth-ease) both }
+.auth-fade-in { animation: auth-fade-in 0.3s var(--auth-ease) both }
+.auth-fade-out { animation: auth-fade-out 0.22s var(--auth-ease) both }
+.auth-pop-in { animation: auth-pop-in 0.45s var(--auth-ease) both }
+.auth-pop-out { animation: auth-pop-out 0.22s var(--auth-ease) both }
+.auth-tab-in { animation: auth-tab-in 0.3s var(--auth-ease) both }
+.auth-tab-out { animation: auth-tab-out 0.18s var(--auth-ease) both }
+.auth-lang-in { animation: auth-lang-in 0.45s var(--auth-ease) both }
+.auth-shake { animation: auth-shake 0.3s var(--auth-ease) both }
+.auth-shake-b { animation: auth-shake-b 0.3s var(--auth-ease) both }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes auth-bg-in { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes auth-card-in { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes auth-slide-in { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes auth-pop-in { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes auth-pop-out { to { opacity: 0 } }
+  @keyframes auth-tab-in { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes auth-tab-out { to { opacity: 0 } }
+  @keyframes auth-lang-in { from { opacity: 0 } to { opacity: 1 } }
+  .auth-shake, .auth-shake-b { animation: none }
+}

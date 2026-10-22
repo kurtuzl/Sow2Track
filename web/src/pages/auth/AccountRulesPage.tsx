@@ -1,4 +1,4 @@
-import { ArrowLeft, ShieldCheck } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { AuthShell } from '../../components/auth/AuthShell'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -19,15 +19,7 @@ export function AccountRulesPage() {
   const navigate = useNavigate()
 
   return (
-    <AuthShell>
-      <div className="mb-4 text-center">
-        <div className="mx-auto mb-2 flex size-14 items-center justify-center rounded-2xl bg-emerald-100">
-          <ShieldCheck className="size-7 text-emerald-600" aria-hidden="true" />
-        </div>
-        <h1 className="text-2xl font-bold tracking-tight text-neutral-900">{t('accountRulesTitle')}</h1>
-        <p className="mt-1 text-sm leading-relaxed text-neutral-500">{t('accountRulesIntro')}</p>
-      </div>
-
+    <AuthShell title={t('accountRulesTitle')} subtitle={t('accountRulesIntro')}>
       <ol className="space-y-2.5 text-sm text-neutral-700">
         {RULES.map((key, i) => (
           <li key={key} className="flex gap-3">

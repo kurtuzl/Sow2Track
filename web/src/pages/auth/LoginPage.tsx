@@ -1,13 +1,14 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
+import { Lock, Mail } from 'lucide-react'
 import { AuthShell } from '../../components/auth/AuthShell'
-import { BrandMark } from '../../components/BrandMark'
 import { Button } from '../../components/ui/Button'
 import { TextField } from '../../components/ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
 import { friendlyAuthError } from '../../lib/authErrors'
+import { isEmail, shakeClass } from '../../lib/authValidation'
 
 interface LocationState {
   from?: { pathname: string }
@@ -23,9 +24,20 @@ export function LoginPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [tried, setTried] = useState(false)
+  const [shake, setShake] = useState(0)
+  const [capsLock, setCapsLock] = useState(false)
+
+  const emailError = !tried ? undefined : !email.trim() ? t('authEnterEmail') : !isEmail(email) ? t('authEnterValidEmail') : undefined
+  const passwordError = tried && !password ? t('authEnterPassword') : undefined
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    setTried(true)
+    if (!isEmail(email) || !password) {
+      setShake((n) => n + 1)
+      return
+    }
     setSubmitting(true)
     try {
       await signIn(email.trim(), password)
@@ -38,62 +50,61 @@ export function LoginPage() {
     }
   }
 
+  function watchCapsLock(event: KeyboardEvent<HTMLInputElement>) {
+    setCapsLock(event.getModifierState?.('CapsLock') ?? false)
+  }
+
   return (
-    <AuthShell>
-      <div className="mb-4 text-center">
-        <BrandMark
-          size={56}
-          rounded="2xl"
-          withWordmark={false}
-          className="mx-auto mb-2"
-        />
-        <h1 className="text-2xl font-bold tracking-tight text-neutral-900">{t('authWelcomeBack')}</h1>
-        <p className="mt-0.5 text-sm text-neutral-500">{t('authSignInSubtitle')}</p>
-      </div>
-
-      <form onSubmit={handleSubmit} className="space-y-3" noValidate>
-        <TextField
-          label={t('emailLabel')}
-          type="email"
-          name="email"
-          autoComplete="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@farm.com"
-        />
-        <TextField
-          label={t('authPassword')}
-          type="password"
-          name="password"
-          autoComplete="current-password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="••••••••"
-          labelAccessory={
-            <Link
-              to="/forgot-password"
-              className="text-sm font-medium text-emerald-600 transition-colors hover:text-emerald-700"
-            >
-              {t('authForgotPassword')}
-            </Link>
-          }
-        />
-        <Button type="submit" loading={submitting} fullWidth className="mt-1">
-          {t('authSignIn')}
+    <AuthShell title={t('authWelcomeBack')} subtitle={t('authSignInSubtitle')}>
+      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+        <div className={shakeClass(emailError, shake)}>
+          <TextField
+            label={t('emailLabel')}
+            type="email"
+            name="email"
+            autoComplete="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@farm.com"
+            leadingIcon={<Mail />}
+            error={emailError}
+          />
+        </div>
+        <div className={shakeClass(passwordError, shake)}>
+          <TextField
+            label={t('authPassword')}
+            type="password"
+            name="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            onKeyUp={watchCapsLock}
+            placeholder="••••••••"
+            leadingIcon={<Lock />}
+            error={passwordError}
+            hint={capsLock ? t('authCapsLock') : undefined}
+            labelAccessory={
+              <Link
+                to="/forgot-password"
+                className="text-[13px] font-medium text-emerald-700 transition-colors hover:text-emerald-800 hover:underline hover:underline-offset-2"
+              >
+                {t('authForgotPassword')}
+              </Link>
+            }
+          />
+        </div>
+        <Button type="submit" loading={submitting} fullWidth className="mt-2">
+          {submitting ? t('authSigningIn') : t('authSignIn')}
         </Button>
-      </form>
 
-      <p className="mt-4 text-center text-sm text-neutral-500">
-        {t('authNoAccount')}
-        <Link
-          to="/signup"
-          className="font-semibold text-emerald-600 hover:text-emerald-700"
-        >
-          {t('authSignUp')}
-        </Link>
-      </p>
+        <div className="pt-1 text-center text-sm text-neutral-600">
+          {t('authNewOwner')}{' '}
+          <Link to="/signup" className="font-semibold text-emerald-700 hover:text-emerald-800 hover:underline hover:underline-offset-2">
+            {t('authCreateAnAccount')}
+          </Link>
+          <p className="mt-1 text-[13px] text-neutral-600">{t('authCaretakerNote')}</p>
+        </div>
+      </form>
     </AuthShell>
   )
 }

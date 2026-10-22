@@ -8,6 +8,7 @@ import { TextField } from '../../components/ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
 import { friendlyAuthError } from '../../lib/authErrors'
+import { getMyProfile } from '../../lib/api/users'
 import { isEmail, shakeClass } from '../../lib/authValidation'
 
 interface LocationState {
@@ -15,7 +16,7 @@ interface LocationState {
 }
 
 export function LoginPage() {
-  const { signIn } = useAuth()
+  const { signIn, signOutUser } = useAuth()
   const { t } = useLanguage()
   const navigate = useNavigate()
   const location = useLocation()
@@ -41,6 +42,17 @@ export function LoginPage() {
     setSubmitting(true)
     try {
       await signIn(email.trim(), password)
+      // The website is the Owner's: a caretaker account is signed back out
+      // (caretakers use the Android app). Same rule as the phone's role check.
+      const role = await getMyProfile()
+        .then(({ user }) => user.role)
+        .catch(() => null)
+      if (role === 'Caretaker') {
+        await signOutUser()
+        setShake((n) => n + 1)
+        toast.error(t('webCaretakerBlocked'), { id: 'web-caretaker-blocked' })
+        return
+      }
       toast.success(t('welcomeBack'))
       navigate(from, { replace: true })
     } catch (error) {

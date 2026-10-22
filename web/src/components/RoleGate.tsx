@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
+import { toast } from 'sonner'
 import { useAuth } from '../hooks/useAuth'
+import { useLanguage } from '../hooks/useLanguage'
 import { getMyProfile } from '../lib/api/users'
 import type { UserRole } from '../lib/types'
 import { FullPageSpinner } from './FullPageSpinner'
@@ -37,12 +39,27 @@ function useMyRole(): { role: UserRole | null; loading: boolean } {
   return { role: loaded?.uid === uid ? loaded.role : null, loading: loaded?.uid !== uid }
 }
 
-/** The farm app: the Sow2Track team account goes to its own Admin page. */
+/** The farm app: the Sow2Track team account goes to its own Admin page; a
+ *  caretaker account (e.g. a saved sign-in) is signed out — caretakers use
+ *  the Android app. */
 export function OwnerArea({ children }: { children: ReactNode }) {
   const { role, loading } = useMyRole()
   if (loading) return <FullPageSpinner />
   if (role === 'Admin') return <Navigate to="/admin" replace />
+  if (role === 'Caretaker') return <CaretakerSignOut />
   return <>{children}</>
+}
+
+/** Signs a caretaker account out of the website, once, with why. */
+function CaretakerSignOut() {
+  const { signOutUser } = useAuth()
+  const { t } = useLanguage()
+  useEffect(() => {
+    void signOutUser().finally(() => toast.error(t('webCaretakerBlocked'), { id: 'web-caretaker-blocked' }))
+    // Once per mount: signing out unmounts this page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  return <FullPageSpinner />
 }
 
 /** The Admin page: the Sow2Track team account only. */

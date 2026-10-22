@@ -2730,6 +2730,7 @@ export const translations = {
     nsAt: 'At',
     nsMorningAt: 'Morning reminders at',
     nsOwnerMessages: 'Messages from your owner (new work given to you, answers to your requests) always come.',
+    webCaretakerBlocked: 'This is a Caretaker account. Caretakers use the Sow2Track Android app — the website is for farm owners.',
   },
   tl: {
     // Prototype: Common
@@ -5449,6 +5450,7 @@ export const translations = {
     nsAt: 'Sa oras na',
     nsMorningAt: 'Paalala sa umaga, oras na',
     nsOwnerMessages: 'Laging darating ang mensahe ng may-ari mo (bagong gawaing ibinigay sa iyo, sagot sa mga hiling mo).',
+    webCaretakerBlocked: 'Caretaker account ito. Sa Sow2Track Android app nagla-log in ang mga caretaker — para sa may-ari ng farm ang website.',
   },
 } satisfies Record<Language, Record<string, string>>
 

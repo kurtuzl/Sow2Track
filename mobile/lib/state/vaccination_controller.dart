@@ -46,8 +46,12 @@ class VaccinationController extends ChangeNotifier {
       _status = VaxLoadStatus.ready;
       _error = null;
     } catch (error) {
-      _error = describeError(error);
-      _status = VaxLoadStatus.error;
+      // A quiet re-read (pull down, coming back, the minute refresh) keeps
+      // what is on screen when it fails.
+      if (!(silent && _initialised)) {
+        _error = describeError(error);
+        _status = VaxLoadStatus.error;
+      }
     }
     notifyListeners();
   }

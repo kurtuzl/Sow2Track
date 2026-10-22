@@ -289,6 +289,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
               ])
             : c.load(silent: true),
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.zero,
           children: [
             HealthPageHeader(

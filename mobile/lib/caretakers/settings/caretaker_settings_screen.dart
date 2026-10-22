@@ -47,7 +47,13 @@ class _CaretakerSettingsScreenState extends State<CaretakerSettingsScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       context.read<AuthController>().refreshProfile();
       final myCaretaker = context.read<MyCaretakerController>();
-      if (myCaretaker.status == MyCaretakerLoadStatus.idle) myCaretaker.load();
+      // Every visit re-checks your membership (e.g. the Owner answered your
+      // leave request since you last looked).
+      if (myCaretaker.status == MyCaretakerLoadStatus.idle) {
+        myCaretaker.load();
+      } else {
+        myCaretaker.refreshSilently();
+      }
       final home = context.read<MyHomeController>();
       if (!home.initialised) home.load();
       final tasks = context.read<MyTaskController>();
@@ -110,7 +116,16 @@ class _CaretakerSettingsScreenState extends State<CaretakerSettingsScreen> {
       backgroundColor: AppColors.neutral50,
       appBar: const CaretakerAppBar(),
       drawer: const CaretakerDrawer(current: CaretakerDestination.settings),
-      body: ListView(
+      body: RefreshIndicator(
+        // Pull down: your membership (e.g. the Owner just answered your
+        // leave request), home and tasks, fresh.
+        onRefresh: () => Future.wait([
+          myCaretaker.refreshSilently(),
+          home.load(silent: true),
+          tasks.load(silent: true),
+        ]),
+        child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(20),
         children: [
           Text(
@@ -213,6 +228,7 @@ class _CaretakerSettingsScreenState extends State<CaretakerSettingsScreen> {
             ],
           ),
         ],
+        ),
       ),
     );
   }

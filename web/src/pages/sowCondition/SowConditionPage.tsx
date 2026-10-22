@@ -46,6 +46,7 @@ import { HealthIcon } from '../../components/icons/HealthIcon'
 import { ViewAllSowsButton } from '../../components/ui/ViewAllSowsButton'
 import { WhoBox } from '../../components/ui/WhoBox'
 import { daysBetweenDates } from '../../lib/gestation'
+import { useLiveRefresh } from '../../hooks/useLiveRefresh'
 
 type RiskFilter = 'all' | RiskLevel | 'none'
 
@@ -134,7 +135,7 @@ export function SowConditionPage() {
   // her — her caretaker or Me (a Health Assessment task either way).
   const [planningFor, setPlanningFor] = useState<{ sow: Sow; riskLevel: RiskLevel | null } | null>(null)
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (quiet = false) => {
     try {
       const [sowList, breedingList, assessmentList, taskList, caretakerList] = await Promise.all([
         sowApi.list(),
@@ -158,6 +159,8 @@ export function SowConditionPage() {
       setAssessments(assessmentList)
       setStatus('ready')
     } catch (error) {
+      // A background re-read keeps what's on screen.
+      if (quiet) return
       setErrorMessage(
         error instanceof Error
           ? error.message
@@ -171,6 +174,9 @@ export function SowConditionPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
   }, [loadData])
+
+  // Someone else may change the farm meanwhile (a caretaker on the phone).
+  useLiveRefresh(() => loadData(true))
 
   // Once per navigation: open the notification's assessment in the existing
   // view dialog. Undone/deleted assessments aren't in the current list, so

@@ -53,8 +53,12 @@ class BoarController extends ChangeNotifier {
       _status = BoarLoadStatus.ready;
       _error = null;
     } catch (error) {
-      _error = describeError(error);
-      _status = BoarLoadStatus.error;
+      // A quiet re-read (pull down, coming back, the minute refresh) keeps
+      // what is on screen when it fails.
+      if (!(silent && _initialised)) {
+        _error = describeError(error);
+        _status = BoarLoadStatus.error;
+      }
     }
     notifyListeners();
   }

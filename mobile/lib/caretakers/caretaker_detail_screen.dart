@@ -245,7 +245,16 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
             onRemove: () => _remove(context, caretaker, openTasks: tasks.where((t) => !t.completed).length, farrowings: farrowings.length),
           ),
           Expanded(
-            child: ListView(
+            child: RefreshIndicator(
+              // Pull down: their tasks, farrowings and care, fresh.
+              onRefresh: () => Future.wait([
+                context.read<CaretakerController>().load(silent: true),
+                taskController.loadCaretakerManagement(silent: true),
+                if (breedingC != null) breedingC.load(silent: true),
+                if (plans != null) plans.load(silent: true),
+              ]),
+              child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
               children: [
                 // Their workload — the Tasks screen's cards, as on their card.
@@ -420,6 +429,7 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
                   ],
                 ],
               ],
+            ),
             ),
           ),
         ],

@@ -45,17 +45,22 @@ class BreedingController extends ChangeNotifier {
   List<Breeding> get breedings => _breedings;
   List<Sow> get sows => _sows;
 
-  Future<void> load() async {
-    _loading = true;
-    _error = null;
-    notifyListeners();
+  /// [silent]: a quiet re-read — no loading state, and a failure keeps what
+  /// is on screen.
+  Future<void> load({bool silent = false}) async {
+    if (!silent) {
+      _loading = true;
+      _error = null;
+      notifyListeners();
+    }
     try {
       final results = await Future.wait([breedingApi.list(), sowApi.list()]);
       _breedings = results[0] as List<Breeding>;
       _sows = results[1] as List<Sow>;
       _initialised = true;
+      _error = null;
     } catch (error) {
-      _error = describeError(error);
+      if (!(silent && _initialised)) _error = describeError(error);
     } finally {
       _loading = false;
       notifyListeners();

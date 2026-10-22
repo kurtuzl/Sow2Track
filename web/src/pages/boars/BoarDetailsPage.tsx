@@ -24,6 +24,7 @@ import type { Boar, Breeding } from '../../lib/types'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { IdTypeBadge } from '../../components/sows/IdentificationFields'
 import { useFlash } from '../../hooks/useFlash'
+import { useLiveRefresh } from '../../hooks/useLiveRefresh'
 
 // Pink sow badge from the Figma Make `BoarDetails.tsx` (`SOW_BADGE`).
 const SOW_BADGE =
@@ -57,7 +58,7 @@ export function BoarDetailsPage() {
   // that grouped list down to one sow's section at a time.
   const [sowFilter, setSowFilter] = useState<string | null>(null)
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (quiet = false) => {
     try {
       const [boarData, breedingList] = await Promise.all([
         boarApi.get(id),
@@ -67,6 +68,8 @@ export function BoarDetailsPage() {
       setBreedings(breedingList)
       setStatus('ready')
     } catch (error) {
+      // A background re-read keeps what's on screen.
+      if (quiet) return
       setErrorMessage(
         error instanceof Error ? error.message : t('couldNotLoadBoar'),
       )
@@ -78,6 +81,9 @@ export function BoarDetailsPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
   }, [loadData])
+
+  // Someone else may change the farm meanwhile (a caretaker on the phone).
+  useLiveRefresh(() => loadData(true))
 
   useEffect(() => {
     if (!showMoreMenu) return

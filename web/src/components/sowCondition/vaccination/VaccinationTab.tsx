@@ -57,6 +57,7 @@ import { DateField } from '../../ui/DateField'
 import { Button } from '../../ui/Button'
 import { ConfirmDialog } from '../../ui/ConfirmDialog'
 import { useFlash } from '../../../hooks/useFlash'
+import { useLiveRefresh } from '../../../hooks/useLiveRefresh'
 import type { TranslationKey } from '../../../lib/i18n/translations'
 
 interface Props {
@@ -326,12 +327,14 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
   const [pickedSection, setPickedSection] = useState<{ ctx: string; key: VaxSectionKey } | null>(null)
   const [applyingSchedule, setApplyingSchedule] = useState(false)
 
-  const loadRecords = useCallback(async () => {
+  const loadRecords = useCallback(async (quiet = false) => {
     try {
       const list = await vaccinationRecordApi.list()
       setRecords(list)
       setStatus('ready')
     } catch (error) {
+      // A background re-read keeps what's on screen.
+      if (quiet) return
       setErrorMessage(error instanceof Error ? error.message : t('couldNotLoadVaxRecords'))
       setStatus('error')
     }
@@ -341,6 +344,9 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadRecords()
   }, [loadRecords])
+
+  // A caretaker may mark care done on the phone meanwhile.
+  useLiveRefresh(() => loadRecords(true))
 
   const sowBreedings = useMemo(
     () =>

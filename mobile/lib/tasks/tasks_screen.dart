@@ -645,6 +645,7 @@ class _TasksScreenState extends State<TasksScreen> {
       body: RefreshIndicator(
         onRefresh: () => c.load(silent: true),
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.zero,
           children: [
             _Header(

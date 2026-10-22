@@ -462,6 +462,7 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
       body: RefreshIndicator(
         onRefresh: () => c.load(silent: true),
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.zero,
           children: [
             _Header(

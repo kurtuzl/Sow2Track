@@ -186,6 +186,7 @@ class _HomeScreenState extends State<HomeScreen> {
           context.read<PregnancyCheckController?>()?.ensureLoaded(force: true) ?? Future.value(),
         ]),
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.zero,
           children: [
             // Just her: her name, what this page is, and "View all sows".

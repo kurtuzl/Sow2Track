@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../core/live_refresh.dart';
 import '../../core/api_exception.dart';
 import '../../core/app_colors.dart';
 import '../../core/errors.dart';
@@ -79,10 +80,23 @@ class _CaretakerSowDetailScreenState extends State<CaretakerSowDetailScreen> {
       vax?.load(silent: vax.initialised).ignore();
     });
     _load();
+    LiveRefresh.tick.addListener(_quietLoad);
   }
 
-  Future<void> _load() async {
-    setState(() => _status = _DetailLoad.loading);
+  @override
+  void dispose() {
+    LiveRefresh.tick.removeListener(_quietLoad);
+    super.dispose();
+  }
+
+  /// The farm may have changed elsewhere: her page, re-read without the
+  /// spinner (her breedings come with the app's own refresh).
+  void _quietLoad() => _load(quiet: true);
+
+  /// [quiet]: no spinner, and only "she's gone" (archived / not on this
+  /// farm any more) replaces what is shown — other failures keep it.
+  Future<void> _load({bool quiet = false}) async {
+    if (!quiet) setState(() => _status = _DetailLoad.loading);
     try {
       final sow = await context.read<CaretakerSowsController>().fetchDetail(
         widget.sowId,
@@ -99,6 +113,7 @@ class _CaretakerSowDetailScreenState extends State<CaretakerSowDetailScreen> {
       // this screen shows the same "not available" state for all of them,
       // never a different message that could hint at which case it was.
       final is404 = error is ApiException && error.statusCode == 404;
+      if (quiet && !is404 && _sow != null) return;
       setState(() {
         _status = is404 ? _DetailLoad.notFound : _DetailLoad.error;
         _error = describeError(error);
@@ -111,7 +126,7 @@ class _CaretakerSowDetailScreenState extends State<CaretakerSowDetailScreen> {
   Future<void> _refresh() async {
     await context.read<MyHomeController>().load(silent: true);
     if (!mounted) return;
-    await _load();
+    await _load(quiet: true);
   }
 
   void _back() => Navigator.of(context).pop();
@@ -258,6 +273,7 @@ class _ReadyBody extends StatelessWidget {
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.zero,
         children: [
           Container(

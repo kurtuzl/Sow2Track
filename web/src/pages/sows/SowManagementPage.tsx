@@ -18,6 +18,7 @@ import { ARCHIVE_REASON_KEY } from '../../lib/archiveReason'
 import { sowCard, useFlash } from '../../hooks/useFlash'
 import { SowRegistrationForm } from './SowRegistrationForm'
 import { BoarRegistrationForm } from './BoarRegistrationForm'
+import { useLiveRefresh } from '../../hooks/useLiveRefresh'
 
 type Tab = 'sows' | 'boars'
 
@@ -60,7 +61,7 @@ export function SowManagementPage() {
     [setSearchParams],
   )
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (quiet = false) => {
     try {
       const [sowList, boarList, breedingList, careList] = await Promise.all([
         sowApi.list(),
@@ -74,6 +75,8 @@ export function SowManagementPage() {
       setCareRecords(careList)
       setStatus('ready')
     } catch (error) {
+      // A background re-read keeps what's on screen.
+      if (quiet) return
       setErrorMessage(
         error instanceof Error ? error.message : t('genericError'),
       )
@@ -85,6 +88,9 @@ export function SowManagementPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
   }, [loadData])
+
+  // Someone else may change the farm meanwhile (a caretaker on the phone).
+  useLiveRefresh(() => loadData(true))
 
   function retry() {
     setStatus('loading')

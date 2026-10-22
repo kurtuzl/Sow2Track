@@ -308,6 +308,7 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
               ])
             : c.load(silent: true),
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.zero,
           children: [
             HealthPageHeader(

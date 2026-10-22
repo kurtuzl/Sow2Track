@@ -105,8 +105,12 @@ class MySowConditionController extends ChangeNotifier {
       _status = MyConditionLoadStatus.ready;
       _error = null;
     } catch (error) {
-      _error = describeError(error);
-      _status = MyConditionLoadStatus.error;
+      // A quiet re-read (pull down, coming back, the minute refresh) keeps
+      // what is on screen when it fails.
+      if (!(silent && _initialised)) {
+        _error = describeError(error);
+        _status = MyConditionLoadStatus.error;
+      }
     }
     notifyListeners();
   }

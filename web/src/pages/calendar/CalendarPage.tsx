@@ -70,6 +70,7 @@ import { calBtn } from '../../lib/calendarButtons'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { planWritable } from '../../lib/ownerWork'
 import { HealthIcon } from '../../components/icons/HealthIcon'
+import { useLiveRefresh } from '../../hooks/useLiveRefresh'
 
 const MONTH_PICKER_LABELS = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
@@ -177,7 +178,7 @@ export function CalendarPage() {
   const filterRef = useRef<HTMLDivElement>(null)
   const monthPickerRef = useRef<HTMLDivElement>(null)
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (quiet = false) => {
     try {
       // `taskApi.list()` (`GET /api/tasks`) deliberately excludes every
       // active caretaker-assigned task — that's the Owner Tasks page's own
@@ -204,6 +205,8 @@ export function CalendarPage() {
       setVaccinationRecords(vaccinationList)
       setStatus('ready')
     } catch (error) {
+      // A background re-read keeps what's on screen.
+      if (quiet) return
       setErrorMessage(error instanceof Error ? error.message : t('couldNotLoadCalendarData'))
       setStatus('error')
     }
@@ -213,6 +216,9 @@ export function CalendarPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
   }, [loadData])
+
+  // Someone else may change the farm meanwhile (a caretaker on the phone).
+  useLiveRefresh(() => loadData(true))
 
   async function handleRecordHeat(input: PregnancyCheckInput) {
     if (!recordingHeatFor) return

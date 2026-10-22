@@ -29,6 +29,7 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import type { StatKey } from '../../components/tasks/TaskStatTiles'
 import { useFlash } from '../../hooks/useFlash'
 import type { TranslationKey } from '../../lib/i18n/translations'
+import { useLiveRefresh } from '../../hooks/useLiveRefresh'
 
 /**
  * Owner-side Caretaker management (Figma `CaretakerManagement` screen, Owner
@@ -73,7 +74,7 @@ export function CaretakersPage() {
   const [reviewingLeaveFor, setReviewingLeaveFor] = useState<Caretaker | null>(null)
   // Caretaker Details (the Figma popup) — whose, and a notification's task.
   const [viewing, setViewing] = useState<{ id: string; taskId: string | null; view?: StatKey } | null>(null)
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (quiet = false) => {
     try {
       const [caretakerList, sowList, taskList, notificationRes, assessmentList, breedingList, planList] =
         await Promise.all([
@@ -100,6 +101,8 @@ export function CaretakersPage() {
       setPlans(planList)
       setStatus('ready')
     } catch (error) {
+      // A background re-read keeps what's on screen.
+      if (quiet) return
       setErrorMessage(error instanceof Error ? error.message : t('couldNotLoadCaretakers'))
       setStatus('error')
     }
@@ -109,6 +112,9 @@ export function CaretakersPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
   }, [loadData])
+
+  // Someone else may change the farm meanwhile (a caretaker on the phone).
+  useLiveRefresh(() => loadData(true))
 
   // Opens a specific caretaker's detail view when arriving from the Dashboard
   // (Tasks Due → a Caretaker task) via `?caretakerId=` — mirrors this page's

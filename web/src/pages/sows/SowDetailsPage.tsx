@@ -49,6 +49,7 @@ import { compareChronology } from '../../lib/cycles'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { IdTypeBadge } from '../../components/sows/IdentificationFields'
 import { useFlash } from '../../hooks/useFlash'
+import { useLiveRefresh } from '../../hooks/useLiveRefresh'
 
 // Cycle numbers: lib/cycles.ts compareChronology (when each cycle was entered,
 // breeding date as tie-breaker) — the same rule on every page. The list is
@@ -103,7 +104,7 @@ export function SowDetailsPage() {
   const [busy, setBusy] = useState(false)
   const moreMenuRef = useRef<HTMLDivElement>(null)
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (quiet = false) => {
     try {
       const [sowData, breedingList, assessmentList, boarList, careList, checkList] = await Promise.all([
         sowApi.get(id),
@@ -123,6 +124,8 @@ export function SowDetailsPage() {
       setBoars(boarList)
       setStatus('ready')
     } catch (error) {
+      // A background re-read keeps what's on screen.
+      if (quiet) return
       setErrorMessage(
         error instanceof Error ? error.message : t('couldNotLoadSow'),
       )
@@ -134,6 +137,9 @@ export function SowDetailsPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
   }, [loadData])
+
+  // Someone else may change the farm meanwhile (a caretaker on the phone).
+  useLiveRefresh(() => loadData(true))
 
   useEffect(() => {
     if (!showMoreMenu) return

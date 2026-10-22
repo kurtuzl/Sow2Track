@@ -80,8 +80,12 @@ class TaskController extends ChangeNotifier {
       _status = TaskLoadStatus.ready;
       _error = null;
     } catch (error) {
-      _error = describeError(error);
-      _status = TaskLoadStatus.error;
+      // A quiet re-read (pull down, coming back, the minute refresh) keeps
+      // what is on screen when it fails.
+      if (!(silent && _initialised)) {
+        _error = describeError(error);
+        _status = TaskLoadStatus.error;
+      }
     }
     notifyListeners();
   }

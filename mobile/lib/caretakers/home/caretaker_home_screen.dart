@@ -125,6 +125,7 @@ class _ActiveHomeState extends State<_ActiveHome> {
             Future.value(),
       ]),
       child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.zero,
         children: [
           // Only the header's clock ticks — the cards below never rebuild

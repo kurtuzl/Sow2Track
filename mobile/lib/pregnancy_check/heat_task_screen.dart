@@ -77,15 +77,20 @@ class _HeatTaskScreenState extends State<HeatTaskScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Fresh: her checks, and whether the task is still open.
-      _checks(listen: false)?.ensureLoaded(force: true);
-      if (widget.caretaker) {
-        context.read<MyHomeController?>()?.load(silent: true);
-      } else {
-        context.read<BreedingController?>()?.load();
-      }
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+  }
+
+  /// Fresh: her checks, and whether the task is still open (on open, and
+  /// when pulled down).
+  Future<void> _refresh() async {
+    if (!mounted) return;
+    await Future.wait([
+      _checks(listen: false)?.ensureLoaded(force: true) ?? Future<void>.value(),
+      if (widget.caretaker)
+        context.read<MyHomeController?>()?.load(silent: true) ?? Future<void>.value()
+      else
+        context.read<BreedingController?>()?.load(silent: true) ?? Future<void>.value(),
+    ]);
   }
 
   PregnancyCheckController? _checks({bool listen = true}) {
@@ -156,7 +161,10 @@ class _HeatTaskScreenState extends State<HeatTaskScreen> {
       }
     }
 
-    final body = ListView(
+    final body = RefreshIndicator(
+      onRefresh: _refresh,
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: EdgeInsets.zero,
         children: [
           // The page header — same as Health and Vaccination & Care.
@@ -216,7 +224,8 @@ class _HeatTaskScreenState extends State<HeatTaskScreen> {
             ),
           ),
         ],
-      );
+      ),
+    );
     // The Owner: the app's own bar (logo, bell, ←) like Health and
     // Vaccination & Care. A caretaker keeps their plain bar.
     if (!widget.caretaker) {

@@ -3,12 +3,14 @@ import { useAuth } from '../hooks/useAuth'
 import { useFarm } from '../hooks/useFarm'
 import { ApiError } from '../lib/api/client'
 import { notificationApi } from '../lib/api/notifications'
+import { emitLiveRefresh } from '../lib/liveRefresh'
 import { normalizeNotifications } from '../lib/notifications'
 import type { AppNotification } from '../lib/types'
 import { NotificationContext, type NotificationContextValue } from './notification-context'
 
-/** How often the open bell checks for new notifications. */
-const BELL_REFRESH_MS = 2 * 60 * 1000
+/** How often the open bell checks for new notifications. Something new
+ *  usually means someone changed the farm, so pages refresh too. */
+const BELL_REFRESH_MS = 30 * 1000
 
 /**
  * Phase 4 — in-app notifications only (no push, no background scheduler; see
@@ -28,6 +30,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [error, setError] = useState<string | null>(null)
   const loadedForKey = useRef<string | null>(null)
+  // Ids already seen for this account + farm; a new one tells the open page
+  // to re-read its data (lib/liveRefresh).
+  const seenIds = useRef<{ key: string; ids: Set<string> } | null>(null)
 
   const refresh = useCallback(async () => {
     if (!uid || !currentFarmId) return
@@ -37,6 +42,10 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       // Legacy/unknown types are mapped or dropped before they reach the
       // panel, and the badge counts exactly what the panel can show.
       const list = normalizeNotifications(raw)
+      const key = `${uid}:${currentFarmId}`
+      const seen = seenIds.current
+      if (seen && seen.key === key && list.some((n) => !seen.ids.has(n.id))) emitLiveRefresh()
+      seenIds.current = { key, ids: new Set(list.map((n) => n.id)) }
       setNotifications(list)
       setUnreadCount(list.filter((n) => !n.read).length)
       setError(null)

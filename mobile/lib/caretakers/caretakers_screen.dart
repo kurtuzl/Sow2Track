@@ -211,6 +211,7 @@ class _CaretakersScreenState extends State<CaretakersScreen> {
           tasks.loadCaretakerManagement(silent: true),
         ]),
         child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: EdgeInsets.zero,
           children: [
             _Header(controller: c),

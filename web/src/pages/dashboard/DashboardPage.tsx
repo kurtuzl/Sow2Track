@@ -25,6 +25,7 @@ import { isHeatCheckTask } from '../../lib/heatCheckTasks'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import { useFarm } from '../../hooks/useFarm'
 import { useLanguage } from '../../hooks/useLanguage'
+import { useLiveRefresh } from '../../hooks/useLiveRefresh'
 
 const AREA: Record<Area, { labelKey: TranslationKey; chip: string }> = {
   breeding: { labelKey: 'navHome', chip: 'bg-pink-50 text-pink-800' },
@@ -79,7 +80,7 @@ export function DashboardPage() {
   const [showAll, setShowAll] = useState(false)
   const attentionRef = useRef<HTMLElement>(null)
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (quiet = false) => {
     try {
       const soft = <T,>(p: Promise<T>, empty: T) => p.catch(() => empty)
       const [sows, breedings, ownerTasks, caretakerTasks, caretakers, assessments, records, overview] = await Promise.all([
@@ -105,6 +106,8 @@ export function DashboardPage() {
       })
       setStatus('ready')
     } catch (error) {
+      // A background re-read keeps what's on screen.
+      if (quiet) return
       setErrorMessage(error instanceof Error ? error.message : t('genericError'))
       setStatus('error')
     }
@@ -114,6 +117,9 @@ export function DashboardPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
   }, [loadData])
+
+  // Someone else may change the farm meanwhile (a caretaker on the phone).
+  useLiveRefresh(() => loadData(true))
 
   const items = useMemo(() => (data ? attentionItems(data) : []), [data])
   const week = useMemo(() => (data ? nextSevenDays(data) : []), [data])

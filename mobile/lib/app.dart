@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import 'caretakers/caretaker_root_screen.dart';
+import 'core/live_refresh.dart';
 import 'core/api_client.dart';
 import 'core/route_observer.dart';
 import 'core/router.dart';
@@ -59,11 +60,23 @@ class Sow2TrackApp extends StatefulWidget {
 }
 
 class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver {
-  // The bell keeps itself up to date while the app is open: every couple of
-  // minutes, and whenever the app comes back to the screen — so a newly
+  // The bell keeps itself up to date while the app is open: every half
+  // minute, and whenever the app comes back to the screen — so a newly
   // assigned sow or task shows its red badge without opening the bell.
-  static const _bellRefreshEvery = Duration(minutes: 2);
+  static const _bellRefreshEvery = Duration(seconds: 30);
   Timer? _bellTimer;
+
+  // The data on screen stays fresh too, because someone else may change the
+  // farm meanwhile (the Owner on the website, a caretaker on their phone):
+  // every minute while the app is open, when it comes back to the screen, and
+  // when the bell brings something new. Quiet re-reads only — no spinners,
+  // and a failure keeps what is on screen.
+  static const _dataRefreshEvery = Duration(seconds: 60);
+  static const _dataRefreshMinGap = Duration(seconds: 5);
+  Timer? _dataTimer;
+  bool _inForeground = true;
+  DateTime _lastDataRefresh = DateTime.fromMillisecondsSinceEpoch(0);
+  Set<String>? _seenNotificationIds;
 
   late final ApiClient _apiClient;
   late final AuthService _authService;
@@ -115,7 +128,12 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _bellTimer = Timer.periodic(_bellRefreshEvery, (_) => _refreshBell());
+    _bellTimer = Timer.periodic(_bellRefreshEvery, (_) {
+      if (_inForeground) _refreshBell();
+    });
+    _dataTimer = Timer.periodic(_dataRefreshEvery, (_) {
+      if (_inForeground) _refreshData();
+    });
 
     // The ApiClient needs a token source (and a farm-id source); the AuthService
     // needs the UserApi -> break the cycles with late-bound references.
@@ -196,9 +214,14 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
     }
     _authController.addListener(_handleAuthChange);
     _authController.addListener(_loadCaretakerBellOnce);
+    _notificationController.addListener(_watchForNewNotifications);
+    _myNotificationController.addListener(_watchForNewNotifications);
 
     _push = PushService(_apiClient)
-      ..onReceived = _refreshBell
+      ..onReceived = () {
+        _refreshBell();
+        _refreshData();
+      }
       ..onOpen = _openBellFromPush;
     _authController.beforeSignOut = _push.stop;
     _authController.addListener(_startPushWhenSignedIn);
@@ -227,7 +250,60 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refreshBell();
+    _inForeground = state == AppLifecycleState.resumed;
+    if (_inForeground) {
+      _refreshBell();
+      _refreshData();
+    }
+  }
+
+  /// Something new in the bell usually means someone changed the farm: the
+  /// open screens re-read their data. (The first list after sign-in or a farm
+  /// switch only sets the baseline.)
+  void _watchForNewNotifications() {
+    final auth = _authController;
+    final list = auth.isCaretaker
+        ? _myNotificationController.notifications
+        : _notificationController.notifications;
+    final ids = {for (final n in list) n.id};
+    final seen = _seenNotificationIds;
+    _seenNotificationIds = ids;
+    if (seen != null && ids.any((id) => !seen.contains(id))) _refreshData();
+  }
+
+  /// Quietly re-reads the data this person has already opened (nothing they
+  /// never looked at is fetched). Calls closer than a few seconds run once.
+  void _refreshData() {
+    final auth = _authController;
+    if (auth.status != AuthStatus.authenticated || auth.roleLoading) return;
+    final now = DateTime.now();
+    if (now.difference(_lastDataRefresh) < _dataRefreshMinGap) return;
+    _lastDataRefresh = now;
+    // Screens with their own data (a sow's page) join in.
+    LiveRefresh.ping();
+
+    if (auth.isCaretaker) {
+      _myCaretakerController.refreshSilently();
+      if (_myHomeController.initialised) _myHomeController.load(silent: true);
+      if (_myTaskController.initialised) _myTaskController.load(silent: true);
+      if (_mySowConditionController.initialised) _mySowConditionController.load(silent: true);
+      if (_myVaccinationController.initialised) _myVaccinationController.load(silent: true);
+      if (_myPregnancyCheckController.initialised) _myPregnancyCheckController.ensureLoaded(force: true);
+      return;
+    }
+
+    if (_farmController.currentFarmId == null) return;
+    if (_sowController.initialised) _sowController.load(silent: true);
+    if (_boarController.initialised) _boarController.load(silent: true);
+    if (_breedingController.initialised) _breedingController.load(silent: true);
+    if (_taskController.initialised) {
+      _taskController.load(silent: true);
+      _taskController.loadCaretakerManagement(silent: true);
+    }
+    if (_caretakerController.initialised) _caretakerController.load(silent: true);
+    if (_healthAssessmentController.initialised) _healthAssessmentController.load(silent: true);
+    if (_vaccinationController.initialised) _vaccinationController.load(silent: true);
+    if (_pregnancyCheckController.initialised) _pregnancyCheckController.ensureLoaded(force: true);
   }
 
   /// Quietly reloads the signed-in person's bell (Owner: once a farm is
@@ -261,6 +337,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
     final uid = _authController.user?.uid;
     if (uid == _dataOwnerUid) return;
     _dataOwnerUid = uid;
+    _seenNotificationIds = null;
     _farmController.reset();
     _sowController.reset();
     _boarController.reset();
@@ -290,6 +367,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
   // initState/`load()` never re-runs on its own. By now FarmController has
   // already updated `currentFarmId`, so these requests carry the new X-Farm-Id.
   void _handleFarmChanged() {
+    _seenNotificationIds = null;
     _sowController.reset();
     _boarController.reset();
     _breedingController.reset();
@@ -315,6 +393,9 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _bellTimer?.cancel();
+    _dataTimer?.cancel();
+    _notificationController.removeListener(_watchForNewNotifications);
+    _myNotificationController.removeListener(_watchForNewNotifications);
     _authController.removeListener(_loadCaretakerBellOnce);
     _authController.removeListener(_startPushWhenSignedIn);
     _authController.removeListener(_handleAuthChange);

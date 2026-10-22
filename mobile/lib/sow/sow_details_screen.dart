@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -28,6 +29,7 @@ import 'sheets/edit_sow_sheet.dart';
 import 'widgets/archive_sow_dialog.dart';
 import 'widgets/reproductive_history.dart';
 import '../core/date_utils.dart';
+import '../core/live_refresh.dart';
 import '../core/vaccination_timeline.dart';
 import '../shared/widgets/sow_stage_chip.dart';
 import '../breeding/sheets/farrowing_result_sheet.dart';
@@ -63,6 +65,24 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
     });
     _farmId = context.read<FarmController>().currentFarmId;
     _future = _load();
+    LiveRefresh.tick.addListener(_quietHistory);
+  }
+
+  @override
+  void dispose() {
+    LiveRefresh.tick.removeListener(_quietHistory);
+    super.dispose();
+  }
+
+  /// The farm may have changed elsewhere (e.g. a caretaker recorded her
+  /// farrowing): her cycle history, re-read quietly. Her care and checks are
+  /// refreshed with the app's own controllers. A failure keeps what is shown.
+  Future<void> _quietHistory() async {
+    try {
+      final history = await context.read<SowController>().loadSowBreedings(widget.sowId);
+      if (!mounted) return;
+      setState(() => _future = SynchronousFuture(history));
+    } catch (_) {}
   }
 
   Future<List<Breeding>> _load() async {
@@ -79,6 +99,24 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
   }
 
   void _reload() => setState(() => _future = _load());
+
+  /// Pull down: everything on her page fresh, without the full-page spinner
+  /// (the new history is handed over already done).
+  Future<void> _pullRefresh() async {
+    final c = context.read<SowController>();
+    final assessments = context.read<HealthAssessmentController>();
+    final vax = context.read<VaccinationController?>();
+    final checks = context.read<PregnancyCheckController?>();
+    await Future.wait([
+      c.load(silent: true),
+      assessments.load(silent: true),
+      if (vax != null) vax.load(silent: true),
+      if (checks != null) checks.ensureLoaded(force: true),
+    ]);
+    final history = await c.loadSowBreedings(widget.sowId);
+    if (!mounted) return;
+    setState(() => _future = SynchronousFuture(history));
+  }
 
   void _back() {
     if (context.canPop()) {
@@ -352,7 +390,10 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
           ];
           final currentCareId = currentCareBreedingId(history);
 
-          return CustomScrollView(
+          return RefreshIndicator(
+            onRefresh: _pullRefresh,
+            child: CustomScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
             slivers: [
               SliverToBoxAdapter(
                 child: _Header(
@@ -439,6 +480,7 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
                 ]),
               ),
             ],
+            ),
           );
         },
       ),

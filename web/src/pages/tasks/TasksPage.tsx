@@ -70,6 +70,7 @@ import { HealthIcon } from '../../components/icons/HealthIcon'
 import { TaskStatTiles } from '../../components/tasks/TaskStatTiles'
 import { flashElements } from '../../lib/flash'
 import { useFlash } from '../../hooks/useFlash'
+import { useLiveRefresh } from '../../hooks/useLiveRefresh'
 
 type Filter = 'all' | 'due-today' | 'missing' | 'upcoming' | 'completed'
 
@@ -191,7 +192,7 @@ export function TasksPage() {
     setWorkLoaded(true)
   }, [])
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (quiet = false) => {
     // My own work (plans, heat checks) loads alongside — the page shows once,
     // complete: no counts jumping and cards moving a moment later.
     const work = loadWork()
@@ -207,6 +208,8 @@ export function TasksPage() {
       setCaretakers(caretakerList)
       setStatus('ready')
     } catch (error) {
+      // A background re-read keeps what's on screen.
+      if (quiet) return
       setErrorMessage(error instanceof Error ? error.message : t('couldNotLoadTasks'))
       setStatus('error')
     }
@@ -216,6 +219,9 @@ export function TasksPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
   }, [loadData])
+
+  // Someone else may change the farm meanwhile (a caretaker on the phone).
+  useLiveRefresh(() => loadData(true))
 
   function retry() {
     setStatus('loading')

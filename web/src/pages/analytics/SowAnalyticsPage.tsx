@@ -20,6 +20,7 @@ import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Boar, Breeding, HealthAssessment, Sow, VaccinationRecord } from '../../lib/types'
 import { useFarm } from '../../hooks/useFarm'
 import { useLanguage } from '../../hooks/useLanguage'
+import { useLiveRefresh } from '../../hooks/useLiveRefresh'
 
 const PERIODS: { key: Period; labelKey: TranslationKey }[] = [
   { key: 'month', labelKey: 'anaThisMonth' },
@@ -54,7 +55,7 @@ export function SowAnalyticsPage() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (quiet = false) => {
     try {
       const soft = <T,>(p: Promise<T>, empty: T) => p.catch(() => empty)
       const [sows, boars, breedings, assessments, records] = await Promise.all([
@@ -67,6 +68,8 @@ export function SowAnalyticsPage() {
       setData({ sows, boars, breedings, assessments, records })
       setStatus('ready')
     } catch (error) {
+      // A background re-read keeps what's on screen.
+      if (quiet) return
       setErrorMessage(error instanceof Error ? error.message : t('genericError'))
       setStatus('error')
     }
@@ -76,6 +79,9 @@ export function SowAnalyticsPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
   }, [loadData])
+
+  // Someone else may change the farm meanwhile (a caretaker on the phone).
+  useLiveRefresh(() => loadData(true))
 
   const perf = useMemo(() => (data ? farmPerformance(data.breedings, period, today) : null), [data, period, today])
   const ranking = useMemo(() => (data ? sowRanking(data.sows, data.breedings) : []), [data])

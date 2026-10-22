@@ -59,8 +59,12 @@ class MyTaskController extends ChangeNotifier {
       _status = MyTaskLoadStatus.ready;
       _error = null;
     } catch (error) {
-      _error = describeError(error);
-      _status = MyTaskLoadStatus.error;
+      // A quiet re-read (pull down, coming back, the minute refresh) keeps
+      // what is on screen when it fails.
+      if (!(silent && _initialised)) {
+        _error = describeError(error);
+        _status = MyTaskLoadStatus.error;
+      }
     }
     notifyListeners();
   }

@@ -48,6 +48,7 @@ import { caretakerReturnPath, type BackToCaretaker } from '../../lib/backToCaret
 import { calendarReturnState, type BackToCalendar } from '../../lib/backToCalendar'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { ViewAllSowsButton } from '../../components/ui/ViewAllSowsButton'
+import { useLiveRefresh } from '../../hooks/useLiveRefresh'
 
 /** A Heat Check task the page was opened from. */
 type HeatTaskFocus = {
@@ -215,11 +216,13 @@ export function GestationPage() {
     }
   }
 
-  const loadVaccinationRecords = useCallback(() => {
-    void vaccinationRecordApi
+  const loadVaccinationRecords = useCallback((quiet = false) => {
+    return vaccinationRecordApi
       .list()
       .then(setVaccinationRecords)
-      .catch(() => setVaccinationRecords([]))
+      .catch(() => {
+        if (!quiet) setVaccinationRecords([])
+      })
   }, [])
 
   // Heat checks never block the page — an empty list just shows no checks.
@@ -237,15 +240,17 @@ export function GestationPage() {
     }
   }, [])
 
-  const loadPregnancyChecks = useCallback(() => {
-    void pregnancyCheckApi
+  const loadPregnancyChecks = useCallback((quiet = false) => {
+    return pregnancyCheckApi
       .overview()
       .then((o) => {
         setPregnancyChecks(o.checks)
         setOpenHeatTasks(o.openTasks)
         setChecksLoaded(true)
       })
-      .catch(() => setPregnancyChecks([]))
+      .catch(() => {
+        if (!quiet) setPregnancyChecks([])
+      })
   }, [])
 
   async function openChangeHeatTask(taskId: string) {
@@ -285,7 +290,7 @@ export function GestationPage() {
     }
   }
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (quiet = false) => {
     try {
       const [sowList, boarList, breedingList] = await Promise.all([
         sowApi.list(),
@@ -297,6 +302,8 @@ export function GestationPage() {
       setBreedings(breedingList)
       setStatus('ready')
     } catch (error) {
+      // A background re-read keeps what's on screen.
+      if (quiet) return
       setErrorMessage(
         error instanceof Error ? error.message : t('couldNotLoadGestationData'),
       )
@@ -311,6 +318,9 @@ export function GestationPage() {
     loadPregnancyChecks()
     void loadPreviousPlans()
   }, [loadData, loadVaccinationRecords, loadPregnancyChecks, loadPreviousPlans])
+
+  // Someone else may change the farm meanwhile (a caretaker on the phone).
+  useLiveRefresh(() => Promise.all([loadData(true), loadVaccinationRecords(true), loadPregnancyChecks(true)]))
 
   // A sow confirmed before pen cleaning was planned automatically (or whose
   // pen move was deleted before it was locked): add it in one tap — on its

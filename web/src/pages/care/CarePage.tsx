@@ -11,6 +11,7 @@ import { flashElement } from '../../lib/flash'
 import { ViewAllSowsButton } from '../../components/ui/ViewAllSowsButton'
 import { caretakerReturnPath, type BackToCaretaker } from '../../lib/backToCaretaker'
 import { calendarReturnState, type BackToCalendar } from '../../lib/backToCalendar'
+import { useLiveRefresh } from '../../hooks/useLiveRefresh'
 
 /** Vaccination & Care — its own sidebar page (it used to be a tab on
  *  Health): each sow's vaccination, medication & practice schedule, other
@@ -51,13 +52,15 @@ export function CarePage() {
     return flashElement(`[data-record-id="${highlightRecordId}"]`)
   }, [highlightRecordId, status])
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (quiet = false) => {
     try {
       const [sowList, breedingList] = await Promise.all([sowApi.list(), breedingApi.list()])
       setSows(sowList)
       setBreedings(breedingList)
       setStatus('ready')
     } catch (error) {
+      // A background re-read keeps what's on screen.
+      if (quiet) return
       setErrorMessage(error instanceof Error ? error.message : t('couldNotLoadVaxRecords'))
       setStatus('error')
     }
@@ -67,6 +70,9 @@ export function CarePage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData()
   }, [loadData])
+
+  // Someone else may change the farm meanwhile (a caretaker on the phone).
+  useLiveRefresh(() => loadData(true))
 
   return (
     <div className="min-h-full bg-neutral-50">

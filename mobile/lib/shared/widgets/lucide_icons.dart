@@ -237,6 +237,31 @@ abstract final class Lucide {
     LucidePart.path('M20 6 9 17l-5-5'),
   ]);
 
+  /// Lucide `layout-grid` (sign-in "Features").
+  static const layoutGrid = LucideGlyph([
+    LucidePart.rect(3, 3, 7, 7, 1),
+    LucidePart.rect(14, 3, 7, 7, 1),
+    LucidePart.rect(14, 14, 7, 7, 1),
+    LucidePart.rect(3, 14, 7, 7, 1),
+  ]);
+
+  /// Lucide `book-open` (sign-in "How to use").
+  static const bookOpen = LucideGlyph([
+    LucidePart.path('M12 5v16'),
+    LucidePart.path('M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z'),
+  ]);
+
+  /// Lucide `zap` ("Automatic").
+  static const zap = LucideGlyph([
+    LucidePart.path('M15.914 4a1.5 1.5 0 0 0-2.474-1.561l-9 9A1.5 1.5 0 0 0 5.5 14h4.002a0.5 0.5 0 0 1 0.471 0.666L8.086 20a1.5 1.5 0 0 0 2.475 1.56l9-9A1.5 1.5 0 0 0 18.5 10h-3.997a0.5 0.5 0 0 1-0.472-0.667z'),
+  ]);
+
+  /// Lucide `leaf` (welcome screens' background pattern).
+  static const leaf = LucideGlyph([
+    LucidePart.path('M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z'),
+    LucidePart.path('M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12'),
+  ]);
+
   /// Lucide `plus`.
   static const plus = LucideGlyph([
     LucidePart.path('M5 12h14'),

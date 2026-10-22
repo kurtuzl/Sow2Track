@@ -51,11 +51,20 @@ class MyCaretakerController extends ChangeNotifier {
 
   /// Re-reads the record without a loading state (e.g. to pick up the
   /// Owner's Care Planning switch); keeps the current one on failure.
+  /// Not invited yet: also picks up a new invitation (the app's minute
+  /// refresh), so it shows without a restart.
   Future<void> refreshSilently() async {
-    if (_status != MyCaretakerLoadStatus.ready) return;
+    if (_status != MyCaretakerLoadStatus.ready && _status != MyCaretakerLoadStatus.notFound) return;
     try {
       _record = await api.fetchMine();
+      _status = MyCaretakerLoadStatus.ready;
       notifyListeners();
+    } on ApiException catch (error) {
+      if (error.statusCode == 404 && _status == MyCaretakerLoadStatus.ready) {
+        _record = null;
+        _status = MyCaretakerLoadStatus.notFound;
+        notifyListeners();
+      }
     } catch (_) {}
   }
 

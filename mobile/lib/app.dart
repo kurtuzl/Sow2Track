@@ -10,6 +10,7 @@ import 'core/api_client.dart';
 import 'core/route_observer.dart';
 import 'core/router.dart';
 import 'auth/team_account_screen.dart';
+import 'auth/welcome_screens.dart';
 import 'core/theme.dart';
 import 'farms/farm_selection_screen.dart';
 import 'services/auth_service.dart';
@@ -499,6 +500,24 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
               debugShowCheckedModeBanner: false,
               theme: theme,
               home: const LoadingScreen(),
+            );
+          }
+
+          // Just signed up here: Verify email, then the Owner's "Your farm is
+          // ready" — before the app itself.
+          if (auth.status == AuthStatus.authenticated && auth.welcomePending && !auth.isAdmin) {
+            return MaterialApp(
+              debugShowCheckedModeBanner: false,
+              theme: theme,
+              home: FirstRunScreen(
+                isOwner: auth.isOwner,
+                onDone: (route) {
+                  auth.finishWelcome();
+                  if (route != null) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) => _router?.go(route));
+                  }
+                },
+              ),
             );
           }
 

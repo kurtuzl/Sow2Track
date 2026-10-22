@@ -17,7 +17,11 @@ class PasswordField extends StatefulWidget {
     this.enabled = true,
     this.labelTrailing,
     this.autofillHints,
+    this.prefixIcon,
   });
+
+  /// Icon inside the field, on the left (Sign in's lock icon).
+  final LucideGlyph? prefixIcon;
 
   final TextEditingController controller;
   final String label;
@@ -62,6 +66,13 @@ class _PasswordFieldState extends State<PasswordField> {
           autofillHints: widget.autofillHints,
           decoration: InputDecoration(
             hintText: '••••••••',
+            prefixIcon: widget.prefixIcon == null
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.only(left: 14, right: 10),
+                    child: LucideIcon(widget.prefixIcon!, size: 18, color: AppColors.neutral400),
+                  ),
+            prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
             suffixIcon: IconButton(
               onPressed: () => setState(() => _obscured = !_obscured),
               icon: LucideIcon(

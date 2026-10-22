@@ -170,10 +170,11 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             AppTextField(
               label: context.t('emailLabel'),
               controller: _email,
-              hintText: 'you@example.com',
+              hintText: 'you@farm.com',
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.done,
               autofillHints: const [AutofillHints.email],
+              prefixIcon: Lucide.mail,
               enabled: !_loading,
               onFieldSubmitted: (_) => _submit(),
               validator: _validateEmail,

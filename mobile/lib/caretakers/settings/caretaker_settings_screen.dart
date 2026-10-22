@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/errors.dart';
 import '../../i18n/t.dart';
+import '../../models/caretaker.dart';
 import '../../settings/sheets/about_sheet.dart';
 import '../../settings/sheets/account_settings_sheet.dart';
 import '../../settings/sheets/change_password_sheet.dart';
@@ -54,6 +55,8 @@ class _CaretakerSettingsScreenState extends State<CaretakerSettingsScreen> {
       } else {
         myCaretaker.refreshSilently();
       }
+      // Farm data only once they've joined (none to load before — it 404s).
+      if (myCaretaker.record?.status != CaretakerStatus.active) return;
       final home = context.read<MyHomeController>();
       if (!home.initialised) home.load();
       final tasks = context.read<MyTaskController>();
@@ -196,7 +199,10 @@ class _CaretakerSettingsScreenState extends State<CaretakerSettingsScreen> {
           const SizedBox(height: 24),
 
           _SectionLabel(context.t('farmMembershipSectionTitle')),
-          if (record != null)
+          // Not on a farm yet: nothing to leave — say they're waiting.
+          if (record == null || record.status != CaretakerStatus.active)
+            const NoFarmMembershipCard()
+          else
             FarmMembershipCard(
               farmName: record.farmName,
               leaveRequest: record.leaveRequest,

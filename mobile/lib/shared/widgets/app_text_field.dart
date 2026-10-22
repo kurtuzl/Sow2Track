@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_colors.dart';
+import 'lucide_icons.dart';
+
 /// Labelled text field styled by `Sow2TrackTheme`. Matches the Figma auth
 /// inputs: 14px medium label, 6px gap, `rounded-xl` bordered field.
 class AppTextField extends StatelessWidget {
@@ -17,7 +20,11 @@ class AppTextField extends StatelessWidget {
     this.suffix,
     this.enabled = true,
     this.labelTrailing,
+    this.prefixIcon,
   });
+
+  /// Icon inside the field, on the left (Sign in's mail icon).
+  final LucideGlyph? prefixIcon;
 
   final String label;
   final TextEditingController? controller;
@@ -61,7 +68,17 @@ class AppTextField extends StatelessWidget {
           onFieldSubmitted: onFieldSubmitted,
           autofillHints: autofillHints,
           enabled: enabled,
-          decoration: InputDecoration(hintText: hintText, suffixIcon: suffix),
+          decoration: InputDecoration(
+            hintText: hintText,
+            suffixIcon: suffix,
+            prefixIcon: prefixIcon == null
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.only(left: 14, right: 10),
+                    child: LucideIcon(prefixIcon!, size: 18, color: AppColors.neutral400),
+                  ),
+            prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+          ),
         ),
       ],
     );

@@ -17,11 +17,10 @@ class LanguageToggle extends StatelessWidget {
     return Align(
       alignment: Alignment.center,
       child: Container(
-        padding: const EdgeInsets.all(4),
+        padding: const EdgeInsets.all(3),
         decoration: BoxDecoration(
-          color: AppColors.white,
+          color: AppColors.neutral100,
           borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: AppColors.neutral200),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -60,7 +59,9 @@ class _Option extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(999),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        width: 44,
+        height: 30,
+        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: selected ? AppColors.emerald600 : null,
           borderRadius: BorderRadius.circular(999),
@@ -69,8 +70,8 @@ class _Option extends StatelessWidget {
           label,
           style: TextStyle(
             fontSize: 12,
-            fontWeight: FontWeight.w700,
-            color: selected ? AppColors.white : AppColors.neutral500,
+            fontWeight: FontWeight.w600,
+            color: selected ? AppColors.white : AppColors.neutral600,
           ),
         ),
       ),

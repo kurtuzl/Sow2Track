@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../i18n/t.dart';
-import '../models/caretaker.dart';
 import '../state/auth_controller.dart';
 import '../state/my_caretaker_controller.dart';
 import 'home/caretaker_home_screen.dart';
@@ -59,47 +58,13 @@ class _CaretakerRootScreenState extends State<CaretakerRootScreen> {
           onRetry: () => context.read<MyCaretakerController>().load(),
         );
 
+      // Not invited yet, invited, joined or declined: the app is open either
+      // way. Home shows its real layout — empty, with "Waiting for a farm
+      // invite" (and the email to give the owner) until they join; the
+      // minute refresh picks up a new invitation.
       case MyCaretakerLoadStatus.notFound:
-        return _MessageScaffold(
-          icon: Lucide.mail,
-          iconColor: AppColors.neutral400,
-          iconBackground: AppColors.neutral100,
-          title: context.t('noCaretakerInvitationTitle'),
-          subtitle: context.t('noCaretakerInvitationDesc'),
-          onRetry: () => context.read<MyCaretakerController>().load(),
-        );
-
       case MyCaretakerLoadStatus.ready:
-        final record = c.record;
-        if (record == null) {
-          // Defensive — shouldn't happen when status is ready.
-          return _MessageScaffold(
-            icon: Lucide.mail,
-            iconColor: AppColors.neutral400,
-            iconBackground: AppColors.neutral100,
-            title: context.t('noCaretakerInvitationTitle'),
-            subtitle: context.t('noCaretakerInvitationDesc'),
-            onRetry: () => context.read<MyCaretakerController>().load(),
-          );
-        }
-        switch (record.status) {
-          case CaretakerStatus.pending:
-          case CaretakerStatus.active:
-            return const CaretakerHomeScreen();
-          case CaretakerStatus.declined:
-            // A declined invitation has nothing further to do — treat it the
-            // same as "no invitation." Defensive only: getMyCaretakerRecord's
-            // own linked-doc lookup already skips declined relationships
-            // (Issue 8), so this case is unreachable from the backend today.
-            return _MessageScaffold(
-              icon: Lucide.mail,
-              iconColor: AppColors.neutral400,
-              iconBackground: AppColors.neutral100,
-              title: context.t('noCaretakerInvitationTitle'),
-              subtitle: context.t('noCaretakerInvitationDesc'),
-              onRetry: () => context.read<MyCaretakerController>().load(),
-            );
-        }
+        return const CaretakerHomeScreen();
     }
   }
 }
@@ -110,7 +75,6 @@ class _MessageScaffold extends StatelessWidget {
     required this.iconColor,
     required this.iconBackground,
     required this.title,
-    this.subtitle,
     required this.onRetry,
   });
 
@@ -118,7 +82,6 @@ class _MessageScaffold extends StatelessWidget {
   final Color iconColor;
   final Color iconBackground;
   final String title;
-  final String? subtitle;
   final VoidCallback onRetry;
 
   @override
@@ -148,14 +111,6 @@ class _MessageScaffold extends StatelessWidget {
                   color: AppColors.neutral900,
                 ),
               ),
-              if (subtitle != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  subtitle!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
-                ),
-              ],
               const SizedBox(height: 24),
               // A `Wrap` (not `Row`) — this screen is reached both as
               // `MaterialApp.home` (bounded width) and via a pop-back from a

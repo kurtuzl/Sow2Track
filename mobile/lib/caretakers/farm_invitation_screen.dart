@@ -12,6 +12,10 @@ import '../shared/widgets/snack.dart';
 import '../state/my_caretaker_controller.dart';
 import '../shared/widgets/lucide_icons.dart';
 import '../shared/widgets/farm_icon.dart';
+import '../shared/widgets/health_icon.dart';
+import '../shared/widgets/pig_icons.dart';
+import '../auth/about_sheet.dart' show AccessTag;
+import '../auth/welcome_screens.dart';
 
 enum _LoadStatus { loading, ready, error }
 
@@ -55,7 +59,6 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
   String? _error;
   Caretaker? _caretaker;
   bool _busy = false;
-  bool _accepted = false;
 
   @override
   void initState() {
@@ -103,7 +106,16 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
     setState(() => _busy = true);
     try {
       await context.read<MyCaretakerController>().acceptById(widget.caretakerId);
-      if (mounted) setState(() => _accepted = true);
+      if (!mounted) return;
+      // Close the sheet; "Welcome to the team" fills the screen, and "Go to
+      // my Home" lands on the real (now active) Home under it.
+      final farm = _farmName(context);
+      final owner = _ownerName(context);
+      final navigator = Navigator.of(context);
+      navigator.pop();
+      navigator.push(MaterialPageRoute<void>(
+        builder: (_) => CaretakerJoinedScreen(farmName: farm, ownerName: owner),
+      ));
     } on ApiException catch (error) {
       if (!mounted) return;
       showSnack(context, describeError(error), isError: true);
@@ -165,7 +177,6 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_accepted) return _AcceptedView(farmName: _farmName(context));
 
     if (_status == _LoadStatus.loading) {
       return const Padding(
@@ -257,34 +268,53 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
         _InfoCard(
           children: [
             Text(
-              context.t('farmInvitationAccessTitle'),
+              context.t('invWhatYouCanDo').toUpperCase(),
               style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.neutral500,
-                letterSpacing: 0.5,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: AppColors.neutral600,
+                letterSpacing: 0.6,
               ),
             ),
             const SizedBox(height: 12),
+            // Same rules as the Roles table: heat and health checks and the
+            // farm's sows are open to every caretaker; care, farrowing and
+            // tasks only when the owner gives them.
+            _AccessRow(
+              icon: Lucide.clipboardCheck,
+              label: context.t('joinedHeat'),
+              desc: context.t('joinedAnySow'),
+              always: true,
+            ),
+            _AccessRow(
+              icon: healthGlyph,
+              label: context.t('healthPageTitle'),
+              desc: context.t('joinedAnySow'),
+              always: true,
+            ),
             _AccessRow(
               icon: Lucide.piggyBank,
-              label: context.t('accessAssignedSowsLabel'),
-              desc: context.t('accessAssignedSowsDesc'),
+              label: context.t('navSowManagement'),
+              desc: context.t('navDescFarmSows'),
+              always: true,
             ),
             _AccessRow(
-              icon: Lucide.briefcaseMedical,
-              label: context.t('accessHealthAssessmentsLabel'),
-              desc: context.t('accessHealthAssessmentsDesc'),
+              icon: Lucide.syringe,
+              label: context.t('navCare'),
+              desc: context.t('joinedCareDesc'),
+              always: false,
             ),
             _AccessRow(
-              icon: Lucide.listChecks,
-              label: context.t('accessAssignedTasksLabel'),
-              desc: context.t('accessAssignedTasksDesc'),
+              icon: pigGlyph(PigIconKind.sowWithPiglet),
+              label: context.t('joinedFarrow'),
+              desc: context.t('aboutCtFarrowDo'),
+              always: false,
             ),
             _AccessRow(
               icon: Lucide.squareCheckBig,
-              label: context.t('accessTaskCompletionLabel'),
-              desc: context.t('accessTaskCompletionDesc'),
+              label: context.t('navTasks'),
+              desc: context.t('aboutCtTaskDo'),
+              always: false,
               showDivider: false,
             ),
           ],
@@ -381,83 +411,6 @@ class _StaleInvitationView extends StatelessWidget {
             child: Text(context.t('continueButton')),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _AcceptedView extends StatelessWidget {
-  const _AcceptedView({required this.farmName});
-
-  final String farmName;
-
-  @override
-  Widget build(BuildContext context) {
-    // Figma: `bg-gradient-to-b from-emerald-50 to-white` — kept as a rounded
-    // decoration around the content instead of a full-page background, since
-    // this now renders inside a compact modal sheet rather than a page.
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [AppColors.emerald50, AppColors.white],
-        ),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 72,
-              height: 72,
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(
-                color: AppColors.emerald100,
-                shape: BoxShape.circle,
-              ),
-              // Closest Material equivalent to lucide's `UserCheck`.
-              child: const LucideIcon(Lucide.userCheck,
-                  size: 36, color: AppColors.emerald600),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              context.t('invitationAcceptedTitle', {'farm': farmName}),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: AppColors.neutral900,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              context.t('invitationAcceptedDesc'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
-            ),
-            const SizedBox(height: 28),
-            // Dismisses the sheet, revealing CaretakerRootScreen's shell,
-            // which by now (MyCaretakerController.acceptById already
-            // reloaded it) shows the real, active CaretakerHomeScreen.
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                onPressed: () => Navigator.of(context).maybePop(),
-                style: ElevatedButton.styleFrom(
-                  minimumSize: const Size.fromHeight(52),
-                  backgroundColor: AppColors.emerald600,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                child: Text(context.t('continueButton')),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -583,17 +536,20 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
+/// One thing they can do: icon, name, one line, and Always / If given.
 class _AccessRow extends StatelessWidget {
   const _AccessRow({
     required this.icon,
     required this.label,
     required this.desc,
+    required this.always,
     this.showDivider = true,
   });
 
   final LucideGlyph icon;
   final String label;
   final String desc;
+  final bool always;
   final bool showDivider;
 
   @override
@@ -633,7 +589,8 @@ class _AccessRow extends StatelessWidget {
               ],
             ),
           ),
-          const LucideIcon(Lucide.chevronRight, size: 16, color: AppColors.neutral300),
+          const SizedBox(width: 8),
+          AccessTag(always: always),
         ],
       ),
     );

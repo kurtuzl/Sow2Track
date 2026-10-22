@@ -73,7 +73,7 @@ class _CaretakerHomeScreenState extends State<CaretakerHomeScreen> {
       drawer: const CaretakerDrawer(current: CaretakerDestination.home),
       body: isActive
           ? const _ActiveHome()
-          : NotJoinedFarmView(caretakerId: record?.id),
+          : const NotJoinedHomePreview(),
     );
   }
 }

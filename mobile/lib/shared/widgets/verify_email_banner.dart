@@ -52,6 +52,12 @@ Future<({String key, bool ok})> _checkVerified(BuildContext context) async {
   }
 }
 
+/// The Verify email screen's "Resend link" — whether it went.
+Future<bool> sendVerificationLink(BuildContext context) async => (await _sendVerification(context)).ok;
+
+/// The Verify email screen's "I've verified" — whether it's verified now.
+Future<bool> confirmEmailVerified(BuildContext context) async => (await _checkVerified(context)).ok;
+
 /// Settings' "Send link again" — its message as a pop-up.
 Future<void> resendVerificationEmail(BuildContext context) async {
   final r = await _sendVerification(context);

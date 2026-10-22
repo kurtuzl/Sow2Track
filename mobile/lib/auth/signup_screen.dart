@@ -13,6 +13,7 @@ import '../shared/widgets/auth_scaffold.dart';
 import '../shared/widgets/app_text_field.dart';
 import '../shared/widgets/password_field.dart';
 import '../shared/widgets/primary_button.dart';
+import '../shared/widgets/lucide_icons.dart';
 import '../shared/widgets/role_selector.dart';
 import 'login_help.dart';
 
@@ -46,6 +47,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   SignUpRole _role = SignUpRole.owner;
   bool _loading = false;
+  bool _showPhone = false;
   String? _error;
 
   @override
@@ -97,37 +99,52 @@ class _SignUpScreenState extends State<SignUpScreen> {
     return null;
   }
 
+
+  /// 1 weak · 2 good · 3 strong — same rule as Web's `passwordStrength`.
+  static int strengthOf(String password) {
+    final score = [
+      password.length >= 6,
+      password.length >= 10,
+      RegExp('[a-z]').hasMatch(password) && RegExp('[A-Z]').hasMatch(password),
+      RegExp(r'\d').hasMatch(password),
+      RegExp('[^A-Za-z0-9]').hasMatch(password),
+    ].where((ok) => ok).length;
+    return score <= 1 ? 1 : (score <= 3 ? 2 : 3);
+  }
+
   @override
   Widget build(BuildContext context) {
     final isOwner = _role == SignUpRole.owner;
 
     return AuthScaffold(
-      verticalPadding: 20,
-      topBar: AuthBackBar(onTap: _loading ? null : _goToLogin),
+      verticalPadding: 8,
+      aboutRole: _role,
+      topBar: AuthBackBar(label: context.t('authSignIn'), onTap: _loading ? null : _goToLogin),
       child: Form(
         key: _formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             AuthHeader(
-              title: context.t('authCreateAccount'),
-              subtitle: context.t('startTrackingSubtitle'),
+              inline: true,
+              title: context.t('authCreateTitle'),
+              subtitle: context.t(isOwner ? 'authCreateOwnerSub' : 'authCreateCaretakerSub'),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 18),
             if (_error != null) ...[
               AuthErrorBanner(message: _error!),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
             ],
             RoleSelector(
               value: _role,
               enabled: !_loading,
               onChanged: (role) => setState(() => _role = role),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             AppTextField(
               label: context.t('fullNameFieldLabel'),
               controller: _name,
-              hintText: 'John Doe',
+              hintText: 'Juan Dela Cruz',
               textInputAction: TextInputAction.next,
               autofillHints: const [AutofillHints.name],
               enabled: !_loading,
@@ -136,16 +153,16 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   : null,
             ),
             if (isOwner) ...[
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
               AppTextField(
                 label: context.t('farmNameFieldLabel'),
                 controller: _farmName,
-                hintText: 'Green Valley Farm',
+                hintText: 'e.g. Dela Cruz Piggery',
                 textInputAction: TextInputAction.next,
                 enabled: !_loading,
               ),
             ],
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             AppTextField(
               label: context.t('emailLabel'),
               controller: _email,
@@ -156,29 +173,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
               enabled: !_loading,
               validator: _validateEmail,
             ),
-            if (isOwner) ...[
-              const SizedBox(height: 14),
-              AppTextField(
-                key: const Key('signupPhone'),
-                label: context.t('phoneOptionalLabel'),
-                controller: _phone,
-                hintText: '0917 123 4567',
-                keyboardType: TextInputType.phone,
-                textInputAction: TextInputAction.next,
-                autofillHints: const [AutofillHints.telephoneNumber],
-                enabled: !_loading,
-                validator: (value) {
-                  final text = value?.trim() ?? '';
-                  return text.isEmpty || isPhoneNumber(text) ? null : context.tRead('phoneInvalid');
-                },
-              ),
-              const SizedBox(height: 6),
+            if (!isOwner) ...[
+              const SizedBox(height: 5),
               Text(
-                context.t('signupPhoneHint'),
-                style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.neutral500),
+                context.t('authCaretakerEmailHint'),
+                key: const Key('signupCaretakerEmailHint'),
+                style: const TextStyle(fontSize: 12, color: AppColors.emerald700),
               ),
             ],
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             PasswordField(
               controller: _password,
               enabled: !_loading,
@@ -189,26 +192,122 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   ? context.tRead('atLeastSixCharacters')
                   : null,
             ),
-            const SizedBox(height: 14),
-            Text(
-              context.t('signupSafetyLine'),
-              style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.neutral500),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _password,
+              builder: (context, value, _) =>
+                  value.text.isEmpty ? const SizedBox.shrink() : _StrengthMeter(level: strengthOf(value.text)),
             ),
-            const AccountRulesLink(),
-            const SizedBox(height: 10),
+            if (isOwner) ...[
+              const SizedBox(height: 10),
+              if (_showPhone) ...[
+                AppTextField(
+                  key: const Key('signupPhone'),
+                  label: context.t('phoneOptionalLabel'),
+                  controller: _phone,
+                  hintText: '0917 123 4567',
+                  keyboardType: TextInputType.phone,
+                  textInputAction: TextInputAction.done,
+                  autofillHints: const [AutofillHints.telephoneNumber],
+                  enabled: !_loading,
+                  validator: (value) {
+                    final text = value?.trim() ?? '';
+                    return text.isEmpty || isPhoneNumber(text) ? null : context.tRead('phoneInvalid');
+                  },
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  context.t('signupPhoneHint'),
+                  style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.neutral500),
+                ),
+              ] else
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: InkWell(
+                    key: const Key('signupAddPhone'),
+                    onTap: _loading ? null : () => setState(() => _showPhone = true),
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const LucideIcon(Lucide.plus, size: 15, color: AppColors.emerald700),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              context.t('authAddPhone'),
+                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.emerald700),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+            const SizedBox(height: 16),
             PrimaryButton(
               label: context.t('authCreateAccount'),
               loading: _loading,
               onPressed: _submit,
             ),
-            const SizedBox(height: 20),
-            AuthFooterLink(
-              prompt: context.t('authAlreadyHaveAccount'),
-              action: context.t('authSignIn'),
-              onTap: _loading ? null : _goToLogin,
+            const SizedBox(height: 4),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(context.t('authAgreeBefore'), style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+                const AccountRulesLink(),
+              ],
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Three bars + "Weak / Good / Strong" under the new password.
+class _StrengthMeter extends StatelessWidget {
+  const _StrengthMeter({required this.level});
+
+  final int level;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = switch (level) {
+      1 => AppColors.red500,
+      2 => AppColors.amber500,
+      _ => AppColors.emerald600,
+    };
+    final text = switch (level) {
+      1 => AppColors.red600,
+      2 => AppColors.amber700,
+      _ => AppColors.emerald700,
+    };
+    return Padding(
+      key: const Key('signupPasswordStrength'),
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        children: [
+          for (var i = 1; i <= 3; i++) ...[
+            if (i > 1) const SizedBox(width: 4),
+            Expanded(
+              child: Container(
+                height: 3,
+                decoration: BoxDecoration(
+                  color: i <= level ? color : AppColors.neutral200,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(width: 8),
+          Text(
+            context.t(switch (level) { 1 => 'pwWeak', 2 => 'pwGood', _ => 'pwStrong' }),
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: text),
+          ),
+        ],
       ),
     );
   }

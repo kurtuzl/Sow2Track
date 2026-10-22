@@ -147,6 +147,19 @@ class AuthController extends ChangeNotifier {
     }
   }
 
+  /// Just signed up on this phone: the first-time screens (Verify email,
+  /// then the Owner's "Your farm is ready") show before the app. Set before
+  /// the sign-up call, so the app never flashes Home first.
+  bool _welcomePending = false;
+  bool get welcomePending => _welcomePending;
+
+  /// The first-time screens are done.
+  void finishWelcome() {
+    if (!_welcomePending) return;
+    _welcomePending = false;
+    notifyListeners();
+  }
+
   Future<void> register({
     required String email,
     required String password,
@@ -155,14 +168,20 @@ class AuthController extends ChangeNotifier {
     String? farmName,
     String? phone,
   }) async {
-    await _authService.register(
-      email: email,
-      password: password,
-      displayName: displayName,
-      role: role,
-      farmName: farmName,
-      phone: phone,
-    );
+    _welcomePending = true;
+    try {
+      await _authService.register(
+        email: email,
+        password: password,
+        displayName: displayName,
+        role: role,
+        farmName: farmName,
+        phone: phone,
+      );
+    } catch (_) {
+      _welcomePending = false;
+      rethrow;
+    }
     // AuthService writes the Firestore profile *after* sign-in, so the load
     // kicked off by the auth-state change 404'd. Re-resolve now that it exists.
     final uid = _user?.uid;
@@ -257,6 +276,7 @@ class AuthController extends ChangeNotifier {
     if (user == null) {
       _resolveSeq++; // invalidate any in-flight resolution
       _status = AuthStatus.unauthenticated;
+      _welcomePending = false;
       _profile = null;
       _profileStatus = ProfileStatus.none;
       _profileError = null;

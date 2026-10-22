@@ -164,7 +164,7 @@ void main() {
     expect(api.declineByIdCalls, isEmpty);
   });
 
-  testWidgets('Accept calls acceptById with the exact id and shows the accepted view',
+  testWidgets('Accept calls acceptById with the exact id, closes the sheet and shows "Welcome to the team"',
       (tester) async {
     final api = _FakeMyCaretakerApi()..byId['inv-a'] = _caretaker();
     await _pumpHost(tester, api, caretakerId: 'inv-a');
@@ -176,7 +176,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(api.acceptByIdCalls, ['inv-a']);
-    expect(find.textContaining('caretaker of'), findsOneWidget);
+    // The sheet is gone; the full-screen welcome names the farm and owner.
+    expect(find.text('Accept Invitation'), findsNothing);
+    expect(find.text("You're now part of Green Valley Farm."), findsOneWidget);
+    expect(find.text('Owner: Test Owner A'), findsOneWidget);
+
+    // "Go to my Home" closes it.
+    await tester.tap(find.byKey(const Key('caretakerJoinedHome')));
+    await tester.pumpAndSettle();
+    expect(find.text("You're now part of Green Valley Farm."), findsNothing);
+  });
+
+  testWidgets('the sheet lists what a caretaker can do: Always vs If given', (tester) async {
+    final api = _FakeMyCaretakerApi()..byId['inv-a'] = _caretaker();
+    await _pumpHost(tester, api, caretakerId: 'inv-a');
+
+    expect(find.text('WHAT YOU CAN DO'), findsOneWidget);
+    expect(find.text('Always'), findsNWidgets(3));
+    expect(find.text('If given'), findsNWidgets(3));
   });
 
   testWidgets('Decline shows a confirm dialog, then calls declineById with the exact id',

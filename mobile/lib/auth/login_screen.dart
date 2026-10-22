@@ -13,6 +13,7 @@ import '../shared/widgets/auth_scaffold.dart';
 import '../shared/widgets/app_text_field.dart';
 import '../shared/widgets/password_field.dart';
 import '../shared/widgets/primary_button.dart';
+import '../shared/widgets/lucide_icons.dart';
 import '../shared/widgets/role_selector.dart';
 
 /// Sign-in screen — Figma `auth/Login.tsx` (`screen === "login"`).
@@ -90,6 +91,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final bannerMessage = _error ?? auth.roleError;
 
     return AuthScaffold(
+      aboutRole: _role,
       child: Form(
         key: _formKey,
         child: Column(
@@ -105,6 +107,7 @@ class _LoginScreenState extends State<LoginScreen> {
               const SizedBox(height: 16),
             ],
             RoleSelector(
+              labelKey: 'authSignInAs',
               value: _role,
               enabled: !busy,
               onChanged: (role) {
@@ -125,6 +128,7 @@ class _LoginScreenState extends State<LoginScreen> {
               keyboardType: TextInputType.emailAddress,
               textInputAction: TextInputAction.next,
               autofillHints: const [AutofillHints.email],
+              prefixIcon: Lucide.mail,
               enabled: !busy,
               validator: _validateEmail,
             ),
@@ -134,6 +138,7 @@ class _LoginScreenState extends State<LoginScreen> {
               enabled: !busy,
               textInputAction: TextInputAction.done,
               autofillHints: const [AutofillHints.password],
+              prefixIcon: Lucide.lock,
               onFieldSubmitted: (_) => _submit(),
               validator: (value) => (value == null || value.isEmpty)
                   ? context.tRead('enterYourPassword')
@@ -148,16 +153,16 @@ class _LoginScreenState extends State<LoginScreen> {
                       },
               ),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 20),
             PrimaryButton(
               label: context.t('authSignIn'),
               loading: busy,
               onPressed: _submit,
             ),
-            const SizedBox(height: 20),
-            AuthFooterLink(
-              prompt: context.t('authNoAccount'),
-              action: context.t('authSignUp'),
+            const SizedBox(height: 16),
+            AuthInlineLink(
+              prompt: context.t('authNewHere'),
+              action: context.t('authCreateAnAccount'),
               onTap: busy ? null : () => context.push('/signup'),
             ),
           ],
@@ -181,7 +186,7 @@ class _ForgotPasswordLink extends StatelessWidget {
         style: const TextStyle(
           fontSize: 14,
           fontWeight: FontWeight.w500,
-          color: AppColors.emerald600,
+          color: AppColors.emerald700,
         ),
       ),
     );

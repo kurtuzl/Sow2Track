@@ -1,30 +1,24 @@
 import 'package:flutter/material.dart';
-
-import '../../shared/widgets/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
+import '../../core/pregnancy_check.dart';
 import '../../i18n/t.dart';
+import '../../services/user_api.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
+import '../../shared/widgets/health_icon.dart';
+import '../../shared/widgets/lucide_icons.dart';
+import '../../shared/widgets/pig_icons.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
-import '../../services/user_api.dart';
 import '../../state/auth_controller.dart';
 import '../../state/pregnancy_check_controller.dart';
-import 'notification_timing_sheet.dart';
 
-/// Figma Make `NotificationSettingsModal` — Phase 2: persists via
-/// `UserApi.updateMe` instead of the prototype's localStorage. The four
-/// toggles and their exact labels/descriptions are unchanged from the
-/// prototype; neither this sheet nor Notification Timing triggers any
-/// actual notification delivery yet.
-///
-/// This sheet owns the single `_settings` draft for the whole notification
-/// settings form, including the fields the Timing sheet edits
-/// (farrowingPrepDays/taskReminderMinutes) — passed down to it, never
-/// fetched or saved independently by that sheet. See
-/// notification_timing_sheet.dart's own top-of-file comment for why (a prior
-/// lost-update bug).
+/// Notification Settings — one sheet, one Save (it used to send timing to a
+/// second "Notification Timing" sheet). Grouped Sows / Work / Team, each
+/// switch with its own timing right under it (greyed while off). "Right
+/// away" and "when overdue" are plain words, not fake controls. Team
+/// (Caretaker updates) is the Owner's. Same as Web's NotificationSettingsModal.
 Future<void> openNotificationSettingsSheet(BuildContext context) {
   return showAppBottomSheet<void>(
     context,
@@ -33,30 +27,11 @@ Future<void> openNotificationSettingsSheet(BuildContext context) {
   );
 }
 
-class _ToggleSpec {
-  const _ToggleSpec({
-    required this.labelKey,
-    required this.ownerDescriptionKey,
-    required this.caretakerDescriptionKey,
-    required this.ownerOnly,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final String labelKey;
-  final String ownerDescriptionKey;
-  final String caretakerDescriptionKey;
-  final bool ownerOnly;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-}
-
 class _NotificationSettingsForm extends StatefulWidget {
   const _NotificationSettingsForm();
 
   @override
-  State<_NotificationSettingsForm> createState() =>
-      _NotificationSettingsFormState();
+  State<_NotificationSettingsForm> createState() => _NotificationSettingsFormState();
 }
 
 class _NotificationSettingsFormState extends State<_NotificationSettingsForm> {
@@ -67,189 +42,355 @@ class _NotificationSettingsFormState extends State<_NotificationSettingsForm> {
   @override
   void initState() {
     super.initState();
-    context.read<UserApi>().fetchPreferences().then((prefs) {
-      if (!mounted) return;
-      setState(() {
-        _settings = prefs.notificationSettings;
-        _loading = false;
-      });
-    }).catchError((_) {
-      if (!mounted) return;
-      setState(() => _loading = false);
-    });
+    context
+        .read<UserApi>()
+        .fetchPreferences()
+        .then((prefs) {
+          if (!mounted) return;
+          setState(() {
+            _settings = prefs.notificationSettings;
+            _loading = false;
+          });
+        })
+        .catchError((_) {
+          if (!mounted) return;
+          setState(() => _loading = false);
+        });
   }
 
-  /// Saves the whole form; closes this sheet unless [close] is false (the
-  /// Timing sheet closes itself).
-  Future<bool> _save({bool close = true}) async {
+  Future<void> _save() async {
     setState(() => _saving = true);
     try {
       await context.read<UserApi>().updateMe(notificationSettings: _settings);
-      if (!mounted) return false;
-      // The heat check cards show whether reminders are on.
-      for (final c in [
-        _maybe<PregnancyCheckController>(context),
-        _maybe<MyPregnancyCheckController>(context),
-      ]) {
+      if (!mounted) return;
+      // The heat check cards show whether reminders are on, and when.
+      for (final c in [_maybe<PregnancyCheckController>(context), _maybe<MyPregnancyCheckController>(context)]) {
         c?.setRemindersOn(_settings.heatCheckReminders, _settings.heatCheckReminderHour);
       }
-      if (close) Navigator.of(context).pop();
+      Navigator.of(context).pop();
       showSnack(context, context.tRead('notificationSettingsSaved'));
-      return true;
-    } catch (error) {
-      if (!mounted) return false;
-      showSnack(context, context.tRead('couldNotSaveNotificationSettings'),
-          isError: true);
-      return false;
+    } catch (_) {
+      if (!mounted) return;
+      showSnack(context, context.tRead('couldNotSaveNotificationSettings'), isError: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
+  void _set(NotificationPreferences next) => setState(() => _settings = next);
+
   @override
   Widget build(BuildContext context) {
     final isOwner = context.watch<AuthController>().isOwner;
-
-    final options = <_ToggleSpec>[
-      _ToggleSpec(
-        labelKey: 'farrowingRemindersLabel',
-        ownerDescriptionKey: 'farrowingRemindersDesc',
-        caretakerDescriptionKey: 'farrowingRemindersCaretakerDesc',
-        ownerOnly: false,
-        value: _settings.farrowingReminders,
-        onChanged: (v) =>
-            setState(() => _settings = _settings.copyWith(farrowingReminders: v)),
-      ),
-      _ToggleSpec(
-        labelKey: 'taskRemindersLabel',
-        ownerDescriptionKey: 'taskRemindersDesc',
-        caretakerDescriptionKey: 'taskRemindersCaretakerDesc',
-        ownerOnly: false,
-        value: _settings.taskReminders,
-        onChanged: (v) =>
-            setState(() => _settings = _settings.copyWith(taskReminders: v)),
-      ),
-      _ToggleSpec(
-        labelKey: 'sowAttentionAlertsLabel',
-        ownerDescriptionKey: 'sowAttentionAlertsDesc',
-        caretakerDescriptionKey: 'sowAttentionAlertsCaretakerDesc',
-        ownerOnly: false,
-        value: _settings.sowAttentionAlerts,
-        onChanged: (v) =>
-            setState(() => _settings = _settings.copyWith(sowAttentionAlerts: v)),
-      ),
-      _ToggleSpec(
-        labelKey: 'heatCheckRemindersLabel',
-        ownerDescriptionKey: 'heatCheckRemindersDesc',
-        caretakerDescriptionKey: 'heatCheckRemindersDesc',
-        ownerOnly: false,
-        value: _settings.heatCheckReminders,
-        onChanged: (v) =>
-            setState(() => _settings = _settings.copyWith(heatCheckReminders: v)),
-      ),
-      _ToggleSpec(
-        labelKey: 'caretakerActivityLabel',
-        ownerDescriptionKey: 'caretakerActivityDesc',
-        caretakerDescriptionKey: 'caretakerActivityDesc',
-        ownerOnly: true,
-        value: _settings.caretakerActivity,
-        onChanged: (v) =>
-            setState(() => _settings = _settings.copyWith(caretakerActivity: v)),
-      ),
-    ];
-
-    final visible = options.where((o) => !o.ownerOnly || isOwner).toList();
+    final s = _settings;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (final option in visible) ...[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        _GroupTitle(context.t('nsGroupSows')),
+        _SettingTile(
+          key: const Key('nsFarrowing'),
+          icon: pigGlyph(PigIconKind.sowWithPiglet),
+          label: context.t('nsFarrowLabel'),
+          description: context.t(isOwner ? 'nsFarrowOwnerDesc' : 'nsFarrowCaretakerDesc'),
+          value: s.farrowingReminders,
+          enabled: !_loading,
+          onChanged: (v) => _set(s.copyWith(farrowingReminders: v)),
+          timing: _TimingPicker<int>(
+            key: const Key('nsFarrowingDays'),
+            label: context.t('nsRemindAt'),
+            value: s.farrowingPrepDays,
+            items: {
+              for (final n in const [3, 5, 7, 10, 14]) n: context.t('daysBeforeOption', {'n': n}),
+            },
+            onChanged: (v) => _set(s.copyWith(farrowingPrepDays: v)),
+          ),
+        ),
+        // A caretaker's heat checks come as Heat Check tasks (Task & care
+        // reminders) — the backend makes no heat check reminders for them.
+        if (isOwner)
+          _SettingTile(
+            key: const Key('nsHeat'),
+            icon: Lucide.clipboardCheck,
+            label: context.t('nsHeatLabel'),
+            description: context.t('nsHeatDesc'),
+            value: s.heatCheckReminders,
+            enabled: !_loading,
+            onChanged: (v) => _set(s.copyWith(heatCheckReminders: v)),
+            timing: _TimingPicker<int>(
+              key: const Key('heatReminderTimeRow'),
+              label: context.t('nsAt'),
+              value: s.heatCheckReminderHour,
+              // Morning hours — the feeding round.
+              items: {
+                for (final h in const [5, 6, 7, 8, 9]) h: reminderHourLabel(h),
+              },
+              onChanged: (v) => _set(s.copyWith(heatCheckReminderHour: v)),
+              note: context.t('nsHeatTimeNote'),
+            ),
+          ),
+        _SettingTile(
+          key: const Key('nsAttention'),
+          icon: healthGlyph,
+          label: context.t('nsAttentionLabel'),
+          description: context.t('nsAttentionDesc'),
+          value: s.sowAttentionAlerts,
+          enabled: !_loading,
+          onChanged: (v) => _set(s.copyWith(sowAttentionAlerts: v)),
+          last: true,
+        ),
+        const SizedBox(height: 14),
+        _GroupTitle(context.t('nsGroupWork')),
+        _SettingTile(
+          key: const Key('nsTasks'),
+          icon: Lucide.squareCheckBig,
+          label: context.t('nsTaskLabel'),
+          description: context.t(isOwner ? 'nsTaskOwnerDesc' : 'nsTaskCaretakerDesc'),
+          value: s.taskReminders,
+          enabled: !_loading,
+          onChanged: (v) => _set(s.copyWith(taskReminders: v)),
+          timing: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(right: 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        context.t(option.labelKey),
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.neutral900,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        context.t(isOwner
-                            ? option.ownerDescriptionKey
-                            : option.caretakerDescriptionKey),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: AppColors.neutral600,
-                        ),
-                      ),
-                    ],
-                  ),
+              _TimingPicker<int>(
+                key: const Key('nsTaskMinutes'),
+                label: context.t('nsRemindAt'),
+                value: s.taskReminderMinutes,
+                items: {
+                  0: context.t('atTaskTimeOption'),
+                  15: context.t('minutesBeforeOption', {'n': 15}),
+                  30: context.t('minutesBeforeOption', {'n': 30}),
+                  60: context.t('oneHourBeforeOption'),
+                  120: context.t('hoursBeforeOption', {'n': 2}),
+                },
+                onChanged: (v) => _set(s.copyWith(taskReminderMinutes: v)),
+              ),
+              // A caretaker's morning time: when today's care reminders come
+              // (the Owner sets theirs under Heat check reminders).
+              if (!isOwner) ...[
+                const SizedBox(height: 8),
+                _TimingPicker<int>(
+                  key: const Key('nsMorningTime'),
+                  label: context.t('nsMorningAt'),
+                  value: s.heatCheckReminderHour,
+                  items: {
+                    for (final h in const [5, 6, 7, 8, 9]) h: reminderHourLabel(h),
+                  },
+                  onChanged: (v) => _set(s.copyWith(heatCheckReminderHour: v)),
                 ),
-              ),
-              Switch(
-                value: option.value,
-                onChanged: _loading ? null : option.onChanged,
-                activeThumbColor: AppColors.emerald600,
-              ),
+              ],
             ],
           ),
-          if (option != visible.last)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 4),
-              child: Divider(height: 1, color: AppColors.neutral100),
-            ),
-        ],
-        const SizedBox(height: 12),
-        InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => openNotificationTimingSheet(
-            context,
-            settings: _settings,
-            onChanged: (next) => setState(() => _settings = next),
-            onSave: () => _save(close: false),
-          ),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.neutral200, width: 2),
-            ),
+          last: true,
+        ),
+        if (!isOwner) ...[
+          const SizedBox(height: 10),
+          Container(
+            key: const Key('nsOwnerMessages'),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(color: AppColors.neutral50, borderRadius: BorderRadius.circular(10)),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const LucideIcon(Lucide.settings,
-                    size: 20, color: AppColors.neutral600),
-                const SizedBox(width: 12),
+                const Padding(
+                  padding: EdgeInsets.only(top: 1),
+                  child: LucideIcon(Lucide.bell, size: 15, color: AppColors.emerald600),
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    context.t('notificationTimingLabel'),
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.neutral900,
-                    ),
+                    context.t('nsOwnerMessages'),
+                    style: const TextStyle(fontSize: 12.5, height: 1.4, color: AppColors.neutral600),
                   ),
-                ),
-                Text(
-                  context.t('configureArrow'),
-                  style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
                 ),
               ],
             ),
           ),
+        ],
+        if (isOwner) ...[
+          const SizedBox(height: 14),
+          _GroupTitle(context.t('nsGroupTeam')),
+          _SettingTile(
+            key: const Key('nsCaretaker'),
+            icon: Lucide.users,
+            label: context.t('nsCaretakerLabel'),
+            description: context.t('nsCaretakerDesc'),
+            value: s.caretakerActivity,
+            enabled: !_loading,
+            onChanged: (v) => _set(s.copyWith(caretakerActivity: v)),
+            last: true,
+          ),
+        ],
+        const SizedBox(height: 20),
+        PrimaryButton(label: context.t('saveSettingsButton'), loading: _saving, onPressed: _loading ? null : _save),
+      ],
+    );
+  }
+}
+
+class _GroupTitle extends StatelessWidget {
+  const _GroupTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Text(
+      text.toUpperCase(),
+      style: const TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.6,
+        color: AppColors.neutral600,
+      ),
+    ),
+  );
+}
+
+/// Icon, name, one line and the switch; its timing (if any) right under it,
+/// greyed and untouchable while the switch is off.
+class _SettingTile extends StatelessWidget {
+  const _SettingTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.description,
+    required this.value,
+    required this.enabled,
+    required this.onChanged,
+    this.timing,
+    this.last = false,
+  });
+
+  final LucideGlyph icon;
+  final String label;
+  final String description;
+  final bool value;
+  final bool enabled;
+  final ValueChanged<bool> onChanged;
+  final Widget? timing;
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      decoration: BoxDecoration(
+        border: last ? null : const Border(bottom: BorderSide(color: AppColors.neutral100)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 32,
+                height: 32,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: AppColors.emerald50, borderRadius: BorderRadius.circular(9)),
+                child: LucideIcon(icon, size: 17, color: AppColors.emerald600),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.neutral900),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(description, style: const TextStyle(fontSize: 13, height: 1.35, color: AppColors.neutral600)),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Switch(value: value, onChanged: enabled ? onChanged : null, activeThumbColor: AppColors.emerald600),
+            ],
+          ),
+          if (timing != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 44, top: 8),
+              child: IgnorePointer(
+                ignoring: !value,
+                child: AnimatedOpacity(
+                  duration: const Duration(milliseconds: 150),
+                  opacity: value ? 1 : 0.45,
+                  child: timing,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// "Remind me [7 days before ▾]" — a compact pill, never wider than the row.
+class _TimingPicker<T> extends StatelessWidget {
+  const _TimingPicker({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+    this.note,
+  });
+
+  final String label;
+  final T value;
+  final Map<T, String> items;
+  final ValueChanged<T> onChanged;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = items.containsKey(value) ? value : items.keys.first;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Flexible(child: Text(label, style: const TextStyle(fontSize: 13, color: AppColors.neutral600))),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Container(
+                height: 36,
+                padding: const EdgeInsets.only(left: 12, right: 6),
+                decoration: BoxDecoration(
+                  color: AppColors.emerald50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.emerald200),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<T>(
+                    value: current,
+                    isExpanded: true,
+                    isDense: true,
+                    icon: const LucideIcon(Lucide.chevronDown, size: 16, color: AppColors.emerald700),
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.emerald800),
+                    items: [
+                      for (final e in items.entries)
+                        DropdownMenuItem<T>(
+                          value: e.key,
+                          child: Text(e.value, overflow: TextOverflow.ellipsis),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) onChanged(v);
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 24),
-        PrimaryButton(
-          label: context.t('saveSettingsButton'),
-          loading: _saving,
-          onPressed: () => _save(),
-        ),
+        if (note != null) ...[
+          const SizedBox(height: 4),
+          Text(note!, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+        ],
       ],
     );
   }

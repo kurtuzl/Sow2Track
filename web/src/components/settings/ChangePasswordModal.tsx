@@ -5,7 +5,7 @@ import { Button } from '../ui/Button'
 import { TextField } from '../ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
-import { friendlyAuthError } from '../../lib/authErrors'
+import { friendlyAuthError, isWrongCurrentPassword } from '../../lib/authErrors'
 import { useFormCheck } from '../../hooks/useFormCheck'
 
 interface ChangePasswordModalProps {
@@ -41,7 +41,7 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
       toast.success(t('passwordChangedSuccess'))
       onClose()
     } catch (error) {
-      setPasswordError(friendlyAuthError(error))
+      setPasswordError(isWrongCurrentPassword(error) ? t('currentPasswordWrong') : friendlyAuthError(error))
     } finally {
       setChangingPassword(false)
     }

@@ -1,11 +1,6 @@
-// Regression tests for the notification-settings lost-update bug: the outer
-// NotificationSettingsModal and the (now-controlled) NotificationTimingModal
-// used to each fetch and PATCH their own independent copy of
-// notificationSettings, so whichever one saved last silently clobbered the
-// other's change. NotificationTimingModal is now a pure controlled sub-form
-// of the outer modal's own `settings` state — these tests render both
-// together, exactly as the app does, and assert there is exactly one saved
-// value and it is never stale.
+// Notification Settings: one window, one Save — each switch with its
+// timing under it, grouped Sows / Work / Team. One PATCH with every setting,
+// never dropping one it did not touch.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within, cleanup } from '@testing-library/react'
@@ -64,35 +59,13 @@ function renderModal() {
   )
 }
 
-// The outer modal's own getMyProfile() fetch resolves asynchronously (a
-// microtask), while "Notification Timing" is on screen from the very first
-// render regardless of loading state — without this wait, a test could open
-// the Timing modal before the outer `settings` state reflects the mocked
-// profile at all (still the component's hardcoded loading-state default),
-// making assertions race-dependent. The four toggle buttons are
-// `disabled={loading}`, so waiting for them to become enabled is a reliable,
-// DOM-observable signal that the fetch has landed.
+// The switches are disabled while the profile loads: wait for them.
 async function waitForLoaded() {
   await waitFor(() => {
     expect((screen.getAllByRole('switch')[0] as HTMLButtonElement).disabled).toBe(false)
   })
 }
 
-// Opens the nested Timing modal and returns its dialog element.
-async function openTiming() {
-  fireEvent.click(screen.getByText('Notification Timing'))
-  const dialogs = await screen.findAllByRole('dialog')
-  // The outer Modal always mounts first; the nested Timing modal (rendered
-  // inside the outer's own children) is always the second/innermost dialog.
-  return dialogs[1]
-}
-
-function outerSaveButton() {
-  // Both modals' buttons share the exact "Save Settings" label — the outer
-  // one is always first in document order since it renders before the
-  // conditionally-nested Timing modal.
-  return screen.getAllByRole('button', { name: 'Save Settings' })[0]
-}
 
 beforeEach(() => {
   vi.mocked(usersApi.updateMyProfile).mockReset()
@@ -109,120 +82,60 @@ afterEach(() => {
   cleanup()
 })
 
-describe('NotificationSettingsModal + NotificationTimingModal (single source of truth)', () => {
-  it('saves 15 minutes before -> At task time (0)', async () => {
+describe('NotificationSettingsModal — one window, one Save', () => {
+  it('groups Sows / Work / Team with each timing under its switch, and no Notification Timing', async () => {
     mockProfile(BASE_SETTINGS)
     renderModal()
     await waitForLoaded()
 
-    const timingDialog = await openTiming()
-    const select = within(timingDialog).getByDisplayValue('15 minutes before')
-    fireEvent.change(select, { target: { value: '0' } })
-
-    // Inner "Save Settings" really saves (the parent's single PATCH).
-    fireEvent.click(within(timingDialog).getByRole('button', { name: 'Save Settings' }))
-
-    await waitFor(() =>
-      expect(usersApi.updateMyProfile).toHaveBeenCalledWith({
-        notificationSettings: expect.objectContaining({ taskReminderMinutes: 0 }),
-      }),
-    )
+    expect(screen.getByText('Sows')).toBeTruthy()
+    expect(screen.getByText('Work')).toBeTruthy()
+    expect(screen.getByText('Team')).toBeTruthy()
+    expect(screen.getByRole('switch', { name: 'Caretaker updates' })).toBeTruthy()
+    expect(screen.getByLabelText('Farrowing Reminder')).toBeTruthy()
+    expect(screen.getByLabelText('Task Reminder')).toBeTruthy()
+    expect(screen.getByTestId('heat-reminder-time')).toBeTruthy()
+    expect(screen.queryByText('Notification Timing')).toBeNull()
+    expect(screen.queryByText('Immediately')).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Save Settings' })).toHaveLength(1)
   })
 
-  it('saves At task time (0) -> 15 minutes before', async () => {
-    mockProfile({ ...BASE_SETTINGS, taskReminderMinutes: 0 })
-    renderModal()
-    await waitForLoaded()
-
-    const timingDialog = await openTiming()
-    const select = within(timingDialog).getByDisplayValue('At task time')
-    fireEvent.change(select, { target: { value: '15' } })
-    fireEvent.click(within(timingDialog).getByRole('button', { name: 'Save Settings' }))
-
-    fireEvent.click(outerSaveButton())
-
-    await waitFor(() =>
-      expect(usersApi.updateMyProfile).toHaveBeenCalledWith({
-        notificationSettings: expect.objectContaining({ taskReminderMinutes: 15 }),
-      }),
-    )
-  })
-
-  it('a Timing change survives the outer Save Settings click (no stale overwrite)', async () => {
-    // This is the exact regression scenario from the bug report: change
-    // timing, save the Timing sub-form, then also hit the outer modal's own
-    // Save Settings — the outer save must never resend a stale 15.
+  it('saves a timing change and a switch change together, in one PATCH', async () => {
     mockProfile(BASE_SETTINGS)
     renderModal()
     await waitForLoaded()
 
-    const timingDialog = await openTiming()
-    fireEvent.change(within(timingDialog).getByDisplayValue('15 minutes before'), {
-      target: { value: '0' },
-    })
-    fireEvent.click(within(timingDialog).getByRole('button', { name: 'Save Settings' }))
-
-    // Saved and closed; only the outer modal remains.
-    await waitFor(() => expect(screen.queryAllByRole('dialog')).toHaveLength(1))
-    expect(usersApi.updateMyProfile).toHaveBeenCalledTimes(1)
-
-    fireEvent.click(outerSaveButton())
-
-    await waitFor(() => expect(usersApi.updateMyProfile).toHaveBeenCalledTimes(2))
-    for (const [payload] of vi.mocked(usersApi.updateMyProfile).mock.calls) {
-      expect(payload.notificationSettings?.taskReminderMinutes).toBe(0)
-    }
-  })
-
-  it('an outer toggle change survives opening and saving the Timing modal', async () => {
-    mockProfile(BASE_SETTINGS)
-    renderModal()
-    await waitForLoaded()
-
-    // Turn "Task Reminders" off in the outer modal first (OPTIONS[1] —
-    // order: farrowingReminders, taskReminders, sowAttentionAlerts,
-    // caretakerActivity — each switch has no accessible name of its own, so
-    // position is the only reliable way to target one).
-    const taskRemindersToggle = screen.getAllByRole('switch')[1]
-    fireEvent.click(taskRemindersToggle)
-    expect(taskRemindersToggle.getAttribute('aria-checked')).toBe('false')
-
-    // Open the Timing modal and save it (no change made there).
-    const timingDialog = await openTiming()
-    fireEvent.click(within(timingDialog).getByRole('button', { name: 'Save Settings' }))
-
-    // The outer toggle must still reflect the user's change.
-    expect(taskRemindersToggle.getAttribute('aria-checked')).toBe('false')
-
-    fireEvent.click(outerSaveButton())
-
-    await waitFor(() =>
-      expect(usersApi.updateMyProfile).toHaveBeenCalledWith({
-        notificationSettings: expect.objectContaining({ taskReminders: false }),
-      }),
-    )
-  })
-
-  it('changing the Timing setting does not drop any other notification setting', async () => {
-    mockProfile({
-      ...BASE_SETTINGS,
-      farrowingReminders: false,
-      sowAttentionAlerts: false,
-      farrowingPrepDays: 14,
-    })
-    renderModal()
-    await waitForLoaded()
-
-    const timingDialog = await openTiming()
-    fireEvent.change(within(timingDialog).getByDisplayValue('15 minutes before'), {
-      target: { value: '0' },
-    })
-    fireEvent.click(within(timingDialog).getByRole('button', { name: 'Save Settings' }))
-    fireEvent.click(outerSaveButton())
+    fireEvent.change(screen.getByLabelText('Task Reminder'), { target: { value: '0' } })
+    fireEvent.click(screen.getByRole('switch', { name: 'Caretaker updates' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }))
 
     await waitFor(() => expect(usersApi.updateMyProfile).toHaveBeenCalledTimes(1))
-    const [[payload]] = vi.mocked(usersApi.updateMyProfile).mock.calls
-    expect(payload.notificationSettings).toEqual({
+    const saved = vi.mocked(usersApi.updateMyProfile).mock.calls[0][0].notificationSettings!
+    expect(saved.taskReminderMinutes).toBe(0)
+    expect(saved.caretakerActivity).toBe(false)
+  })
+
+  it('a switch off disables its timing', async () => {
+    mockProfile(BASE_SETTINGS)
+    renderModal()
+    await waitForLoaded()
+
+    const row = screen.getByTestId('ns-farrowingReminders')
+    fireEvent.click(within(row).getByRole('switch'))
+    expect(within(row).getByLabelText('Farrowing Reminder').matches(':disabled')).toBe(true)
+  })
+
+  it('changing one setting never drops another', async () => {
+    mockProfile({ ...BASE_SETTINGS, farrowingReminders: false, sowAttentionAlerts: false, farrowingPrepDays: 14 })
+    renderModal()
+    await waitForLoaded()
+
+    fireEvent.change(screen.getByLabelText('Task Reminder'), { target: { value: '0' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }))
+
+    await waitFor(() => expect(usersApi.updateMyProfile).toHaveBeenCalledTimes(1))
+    const saved = vi.mocked(usersApi.updateMyProfile).mock.calls[0][0].notificationSettings!
+    expect(saved).toMatchObject({
       farrowingReminders: false,
       taskReminders: true,
       sowAttentionAlerts: false,

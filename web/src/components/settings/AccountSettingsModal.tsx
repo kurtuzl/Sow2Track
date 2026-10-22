@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { FirebaseError } from 'firebase/app'
 import { toast } from 'sonner'
 import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
@@ -6,6 +7,7 @@ import { TextField } from '../ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
 import { getMyProfile, updateMyProfile } from '../../lib/api/users'
+import { friendlyAuthError, isWrongCurrentPassword } from '../../lib/authErrors'
 import { StillNeeded } from '../ui/FormNotes'
 import { useFormCheck } from '../../hooks/useFormCheck'
 import { EmailVerificationStatus, EmailVerifiedTag } from '../layout/VerifyEmailBanner'
@@ -90,7 +92,13 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
       onClose()
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : t('couldNotUpdateAccount'),
+        isWrongCurrentPassword(error)
+          ? t('currentPasswordWrong')
+          : error instanceof FirebaseError
+            ? friendlyAuthError(error)
+            : error instanceof Error
+              ? error.message
+              : t('couldNotUpdateAccount'),
       )
     } finally {
       setSavingAccount(false)

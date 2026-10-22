@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 
 const { pushTextFor } = require("../src/utils/pushText");
-const { recipientOf, hiddenFromList, dataOf } = require("../src/utils/pushSender");
+const { recipientOf, hiddenFromList, dataOf, isCaretakerUpdate, mutedByOwner } = require("../src/utils/pushSender");
 
 test("pop-up text: the same title and message as the 🔔 list, in the person's language", () => {
   assert.deepEqual(
@@ -46,4 +46,28 @@ test("the data the app needs to open the right screen — strings only", () => {
     type: "taskAssigned",
     taskId: "t1",
   });
+});
+
+test("Caretaker updates off: no pop-up for what a caretaker did — the Owner's reminders still pop up", () => {
+  const owner = { uid: "o", forCaretaker: false };
+  const caretaker = { uid: "c", forCaretaker: true };
+  const done = { type: "taskCompleted", data: { caretakerName: "Juan", taskTitle: "Clean pen" } };
+  const leave = { type: "caretakerLeaveRequested", data: { caretakerName: "Juan" } };
+  const reminder = { type: "farrowingReminder", data: { sowNumber: "S-1", days: 3 } };
+  const byOwner = { type: "careRecorded", data: { caretakerName: "Juan", byOwner: true } };
+
+  assert.equal(isCaretakerUpdate(done, owner), true);
+  assert.equal(isCaretakerUpdate(leave, owner), true);
+  assert.equal(isCaretakerUpdate(reminder, owner), false);
+  assert.equal(isCaretakerUpdate(byOwner, owner), false);
+  assert.equal(isCaretakerUpdate(done, caretaker), false);
+
+  const off = { caretakerActivity: false };
+  assert.equal(mutedByOwner(done, owner, off), true);
+  assert.equal(mutedByOwner(leave, owner, off), true);
+  assert.equal(mutedByOwner(reminder, owner, off), false);
+  // On (or never set): everything pops up as before.
+  assert.equal(mutedByOwner(done, owner, { caretakerActivity: true }), false);
+  assert.equal(mutedByOwner(done, owner, {}), false);
+  assert.equal(mutedByOwner(done, owner, undefined), false);
 });

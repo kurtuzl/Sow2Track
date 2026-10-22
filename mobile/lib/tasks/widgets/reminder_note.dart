@@ -1,12 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
-import '../../services/user_api.dart';
-import '../../settings/sheets/notification_timing_sheet.dart';
-import '../../shared/widgets/snack.dart';
-import '../../state/pregnancy_check_controller.dart';
+import '../../settings/sheets/notification_settings_sheet.dart';
 import '../../shared/widgets/lucide_icons.dart';
 
 /// Who gets reminded and when — a soft box like the form's info box, with a
@@ -17,7 +13,7 @@ class ReminderNote extends StatelessWidget {
   /// "Kurtaker gets a reminder before 6:00 AM." / "You'll be reminded at …"
   final String text;
 
-  /// Opens Notification Timing.
+  /// Opens Notification Settings.
   final VoidCallback onChange;
 
   @override
@@ -89,50 +85,6 @@ class ReminderNote extends StatelessWidget {
   }
 }
 
-/// Opens Notification Timing on its own (from a task form): loads the
-/// settings, and its Save Settings saves them. Completes when it closes.
-Future<void> openReminderTimingSheet(BuildContext context) async {
-  final api = context.read<UserApi>();
-  NotificationPreferences draft;
-  try {
-    draft = (await api.fetchPreferences()).notificationSettings;
-  } catch (_) {
-    if (context.mounted) {
-      showSnack(
-        context,
-        context.tRead('couldNotSaveNotificationSettings'),
-        isError: true,
-      );
-    }
-    return;
-  }
-  if (!context.mounted) return;
-  final checks = context.read<PregnancyCheckController?>();
-  await openNotificationTimingSheet(
-    context,
-    settings: draft,
-    onChanged: (next) => draft = next,
-    onSave: () async {
-      try {
-        await api.updateMe(notificationSettings: draft);
-        checks?.setRemindersOn(
-          draft.heatCheckReminders,
-          draft.heatCheckReminderHour,
-        );
-        if (context.mounted) {
-          showSnack(context, context.tRead('notificationSettingsSaved'));
-        }
-        return true;
-      } catch (_) {
-        if (context.mounted) {
-          showSnack(
-            context,
-            context.tRead('couldNotSaveNotificationSettings'),
-            isError: true,
-          );
-        }
-        return false;
-      }
-    },
-  );
-}
+/// The "Change" link on a task form: opens Notification Settings, where
+/// each reminder's time sits under its switch. Completes when it closes.
+Future<void> openReminderTimingSheet(BuildContext context) => openNotificationSettingsSheet(context);

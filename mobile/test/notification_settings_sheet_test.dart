@@ -1,11 +1,6 @@
-// Regression tests for the notification-settings lost-update bug: the outer
-// notification settings sheet and the (now-controlled) notification timing
-// sheet used to each fetch and PATCH their own independent copy of
-// NotificationPreferences, so whichever one saved last silently clobbered the
-// other's change. The timing sheet is now a pure controlled sub-form of the
-// outer sheet's own `_settings` state — these tests open both together,
-// exactly as the app does, and assert there is exactly one saved value and
-// it is never stale.
+// Notification Settings — one sheet, one Save: each switch with its timing
+// right under it, grouped Sows / Work / Team (Team is the Owner's). Saves
+// one PATCH with every setting, never dropping one it didn't touch.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -44,35 +39,14 @@ class _FakeUserApi extends UserApi {
   }
 }
 
-// DropdownButtonFormField's internal closed-state Row renders the selected
-// item's text with slightly different metrics under flutter_test's default
-// font loading than on a real device, overflowing the sheet's fixed-width
-// dropdown column (SizedBox(width: 190) in _TimingRow) by a few pixels — a
-// known test-harness rendering quirk, not a real layout bug, and unrelated to
-// the lost-update fix these tests exercise. `testWidgets` installs its own
-// `FlutterError.onError` once the test body starts (to power
-// `tester.takeException()`), so this must be set from inside the test body
-// (here, at the top of `_pumpHost`) rather than via an outer `setUp` — set
-// any earlier and `testWidgets` would silently replace it again.
-void _ignoreOverflowErrors() {
-  final original = FlutterError.onError;
-  FlutterError.onError = (details) {
-    if (details.exceptionAsString().contains('A RenderFlex overflowed')) {
-      return;
-    }
-    original?.call(details);
-  };
-}
-
-Future<void> _pumpHost(WidgetTester tester, _FakeUserApi api) async {
-  _ignoreOverflowErrors();
-  await tester.binding.setSurfaceSize(const Size(800, 1400));
+Future<void> _pumpHost(WidgetTester tester, _FakeUserApi api, {AuthController? auth, Size size = const Size(390, 1400)}) async {
+  await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
 
   await tester.pumpWidget(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider<AuthController>.value(value: fakeAuthController()),
+        ChangeNotifierProvider<AuthController>.value(value: auth ?? fakeOwnerAuthController()),
         Provider<UserApi>.value(value: api),
       ],
       child: MaterialApp(
@@ -93,18 +67,25 @@ Future<void> _pumpHost(WidgetTester tester, _FakeUserApi api) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _openTiming(WidgetTester tester) async {
-  await tester.tap(find.text('Notification Timing'));
+Future<void> _pick(WidgetTester tester, Key picker, String option) async {
+  await tester.ensureVisible(find.byKey(picker));
+  await tester.pumpAndSettle();
+  await tester.tap(find.descendant(of: find.byKey(picker), matching: find.byType(DropdownButton<int>)));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(option).last);
   await tester.pumpAndSettle();
 }
 
-// Both the outer sheet and the (now-open) inner timing sheet render their
-// own ElevatedButton labeled "Save Settings" simultaneously — the previous
-// route stays mounted underneath a modal bottom sheet, it is not unmounted.
-// The outer sheet was opened first, so its button is first in the Overlay's
-// widget tree; the timing sheet's is last.
-Finder _outerSaveButton() => find.widgetWithText(ElevatedButton, 'Save Settings').first;
-Finder _timingSaveButton() => find.widgetWithText(ElevatedButton, 'Save Settings').last;
+Future<void> _save(WidgetTester tester) async {
+  final save = find.widgetWithText(ElevatedButton, 'Save Settings');
+  await tester.ensureVisible(save);
+  await tester.pumpAndSettle();
+  await tester.tap(save);
+  await tester.pumpAndSettle();
+}
+
+Switch _switchIn(WidgetTester tester, Key tile) =>
+    tester.widget<Switch>(find.descendant(of: find.byKey(tile), matching: find.byType(Switch)));
 
 const _base = NotificationPreferences(
   farrowingReminders: true,
@@ -119,144 +100,84 @@ const _base = NotificationPreferences(
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
-  testWidgets('saves 15 minutes before -> At task time (0)', (tester) async {
-    final api = _FakeUserApi(_base);
-    await _pumpHost(tester, api);
-
-    await _openTiming(tester);
-    await tester.tap(find.byType(DropdownButtonFormField<int>).at(1));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('At task time').last);
-    await tester.pumpAndSettle();
-
-    // The timing sheet's own Save Settings really saves (then closes).
-    await tester.ensureVisible(_timingSaveButton());
-    await tester.pumpAndSettle();
-    await tester.tap(_timingSaveButton());
-    await tester.pumpAndSettle();
-    expect(api.updateMeCalls, hasLength(1));
-
-    await tester.ensureVisible(_outerSaveButton());
-    await tester.pumpAndSettle();
-    await tester.tap(_outerSaveButton());
-    await tester.pumpAndSettle();
-
-    expect(api.updateMeCalls, hasLength(2));
-    expect(api.updateMeCalls.last.taskReminderMinutes, 0);
-  });
-
-  testWidgets('saves At task time (0) -> 15 minutes before', (tester) async {
-    final api = _FakeUserApi(_base.copyWith(taskReminderMinutes: 0));
-    await _pumpHost(tester, api);
-
-    await _openTiming(tester);
-    await tester.tap(find.byType(DropdownButtonFormField<int>).at(1));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('15 minutes before').last);
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(_timingSaveButton());
-    await tester.pumpAndSettle();
-    await tester.tap(_timingSaveButton());
-    await tester.pumpAndSettle();
-
-    await tester.ensureVisible(_outerSaveButton());
-    await tester.pumpAndSettle();
-    await tester.tap(_outerSaveButton());
-    await tester.pumpAndSettle();
-
-    expect(api.updateMeCalls, hasLength(2));
-    expect(api.updateMeCalls.last.taskReminderMinutes, 15);
-  });
-
-  testWidgets(
-      'a Timing change survives the outer Save Settings tap (no stale overwrite)',
+  testWidgets('one sheet: Sows / Work / Team, timings under their switches, no Notification Timing',
       (tester) async {
-    // The exact regression scenario from the bug report: change timing, save
-    // the timing sub-sheet, then also tap the outer sheet's own Save
-    // Settings — the outer save must never resend a stale 15.
-    final api = _FakeUserApi(_base);
-    await _pumpHost(tester, api);
+    await _pumpHost(tester, _FakeUserApi(_base));
+    expect(tester.takeException(), isNull);
 
-    await _openTiming(tester);
-    await tester.tap(find.byType(DropdownButtonFormField<int>).at(1));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('At task time').last);
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(_timingSaveButton());
-    await tester.pumpAndSettle();
-    await tester.tap(_timingSaveButton());
-    await tester.pumpAndSettle();
-
-    // The timing sheet is closed; only the outer sheet's own button remains.
+    expect(find.text('SOWS'), findsOneWidget);
+    expect(find.text('WORK'), findsOneWidget);
+    expect(find.text('TEAM'), findsOneWidget);
+    expect(find.byKey(const Key('nsFarrowingDays')), findsOneWidget);
+    expect(find.byKey(const Key('heatReminderTimeRow')), findsOneWidget);
+    expect(find.byKey(const Key('nsTaskMinutes')), findsOneWidget);
+    expect(find.text('Notification Timing'), findsNothing);
+    expect(find.text('Immediately'), findsNothing);
     expect(find.widgetWithText(ElevatedButton, 'Save Settings'), findsOneWidget);
-
-    await tester.tap(find.widgetWithText(ElevatedButton, 'Save Settings'));
-    await tester.pumpAndSettle();
-
-    expect(api.updateMeCalls, hasLength(2));
-    expect(api.updateMeCalls.last.taskReminderMinutes, 0);
   });
 
-  testWidgets(
-      'an outer toggle change survives opening and saving the Timing sheet',
-      (tester) async {
+  testWidgets('a caretaker sees no Team (Caretaker updates)', (tester) async {
+    await _pumpHost(tester, _FakeUserApi(_base), auth: fakeCaretakerAuthController(uid: 'ct-1'));
+    expect(find.text('TEAM'), findsNothing);
+    expect(find.byKey(const Key('nsCaretaker')), findsNothing);
+    expect(find.textContaining('given to you'), findsWidgets);
+    // Their heat checks come as tasks: no Heat check reminders row; the
+    // morning time sits under Task & care; owner messages always come.
+    expect(find.byKey(const Key('nsHeat')), findsNothing);
+    expect(find.byKey(const Key('nsMorningTime')), findsOneWidget);
+    expect(find.text('Task & care reminders'), findsOneWidget);
+    expect(find.byKey(const Key('nsOwnerMessages')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the Owner sees Heat check reminders with their morning time, and no caretaker note', (tester) async {
+    await _pumpHost(tester, _FakeUserApi(_base));
+    expect(find.byKey(const Key('nsHeat')), findsOneWidget);
+    expect(find.text('Your morning time: heat checks, today\'s care, and new heat check tasks.'), findsOneWidget);
+    expect(find.byKey(const Key('nsMorningTime')), findsNothing);
+    expect(find.byKey(const Key('nsOwnerMessages')), findsNothing);
+  });
+
+  testWidgets('saves a timing change and a switch change together, in one PATCH', (tester) async {
     final api = _FakeUserApi(_base);
     await _pumpHost(tester, api);
 
-    // Turn "Farrowing Reminders" off in the outer sheet first (always
-    // visible regardless of Owner/Caretaker role, unlike Caretaker Activity).
-    final farrowingSwitch = find.byType(Switch).first;
-    await tester.tap(farrowingSwitch);
+    await _pick(tester, const Key('nsTaskMinutes'), 'At task time');
+    final caretakerSwitch = find.descendant(of: find.byKey(const Key('nsCaretaker')), matching: find.byType(Switch));
+    await tester.ensureVisible(caretakerSwitch);
     await tester.pumpAndSettle();
-    expect(tester.widget<Switch>(farrowingSwitch).value, isFalse);
+    await tester.tap(caretakerSwitch);
+    await tester.pumpAndSettle();
+    await _save(tester);
 
-    // Open the Timing sheet and save it (no change made there).
-    await _openTiming(tester);
-    await tester.ensureVisible(_timingSaveButton());
-    await tester.pumpAndSettle();
-    await tester.tap(_timingSaveButton());
-    await tester.pumpAndSettle();
-
-    // The outer toggle must still reflect the user's change.
-    expect(tester.widget<Switch>(farrowingSwitch).value, isFalse);
-
-    await tester.ensureVisible(_outerSaveButton());
-    await tester.pumpAndSettle();
-    await tester.tap(_outerSaveButton());
-    await tester.pumpAndSettle();
-
-    expect(api.updateMeCalls, hasLength(2));
-    expect(api.updateMeCalls.last.farrowingReminders, isFalse);
+    expect(api.updateMeCalls, hasLength(1));
+    expect(api.updateMeCalls.single.taskReminderMinutes, 0);
+    expect(api.updateMeCalls.single.caretakerActivity, isFalse);
   });
 
-  testWidgets('changing the Timing setting does not drop any other notification setting',
-      (tester) async {
+  testWidgets('a switch off greys its timing and makes it untappable', (tester) async {
+    await _pumpHost(tester, _FakeUserApi(_base));
+
+    await tester.tap(find.descendant(of: find.byKey(const Key('nsFarrowing')), matching: find.byType(Switch)));
+    await tester.pumpAndSettle();
+    expect(_switchIn(tester, const Key('nsFarrowing')).value, isFalse);
+
+    final ignore = tester.widget<IgnorePointer>(
+      find.ancestor(of: find.byKey(const Key('nsFarrowingDays')), matching: find.byType(IgnorePointer)).first,
+    );
+    expect(ignore.ignoring, isTrue);
+  });
+
+  testWidgets('changing one setting does not drop any other', (tester) async {
     final api = _FakeUserApi(
-      _base.copyWith(
-        farrowingReminders: false,
-        sowAttentionAlerts: false,
-        farrowingPrepDays: 14,
-      ),
+      _base.copyWith(farrowingReminders: false, sowAttentionAlerts: false, farrowingPrepDays: 14),
     );
     await _pumpHost(tester, api);
 
-    await _openTiming(tester);
-    await tester.tap(find.byType(DropdownButtonFormField<int>).at(1));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('At task time').last);
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(_timingSaveButton());
-    await tester.pumpAndSettle();
-    await tester.tap(_timingSaveButton());
-    await tester.pumpAndSettle();
+    await _pick(tester, const Key('nsTaskMinutes'), 'At task time');
+    await _save(tester);
 
-    await tester.ensureVisible(_outerSaveButton());
-    await tester.pumpAndSettle();
-    await tester.tap(_outerSaveButton());
-    await tester.pumpAndSettle();
-
-    expect(api.updateMeCalls, hasLength(2));
-    final saved = api.updateMeCalls.last;
+    final saved = api.updateMeCalls.single;
     expect(saved.farrowingReminders, isFalse);
     expect(saved.taskReminders, isTrue);
     expect(saved.sowAttentionAlerts, isFalse);
@@ -264,5 +185,10 @@ void main() {
     expect(saved.farrowingPrepDays, 14);
     expect(saved.taskReminderDays, 1);
     expect(saved.taskReminderMinutes, 0);
+  });
+
+  testWidgets('fits a small phone (360 dp) with no overflow', (tester) async {
+    await _pumpHost(tester, _FakeUserApi(_base), size: const Size(360, 1400));
+    expect(tester.takeException(), isNull);
   });
 }

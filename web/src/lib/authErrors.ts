@@ -17,6 +17,16 @@ const MESSAGES: Record<string, string> = {
     'Firebase is not configured. Set the VITE_FIREBASE_* values in web/.env.',
 }
 
+/** The current password typed to confirm a change (password, email) was
+ *  wrong — no email was typed there, so "Incorrect email or password" would
+ *  mislead. */
+export function isWrongCurrentPassword(error: unknown): boolean {
+  return (
+    error instanceof FirebaseError &&
+    (error.code === 'auth/wrong-password' || error.code === 'auth/invalid-credential')
+  )
+}
+
 export function friendlyAuthError(error: unknown): string {
   if (error instanceof FirebaseError) {
     return MESSAGES[error.code] ?? error.message

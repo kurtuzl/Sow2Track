@@ -69,6 +69,20 @@ const hiddenFromList = (row, recipient, taskAssigneeById) => {
   return assignee !== null && assignee !== row.caretaker_id;
 };
 
+/** Pure: something a caretaker did, told to the Owner (a task done, a check
+ *  or care recorded, a leave request…) — the bell's "Caretaker" tab rule:
+ *  it names the caretaker and isn't the Owner's own doing. */
+const isCaretakerUpdate = (row, recipient) => {
+  if (recipient.forCaretaker) return false;
+  const data = row.data && typeof row.data === "object" ? row.data : {};
+  return data.byOwner !== true && typeof data.caretakerName === "string" && data.caretakerName.trim() !== "";
+};
+
+/** Pure: no pop-up — the Owner turned "Caretaker updates" off (it still
+ *  shows in their 🔔 list). */
+const mutedByOwner = (row, recipient, settings) =>
+  settings?.caretakerActivity === false && isCaretakerUpdate(row, recipient);
+
 /** Pure: the FCM data the app needs to open the right screen. Strings only. */
 const dataOf = (row) => {
   const out = { notificationId: row.id, type: row.type };
@@ -113,17 +127,19 @@ const sendPendingPushes = async () => {
 
   const uids = [...new Set(jobs.map((j) => j.recipient.uid))];
   const { rows: tokenRows } = await pool.query(
-    `SELECT p.token, p.user_uid, u.language
+    `SELECT p.token, p.user_uid, u.language, u.notification_settings
      FROM push_tokens p JOIN users u ON u.uid = p.user_uid
      WHERE p.user_uid = ANY($1::text[])`,
     [uids]
   );
   const tokensByUid = new Map();
   const languageByUid = new Map();
+  const settingsByUid = new Map();
   for (const r of tokenRows) {
     if (!tokensByUid.has(r.user_uid)) tokensByUid.set(r.user_uid, []);
     tokensByUid.get(r.user_uid).push(r.token);
     languageByUid.set(r.user_uid, r.language);
+    settingsByUid.set(r.user_uid, r.notification_settings || {});
   }
 
   const dead = [];
@@ -131,6 +147,7 @@ const sendPendingPushes = async () => {
   for (const { row, recipient } of jobs) {
     const tokens = tokensByUid.get(recipient.uid);
     if (!tokens?.length) continue;
+    if (mutedByOwner(row, recipient, settingsByUid.get(recipient.uid))) continue;
     const { title, body } = pushTextFor(row, { lang: languageByUid.get(recipient.uid) });
     const response = await getMessagingClient().sendEachForMulticast({
       tokens,
@@ -203,5 +220,7 @@ module.exports = {
   // exported for unit tests (pure)
   recipientOf,
   hiddenFromList,
+  isCaretakerUpdate,
+  mutedByOwner,
   dataOf,
 };

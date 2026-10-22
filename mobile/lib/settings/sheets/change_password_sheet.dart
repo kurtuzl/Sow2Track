@@ -67,7 +67,9 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
       showSnack(context, context.tRead('passwordChangedSuccess'));
     } catch (error) {
       if (!mounted) return;
-      setState(() => _passwordError = authErrorMessage(error));
+      setState(() => _passwordError = isWrongCurrentPassword(error)
+          ? context.tRead('currentPasswordWrong')
+          : authErrorMessage(error));
     } finally {
       if (mounted) setState(() => _changingPassword = false);
     }

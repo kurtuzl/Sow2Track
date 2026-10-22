@@ -136,7 +136,11 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
       }
     } catch (error) {
       if (!mounted) return;
-      showSnack(context, authErrorMessage(error), isError: true);
+      showSnack(
+        context,
+        isWrongCurrentPassword(error) ? context.tRead('currentPasswordWrong') : authErrorMessage(error),
+        isError: true,
+      );
     } finally {
       if (mounted) setState(() => _savingAccount = false);
     }

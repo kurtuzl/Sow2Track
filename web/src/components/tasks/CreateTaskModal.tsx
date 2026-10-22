@@ -313,7 +313,6 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
     <>
     {showTiming && (
       <NotificationSettingsModal
-        timingOnly
         onClose={() => {
           setShowTiming(false)
           setPrefsVersion((v) => v + 1)

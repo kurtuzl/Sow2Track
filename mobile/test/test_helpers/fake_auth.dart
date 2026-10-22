@@ -56,3 +56,16 @@ class _CaretakerAuthController extends AuthController {
   @override
   String? get uid => _uid;
 }
+
+/// Like [fakeAuthController], but signed in as an Owner.
+AuthController fakeOwnerAuthController() {
+  final userApi = UserApi(ApiClient(tokenProvider: _noToken));
+  return _OwnerAuthController(_FakeAuthService(userApi: userApi), userApi);
+}
+
+class _OwnerAuthController extends AuthController {
+  _OwnerAuthController(super.authService, super.userApi);
+
+  @override
+  bool get isOwner => true;
+}

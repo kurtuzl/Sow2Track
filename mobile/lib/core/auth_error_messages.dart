@@ -32,6 +32,13 @@ String authErrorMessage(Object error) {
   return 'Something went wrong. Please try again.';
 }
 
+/// The current password typed to confirm a change (password, email) was
+/// wrong — no email was typed there, so "Incorrect email or password" would
+/// mislead.
+bool isWrongCurrentPassword(Object error) =>
+    error is FirebaseAuthException &&
+    (error.code == 'wrong-password' || error.code == 'invalid-credential');
+
 /// Error text for the "Reset Password" screen. `user-not-found` is deliberately
 /// NOT handled here — the screen treats it as a silent success so the flow
 /// stays enumeration-safe (matching the Figma "If an account exists…" copy).

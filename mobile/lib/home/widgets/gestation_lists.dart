@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../shared/widgets/rise_in.dart';
 import 'package:provider/provider.dart';
 
 import '../../breeding/sheets/create_breeding_sheet.dart';
@@ -141,7 +142,8 @@ class _GestationListsState extends State<GestationLists> {
         const SizedBox(height: 16),
         ],
         // After Farrowing: until her litter is weaned — then she's Open.
-        if (_view == GestationView.after) ...[
+        // Switching tabs: the new tab's content rises in (core/motion.dart).
+        if (_view == GestationView.after) RiseIn(key: const ValueKey('after'), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (focus == null) ...[
             Text(
               context.t('afHint'),
@@ -163,22 +165,23 @@ class _GestationListsState extends State<GestationLists> {
                 style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
               ),
             ),
-          for (final a in afterFarrowing) ...[
+          for (final (i, a) in afterFarrowing.indexed)
+            RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             HighlightFrame(
               markKey: JustDone.sow(a.sow.id),
               child: AfterFarrowingCard(breeding: a.breeding, sow: a.sow),
             ),
             const SizedBox(height: 12),
-          ],
-        ] else if (_view != GestationView.gestation)
-          AwaitingConfirmationSection(
+            ])),
+        ])) else if (_view != GestationView.gestation)
+          RiseIn(key: ValueKey(_view), child: AwaitingConfirmationSection(
             pending: _view == GestationView.rebreed ? needsRebreeding : awaitingCheck,
             group: _view == GestationView.rebreed ? AwaitingGroup.needsRebreeding : AwaitingGroup.awaitingCheck,
             highlight: widget.highlight,
-          )
+          ))
         else if (widget.confirmed.isEmpty)
           EmptyGestations(onCreate: () => openCreateBreedingSheet(context))
-        else ...[
+        else RiseIn(key: const ValueKey('gestation'), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           // Who farrows — only when the farm has a caretaker. Same chips as
           // the Calendar's.
           if (hasCaretaker && focus == null) ...[
@@ -282,11 +285,12 @@ class _GestationListsState extends State<GestationLists> {
                 style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
               ),
             ),
-          for (final b in shown) ...[
+          for (final (i, b) in shown.indexed)
+            RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             HighlightFrame(markKey: JustDone.sow(b.sowId), child: GestationCard(breeding: b)),
             const SizedBox(height: 12),
-          ],
-        ],
+            ])),
+        ])),
       ],
     );
   }

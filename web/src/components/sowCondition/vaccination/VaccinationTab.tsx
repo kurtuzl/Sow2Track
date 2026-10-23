@@ -1367,7 +1367,7 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
               </p>
             </div>
           ) : (
-          <div data-testid="vax-sections" className="space-y-3">
+          <div key={`${selectedSowId}-${cycleId}`} data-testid="vax-sections" className="anim-page anim-list space-y-3">
             {visibleSections.length > 1 && (
               <VaxSectionFilter
                 options={visibleSections}

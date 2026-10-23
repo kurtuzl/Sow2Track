@@ -919,14 +919,14 @@ export function GestationPage() {
 
             {shownView === 'after' ? (
               // After Farrowing: until her litter is weaned — then she's Open.
-              <section data-testid="after-farrowing-section">
+              <section key="after" data-testid="after-farrowing-section" className="anim-page">
                 <p className="mb-3 text-sm text-neutral-500">{t('afHint')}</p>
                 {afterFarrowing.length === 0 ? (
                   <div className="rounded-2xl border border-neutral-100 bg-white py-10 text-center text-sm text-neutral-500 shadow-sm">
                     {t('afEmpty')}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  <div className="anim-list grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
                     {afterFarrowing.filter(({ sow }) => !calSowId || sow.id === calSowId).map(({ breeding, sow }) => (
                       <AfterFarrowingCard
                         key={breeding.id}
@@ -951,7 +951,7 @@ export function GestationPage() {
                 )}
               </section>
             ) : shownView !== 'gestation' ? (
-              <section data-testid="awaiting-section" data-view={shownView}>
+              <section key={shownView} data-testid="awaiting-section" data-view={shownView} className="anim-page">
                 {!focused && (
                   <p className="mb-3 text-sm text-neutral-500">
                     {t(shownView === 'rebreed' ? 'needsRebreedingHint' : 'awaitingCheckHint')}
@@ -965,7 +965,7 @@ export function GestationPage() {
                   <>
                       <div
                         data-testid={`awaiting-group-${shownView === 'rebreed' ? 'needs-rebreeding' : 'awaiting-check'}`}
-                        className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3"
+                        className="anim-list grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3"
                       >
                         {shownAwaiting.map((breeding) => (
                           <PendingBreedingCard
@@ -998,7 +998,7 @@ export function GestationPage() {
                 )}
               </section>
             ) : (
-              <section data-testid="gestation-section">
+              <section key="gestation" data-testid="gestation-section" className="anim-page">
                 {confirmed.length === 0 ? (
                   <div className="rounded-2xl border border-neutral-100 bg-white py-12 text-center shadow-sm">
                     <PiggyBank className="mx-auto mb-3 size-12 text-neutral-300" />
@@ -1065,7 +1065,7 @@ export function GestationPage() {
                   )}
                   {/* 2 per row at most (room for longer Tagalog); cards in a row
                       share one height, with Farrowed lined up at the bottom. */}
-                  <div data-testid="gestation-grid" className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  <div data-testid="gestation-grid" className="anim-list grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
                     {shownConfirmed.map((breeding) => (
                       <GestationCard
                         key={breeding.id}

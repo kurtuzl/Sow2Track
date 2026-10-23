@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/task_sow_eligibility.dart';
@@ -480,6 +481,7 @@ class SowMultiSelect extends StatelessWidget {
   Future<void> _openPicker(BuildContext context) async {
     final result = await showModalBottomSheet<List<String>>(
       context: context,
+      sheetAnimationStyle: sheetAnimation,
       isScrollControlled: true,
       backgroundColor: AppColors.white,
       barrierColor: Colors.black.withValues(alpha: 0.5),

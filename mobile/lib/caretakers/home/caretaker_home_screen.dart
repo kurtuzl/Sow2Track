@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../shared/widgets/rise_in.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
@@ -333,17 +334,21 @@ class _BodyState extends State<_Body> {
             ),
             const SizedBox(height: 16),
           ],
+          // Switching tabs: the new tab's content rises in (core/motion.dart).
+          RiseIn(key: ValueKey(view), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           if (view == 'rebreed') ...[
             _Hint(context.t('caretakerRebreedHint')),
             if (rebreed.isEmpty) _EmptyNote(context.t('awaitingGroupEmpty')),
-            for (final breeding in rebreed) ...[
+            for (final (i, breeding) in rebreed.indexed)
+              RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               _RebreedCard(breeding: breeding),
               const SizedBox(height: 12),
-            ],
+              ])),
           ] else if (view == 'after') ...[
             _Hint(context.t('caretakerAfHint')),
             if (after.isEmpty) _EmptyNote(context.t('afEmpty')),
-            for (final a in after) ...[
+            for (final (i, a) in after.indexed)
+              RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               AfterFarrowingCard(
                 breeding: a.breeding,
                 sow: a.sow,
@@ -351,18 +356,19 @@ class _BodyState extends State<_Body> {
                 caredBy: _farrowerName(context, a.breeding, me),
               ),
               const SizedBox(height: 12),
-            ],
+              ])),
           ] else if (showAwaiting && waiting.isEmpty)
             _EmptyNote(context.t('awaitingGroupEmpty'))
           else if (showAwaiting)
-            for (final breeding in waiting) ...[
+            for (final (i, breeding) in waiting.indexed)
+              RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               HighlightFrame(
                 key: breeding.sowId == _highlight?.sowId ? ObjectKey(_highlight) : null,
                 on: breeding.sowId == _highlight?.sowId,
                 child: CaretakerPregnancyCheckCard(breeding: breeding),
               ),
               const SizedBox(height: 12),
-            ]
+              ]))
           else if (confirmed.isEmpty)
             const _EmptyAssignedSows()
           else ...[
@@ -482,7 +488,8 @@ class _BodyState extends State<_Body> {
                           ),
                         ),
                       ),
-                    for (final breeding in shown) ...[
+                    for (final (i, breeding) in shown.indexed)
+                      RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       CaretakerGestationCard(
                         breeding: breeding,
                         daysRemaining: c.daysRemaining(breeding),
@@ -492,12 +499,13 @@ class _BodyState extends State<_Body> {
                         onFarrowed: () => _openFarrowing(context, breeding),
                       ),
                       const SizedBox(height: 12),
-                    ],
+                      ])),
                   ],
                 );
               },
             ),
           ],
+          ])),
         ],
       ],
     );

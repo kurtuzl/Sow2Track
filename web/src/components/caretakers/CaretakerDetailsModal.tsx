@@ -640,13 +640,13 @@ export function CaretakerDetailsModal({
   ]
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 anim-fade">
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="caretaker-details-title"
         data-testid="caretaker-details"
-        className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl anim-pop"
       >
         {/* Top bar — who this is, always in view */}
         <div className="flex flex-shrink-0 items-center gap-3 border-b border-emerald-100/60 bg-gradient-to-r from-emerald-50/80 via-emerald-50/30 to-white px-4 py-3 sm:px-6">
@@ -839,20 +839,20 @@ export function CaretakerDetailsModal({
 
               {workTab === 'open' ? (
                 shownTodo.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-neutral-200 py-10 text-center text-sm text-neutral-400">
+                  <p key={workTab} className="anim-page rounded-xl border border-dashed border-neutral-200 py-10 text-center text-sm text-neutral-400">
                     {t('noActiveTasks')}
                   </p>
                 ) : (
-                  <ul className="space-y-2">
+                  <ul key="open" className="anim-page space-y-2">
                     {shownTodo.map((it) => (it.kind === 'task' ? renderOpenTask(it.task) : renderPen(it.work)))}
                   </ul>
                 )
               ) : doneItems.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-neutral-200 py-10 text-center text-sm text-neutral-400">
+                <p key={workTab} className="anim-page rounded-xl border border-dashed border-neutral-200 py-10 text-center text-sm text-neutral-400">
                   {t('noCompletedTasks')}
                 </p>
               ) : (
-                <div data-testid="details-history">
+                <div key="history" data-testid="details-history" className="anim-page">
                   <ul className="space-y-2">
                     {shownHistory.map((it) => (it.kind === 'task' ? renderDoneTask(it.task) : renderPen(it.work)))}
                   </ul>

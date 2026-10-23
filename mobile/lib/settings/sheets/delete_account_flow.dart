@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/api_exception.dart';
@@ -17,11 +18,13 @@ import '../../state/auth_controller.dart';
 Future<void> openDeleteAccountFlow(BuildContext context) async {
   final proceed = await showDialog<bool>(
     context: context,
+    animationStyle: dialogAnimation,
     builder: (_) => const _DeleteAccountWarning(),
   );
   if (proceed != true || !context.mounted) return;
   await showDialog<void>(
     context: context,
+    animationStyle: dialogAnimation,
     barrierDismissible: false,
     builder: (_) => const _DeleteAccountCode(),
   );

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../shared/widgets/rise_in.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -131,22 +132,22 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
               onRegister: _register,
             ),
             if (_tab == _Tab.sows)
-              _SowsSection(
+              RiseIn(key: const ValueKey('sows'), child: _SowsSection(
                 controller: sows,
                 search: _search,
                 query: _query,
                 onQuery: (v) => setState(() => _query = v),
                 statusTab: _statusTab,
                 onStatusTab: (t) => setState(() => _statusTab = t),
-              )
+              ))
             else
-              _BoarsSection(
+              RiseIn(key: const ValueKey('boars'), child: _BoarsSection(
                 controller: boars,
                 search: _search,
                 query: _query,
                 onQuery: (v) => setState(() => _query = v),
                 onOpenBoar: (id) => setState(() => _boarDetailId = id),
-              ),
+              )),
           ],
         ),
       ),
@@ -498,20 +499,30 @@ class _SowsSection extends StatelessWidget {
                   ),
                 )
               else
-                for (final sow in statusFiltered) ...[
-                  HighlightFrame(
-                    markKey: JustDone.sow(sow.id),
-                    child: SowListCard(
-                      sow: sow,
-                      breedings: c.breedings,
-                      careRecords: careRecords,
-                      careController: context.read<VaccinationController?>(),
-                      onOpenFullPlan: () => context.push('/care', extra: HealthVaccinationLaunch(sowId: sow.id)),
-                      onTap: () => context.push('/sow/${sow.id}', extra: sow),
-                    ),
+                // Switching tabs: the new list rises in (core/motion.dart).
+                RiseIn(
+                  key: ValueKey(statusTab),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (i, sow) in statusFiltered.indexed)
+                        RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        HighlightFrame(
+                          markKey: JustDone.sow(sow.id),
+                          child: SowListCard(
+                            sow: sow,
+                            breedings: c.breedings,
+                            careRecords: careRecords,
+                            careController: context.read<VaccinationController?>(),
+                            onOpenFullPlan: () => context.push('/care', extra: HealthVaccinationLaunch(sowId: sow.id)),
+                            onTap: () => context.push('/sow/${sow.id}', extra: sow),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        ])),
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                ],
+                ),
               if (isOwner && archived.isNotEmpty)
                 _ArchivedSowsSection(controller: c, query: query),
             ],
@@ -670,13 +681,14 @@ class _BoarsSection extends StatelessWidget {
                   ),
                 )
               else
-                for (final boar in active) ...[
+                for (final (i, boar) in active.indexed)
+                  RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   HighlightFrame(
                     markKey: JustDone.boar(boar.id),
                     child: BoarListCard(boar: boar, onTap: () => onOpenBoar(boar.id)),
                   ),
                   const SizedBox(height: 12),
-                ],
+                  ])),
               if (isOwner && archived.isNotEmpty)
                 _ArchivedBoarsSection(
                   controller: c,

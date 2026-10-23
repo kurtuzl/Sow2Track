@@ -304,7 +304,7 @@ export function SowManagementPage() {
       {/* Stat cards — same look as the Tasks page's. */}
       <div className="px-6 pb-1 pt-5">
         {activeTab === 'sows' ? (
-          <div data-testid="sow-stats" className="grid grid-cols-2 gap-4 lg:grid-cols-4 xl:grid-cols-5">
+          <div data-testid="sow-stats" className="anim-page grid grid-cols-2 gap-4 lg:grid-cols-4 xl:grid-cols-5">
           <div className="rounded-xl border-2 border-emerald-200 bg-emerald-50 p-3">
             <div className="text-2xl font-bold text-emerald-700">{sowCounts.inGestation}</div>
             <div className="mt-1 text-sm font-semibold text-emerald-700">{t('inGestation')}</div>
@@ -332,7 +332,7 @@ export function SowManagementPage() {
           </div>
           </div>
         ) : (
-          <div data-testid="boar-stats" className="grid grid-cols-2 gap-4 lg:grid-cols-4 xl:grid-cols-5">
+          <div data-testid="boar-stats" className="anim-page grid grid-cols-2 gap-4 lg:grid-cols-4 xl:grid-cols-5">
           <div className="rounded-xl border-2 border-teal-200 bg-teal-50 p-3">
             <div className="flex items-start justify-between gap-2">
               <div className="text-2xl font-bold text-teal-700">{activeBoars.length}</div>
@@ -376,7 +376,7 @@ export function SowManagementPage() {
 
         {/* ── SOWS TAB ── */}
         {status === 'ready' && activeTab === 'sows' && (
-          <>
+          <div className="anim-page">
             {sows.length === 0 ? (
               <div className="py-12 text-center">
                 <p className="text-sm font-medium text-neutral-900">
@@ -452,7 +452,7 @@ export function SowManagementPage() {
                 </div>
 
                 {statusFilteredSows.length > 0 ? (
-                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                  <div className="anim-list grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
                     {statusFilteredSows.map((sow) => (
                       <div key={sow.id} data-sow-id={sow.id} className="rounded-2xl">
                         <SowCard
@@ -531,12 +531,12 @@ export function SowManagementPage() {
                 )}
               </div>
             )}
-          </>
+          </div>
         )}
 
         {/* ── BOARS TAB ── */}
         {status === 'ready' && activeTab === 'boars' && (
-          <>
+          <div className="anim-page">
             {boars.length === 0 ? (
               <div className="py-12 text-center">
                 <p className="text-sm font-medium text-neutral-900">
@@ -556,7 +556,7 @@ export function SowManagementPage() {
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                <div className="anim-list grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
                   {filteredBoars.map((boar) => (
                     <div key={boar.id} data-boar-id={boar.id} className="rounded-2xl">
                       <BoarCard boar={boar} breedings={breedings} />
@@ -617,7 +617,7 @@ export function SowManagementPage() {
                 )}
               </div>
             )}
-          </>
+          </div>
         )}
       </div>
 

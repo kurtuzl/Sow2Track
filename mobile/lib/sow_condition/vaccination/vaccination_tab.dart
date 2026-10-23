@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../shared/widgets/rise_in.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -1438,13 +1439,17 @@ class _VaccinationTabState extends State<VaccinationTab> {
           children: cycleParts,
         ),
       if (planParts.isNotEmpty)
-        _Block(
-          key: const Key('vaxBlockPlan'),
-          title: viewingCycleLabel == null
-              ? context.t('vaxCarePlanTitleNoCycle')
-              : context.t('vaxCarePlanTitle', {'cycle': viewingCycleLabel}),
-          flush: true,
-          children: planParts,
+        // Another sow or cycle: its plan rises in (core/motion.dart).
+        RiseIn(
+          key: ValueKey('$_selectedSowId-$_cycleId'),
+          child: _Block(
+            key: const Key('vaxBlockPlan'),
+            title: viewingCycleLabel == null
+                ? context.t('vaxCarePlanTitleNoCycle')
+                : context.t('vaxCarePlanTitle', {'cycle': viewingCycleLabel}),
+            flush: true,
+            children: planParts,
+          ),
         ),
     ];
 

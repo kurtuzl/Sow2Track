@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
+import 'motion.dart';
 
 /// Corner radii from the prototype: `rounded-xl` inputs/buttons, `rounded-2xl`
 /// cards and sheets.
@@ -30,6 +31,14 @@ abstract final class Sow2TrackTheme {
     );
 
     return base.copyWith(
+      // A new page fades in and rises a little — the same calm motion as the
+      // login screens and the website (core/motion.dart).
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: CalmPageTransitionsBuilder(),
+          TargetPlatform.iOS: CalmPageTransitionsBuilder(),
+        },
+      ),
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.white,
         foregroundColor: AppColors.neutral900,

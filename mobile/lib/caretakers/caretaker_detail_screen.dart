@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../core/motion.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -513,6 +514,7 @@ class _CaretakerDetailScreenState extends State<CaretakerDetailScreen> {
   Future<void> _remove(BuildContext context, Caretaker caretaker, {required int openTasks, required int farrowings}) async {
     final confirmed = await showDialog<bool>(
       context: context,
+      animationStyle: dialogAnimation,
       barrierColor: Colors.black.withValues(alpha: 0.6),
       builder: (_) => _RemoveDialog(caretaker: caretaker, openTasks: openTasks, farrowings: farrowings),
     );

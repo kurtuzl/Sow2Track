@@ -60,14 +60,14 @@ export function DeleteWithCodeModal({
   const matches = input.trim().toUpperCase() === code && (!passwordLabel || password.length > 0)
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4 anim-fade">
       {/* Title on top and the buttons at the bottom always stay in view;
           only the middle scrolls (thin scrollbar) on a short screen. */}
       <div
         role="dialog"
         aria-modal="true"
         data-testid="delete-with-code"
-        className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl"
+        className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl anim-pop"
       >
         <div
           data-testid="delete-with-code-body"

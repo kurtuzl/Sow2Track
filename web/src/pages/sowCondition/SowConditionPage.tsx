@@ -566,7 +566,7 @@ export function SowConditionPage() {
 
       <div className="px-8 py-6">
         {status === 'ready' && (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+          <div key={`${stageTab}-${filter}`} className="anim-page anim-list grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
             {filteredData.length === 0 ? (
               <div className="rounded-2xl border border-neutral-100 bg-white py-12 text-center">
                 <HealthIcon className="mx-auto mb-4 size-16 text-neutral-300" />
@@ -1037,7 +1037,7 @@ export function SowConditionPage() {
       {/* Every sign of a card's latest check. */}
       {signsFor && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 anim-fade"
           onClick={() => setSignsFor(null)}
         >
           <div
@@ -1045,7 +1045,7 @@ export function SowConditionPage() {
             aria-modal="true"
             data-testid="health-signs-modal"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-2xl"
+            className="w-full max-w-sm overflow-hidden rounded-2xl bg-white shadow-2xl anim-pop"
           >
             <div className="flex items-start justify-between gap-3 border-b border-neutral-100 px-5 py-4">
               <div className="min-w-0">

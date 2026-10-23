@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../shared/widgets/rise_in.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -478,13 +479,17 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
       );
     }
 
-    return Padding(
+    // Switching stage or risk: the new list rises in (core/motion.dart).
+    return RiseIn(
+      key: ValueKey('$_stage-$_filter'),
+      child: Padding(
       padding: EdgeInsets.fromLTRB(16, header.isEmpty ? 16 : 12, 16, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           ...header,
-          for (var i = 0; i < rows.length; i++) ...[
+          for (var i = 0; i < rows.length; i++)
+            RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (i != 0) const SizedBox(height: 16),
             if (grouped && (i == 0 || waiting(rows[i - 1]) != waiting(rows[i])))
               NotInGestationGroupHeader(
@@ -514,9 +519,9 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
                 onPlanCheck: _planAction(rows[i]),
               ),
             ),
-          ],
+          ])),
         ],
       ),
-    );
+    ));
   }
 }

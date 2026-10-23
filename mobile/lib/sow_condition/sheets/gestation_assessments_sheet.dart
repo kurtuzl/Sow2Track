@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
@@ -24,6 +25,7 @@ Future<void> openGestationAssessmentsSheet(
 }) {
   return showModalBottomSheet<void>(
     context: context,
+    sheetAnimationStyle: sheetAnimation,
     isScrollControlled: true,
     backgroundColor: AppColors.white,
     barrierColor: Colors.black.withValues(alpha: 0.6),

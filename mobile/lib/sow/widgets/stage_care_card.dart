@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/care_summary.dart';
@@ -453,6 +454,7 @@ Future<void> openCareRecordsSheet(
 }) {
   return showModalBottomSheet<void>(
     context: context,
+    sheetAnimationStyle: sheetAnimation,
     isScrollControlled: true,
     backgroundColor: AppColors.white,
     barrierColor: Colors.black.withValues(alpha: 0.6),

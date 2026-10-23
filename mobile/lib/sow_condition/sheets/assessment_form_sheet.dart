@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/app_colors.dart';
@@ -127,6 +128,7 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
     if (_photoLoading || _photos.length >= _maxPhotos) return;
     final source = await showModalBottomSheet<ImageSource>(
       context: context,
+      sheetAnimationStyle: sheetAnimation,
       backgroundColor: AppColors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),

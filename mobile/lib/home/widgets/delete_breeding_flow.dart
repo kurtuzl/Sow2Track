@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion.dart';
 import 'package:provider/provider.dart';
 
 import '../../breeding/sheets/pregnancy_lost_sheet.dart';
@@ -75,6 +76,7 @@ Future<void> deleteBreedingFromCard(BuildContext context, Breeding b) async {
     ];
     final ok = await showDialog<bool>(
       context: context,
+      animationStyle: dialogAnimation,
       builder: (_) => _QuickDeleteDialog(summary: summary, also: also),
     );
     choice = ok == true ? DeleteChoice.delete : DeleteChoice.cancel;

@@ -20,8 +20,8 @@ export function AssessmentViewModal({ assessment, onClose, onChanged }: Props) {
   const cfg = RISK_STYLES[assessment.riskLevel]
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 anim-fade">
+      <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl anim-pop">
         {/* The sow + her result, always visible while the content scrolls. */}
         <div className="flex flex-shrink-0 items-center justify-between gap-3 px-5 pb-3 pt-4">
           <div className="flex min-w-0 items-center gap-2">

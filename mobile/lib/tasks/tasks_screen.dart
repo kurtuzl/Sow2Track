@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../shared/widgets/rise_in.dart';
 
 import '../sow_condition/vaccination/record_done_sheet.dart';
 
@@ -674,7 +675,8 @@ class _TasksScreenState extends State<TasksScreen> {
                 _setFilter(_filter == f ? _Filter.all : f);
               },
             ),
-            _body(c, work),
+            // Switching tabs: the new list rises in (core/motion.dart).
+            RiseIn(key: ValueKey('$_filter-$_categoryFilter'), child: _body(c, work)),
           ],
         ),
       ),
@@ -817,7 +819,8 @@ class _TasksScreenState extends State<TasksScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (final (_, item) in indexed)
+          for (final (i, (_, item)) in indexed.indexed)
+            RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (item.work case final w?) ...[
               KeyedSubtree(
                 key: w.id == _highlightedTaskId ? _highlightedTaskKey : null,
@@ -931,6 +934,7 @@ class _TasksScreenState extends State<TasksScreen> {
               ),
               const SizedBox(height: 12),
             ],
+            ])),
         ],
       ),
     );

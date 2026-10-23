@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import '../shared/widgets/rise_in.dart';
 import 'package:intl/intl.dart';
 
 import '../core/app_colors.dart';
@@ -1034,6 +1035,7 @@ class _NotificationListViewState extends State<NotificationListView> {
           ];
     final now = DateTime.now();
     final children = <Widget>[];
+    var shownRows = 0;
     for (final g in NotifGroup.values) {
       final items = shown.where((n) => notificationGroup(n, now) == g).toList();
       if (items.isEmpty) continue;
@@ -1063,7 +1065,11 @@ class _NotificationListViewState extends State<NotificationListView> {
         }
         final group = groups[i];
         final withDate = g == NotifGroup.earlier;
-        children.add(widget.rowBuilder(group.lead, withDate));
+        // The first rows rise in one after another when the list shows
+        // (core/motion.dart); later rows just appear.
+        final row = widget.rowBuilder(group.lead, withDate);
+        children.add(shownRows < 10 ? RiseIn(delay: listStep(shownRows), child: row) : row);
+        shownRows++;
         if (group.rest.isEmpty) continue;
         if (_open.contains(group.lead.id)) {
           children.add(
@@ -1222,7 +1228,10 @@ class _NotificationListViewState extends State<NotificationListView> {
             ),
           ),
         Flexible(
-          child: children.isEmpty
+          // Switching tabs: the new list rises in (core/motion.dart).
+          child: RiseIn(
+            key: ValueKey('${_tab.name}-${_byName?.name ?? ''}'),
+            child: children.isEmpty
               ? Center(
                   child: Text(
                     context.t('notifTabEmpty'),
@@ -1242,6 +1251,7 @@ class _NotificationListViewState extends State<NotificationListView> {
                     children: children,
                   ),
                 ),
+          ),
         ),
       ],
     );

@@ -1229,7 +1229,7 @@ export function CalendarPage() {
                           <p className="mt-1 text-xs text-neutral-400">{t('tryChangingFilter')}</p>
                         </div>
                       ) : (
-                        <div className="space-y-2 px-4 py-4">
+                        <div className="anim-list space-y-2 px-4 py-4">
                           {getEventsForDate(selectedDayStr).map((event) => (
                             <CalendarEventCard
                               key={event.id}
@@ -1246,7 +1246,7 @@ export function CalendarPage() {
                         <p className="mt-1 text-xs text-neutral-400">{t('tryChangingFilter')}</p>
                       </div>
                     ) : (
-                      <div className="space-y-4 px-4 py-4">
+                      <div className="anim-list space-y-4 px-4 py-4">
                         {visibleSidebarDates.map((dateStr) => {
                           const events = groupedSidebar[dateStr]
                           return (

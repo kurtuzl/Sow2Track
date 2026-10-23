@@ -53,13 +53,13 @@ export function ConfirmDialog({
   const t = TONE[tone]
   return (
     <div
-      className={`fixed inset-0 ${layer === 70 ? 'z-[70]' : 'z-[60]'} flex items-center justify-center bg-black/60 p-4`}
+      className={`fixed inset-0 ${layer === 70 ? 'z-[70]' : 'z-[60]'} flex items-center justify-center bg-black/60 p-4 anim-fade`}
     >
       <div
         role="dialog"
         aria-modal="true"
         data-testid={testId}
-        className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-6 text-left shadow-xl"
+        className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-6 text-left shadow-xl anim-pop"
       >
         <div className="flex items-start gap-3">
           <div className={`flex size-10 flex-shrink-0 items-center justify-center rounded-full ${t.circle}`}>

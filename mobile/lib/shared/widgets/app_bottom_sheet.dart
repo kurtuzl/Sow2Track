@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion.dart';
 
 import '../../core/app_colors.dart';
 import 'lucide_icons.dart';
@@ -12,6 +13,7 @@ Future<T?> showAppBottomSheet<T>(
 }) {
   return showModalBottomSheet<T>(
     context: context,
+    sheetAnimationStyle: sheetAnimation,
     isScrollControlled: true,
     backgroundColor: AppColors.white,
     barrierColor: Colors.black.withValues(alpha: 0.5),

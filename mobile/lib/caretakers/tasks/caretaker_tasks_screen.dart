@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../../shared/widgets/rise_in.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
@@ -493,7 +494,8 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
                 setState(() => _filter = _filter == f ? _Filter.all : f);
               },
             ),
-            _body(c, pen),
+            // Switching tabs: the new list rises in (core/motion.dart).
+            RiseIn(key: ValueKey(_filter), child: _body(c, pen)),
           ],
         ),
       ),
@@ -530,7 +532,8 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Her pen cleaning / pen move — I farrow her, so it's mine.
-          for (final w in penWork) ...[
+          for (final (i, w) in penWork.indexed)
+            RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             OwnerWorkCard(
               key: Key('caretakerPenWork-${w.record.id}'),
               work: w,
@@ -541,8 +544,9 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
               onRecordHeat: () {},
             ),
             const SizedBox(height: 12),
-          ],
-          for (final task in tasks) ...[
+            ])),
+          for (final (i, task) in tasks.indexed)
+            RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             KeyedSubtree(
               key: task.id == _highlightedTaskId ? _highlightedTaskKey : null,
               child: AnimatedContainer(
@@ -588,7 +592,7 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
               ),
             ),
             const SizedBox(height: 12),
-          ],
+            ])),
         ],
       ),
     );

@@ -16,7 +16,7 @@ const rise = (step: number) => ({ animationDelay: `${120 + step * 40}ms` })
 export function AboutModal({ onClose }: AboutModalProps) {
   const { t } = useLanguage()
   return (
-    <Modal open onClose={onClose} title={t('aboutTitle')} animated>
+    <Modal open onClose={onClose} title={t('aboutTitle')}>
       <div className="space-y-5 p-6">
         <div className="text-center">
           <div className="guide-rise mb-4 flex justify-center" style={rise(0)}>

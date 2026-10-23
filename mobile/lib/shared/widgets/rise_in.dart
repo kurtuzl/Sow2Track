@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
-/// The login screens' calm easing (Web's `--auth-ease`).
-const calmEase = Cubic(0.2, 0.8, 0.2, 1);
+import '../../core/motion.dart';
+
+export '../../core/motion.dart' show calmEase, listStep;
 
 /// Fades [child] in while it rises 6 px, after [delay] — rows of a sheet or
 /// a guide come in one after another. Only fades when the phone's
@@ -23,16 +26,23 @@ class _RiseInState extends State<RiseIn> with SingleTickerProviderStateMixin {
   );
   late final Animation<double> _t = CurvedAnimation(parent: _controller, curve: calmEase);
 
+  Timer? _wait;
+
   @override
   void initState() {
     super.initState();
-    Future<void>.delayed(widget.delay, () {
-      if (mounted) _controller.forward();
-    });
+    if (widget.delay == Duration.zero) {
+      _controller.forward();
+    } else {
+      _wait = Timer(widget.delay, () {
+        if (mounted) _controller.forward();
+      });
+    }
   }
 
   @override
   void dispose() {
+    _wait?.cancel();
     _controller.dispose();
     super.dispose();
   }
@@ -40,16 +50,18 @@ class _RiseInState extends State<RiseIn> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    return AnimatedBuilder(
-      animation: _t,
-      builder: (context, child) => Opacity(
-        opacity: _t.value,
-        child: Transform.translate(
+    // The same widgets from start to end, so nothing inside is rebuilt when
+    // it finishes; FadeTransition draws no fade layer once fully shown.
+    return FadeTransition(
+      opacity: _t,
+      child: AnimatedBuilder(
+        animation: _t,
+        builder: (context, child) => Transform.translate(
           offset: Offset(0, still ? 0 : 6 * (1 - _t.value)),
           child: child,
         ),
+        child: widget.child,
       ),
-      child: widget.child,
     );
   }
 }

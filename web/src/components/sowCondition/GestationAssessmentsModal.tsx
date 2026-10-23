@@ -50,8 +50,8 @@ export function GestationAssessmentsModal({
         : { labelKey: 'inGestation', cls: 'bg-emerald-50 text-emerald-700' }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 anim-fade">
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl bg-white shadow-2xl anim-pop">
         {/* Header */}
         <div className="flex flex-shrink-0 items-start justify-between border-b border-neutral-200 px-6 py-4">
           <div>

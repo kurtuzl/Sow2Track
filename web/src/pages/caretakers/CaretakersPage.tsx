@@ -338,7 +338,7 @@ export function CaretakersPage() {
                     <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
                       {t('pendingInvitationsTitle')}
                     </h3>
-                    <div className="space-y-3">
+                    <div className="anim-list space-y-3">
                       {pending.map((caretaker) => (
                         <div key={caretaker.id} data-caretaker-id={caretaker.id} className="rounded-2xl">
                           <PendingInvitationCard
@@ -359,7 +359,7 @@ export function CaretakersPage() {
                     <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-neutral-500">
                       {t('leaveRequestsTitle')}
                     </h3>
-                    <div className="space-y-3">
+                    <div className="anim-list space-y-3">
                       {leaveRequests.map((caretaker) => (
                         <LeaveRequestCard
                           key={caretaker.id}
@@ -391,7 +391,7 @@ export function CaretakersPage() {
                   <p className="text-neutral-500">{t('noActiveCaretakers')}</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                <div className="anim-list grid grid-cols-1 gap-4 xl:grid-cols-2">
                   {active.map((caretaker) => (
                     <TeamMemberCard
                       key={caretaker.id}

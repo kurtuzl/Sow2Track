@@ -784,7 +784,7 @@ export function TasksPage() {
 
         {status === 'ready' &&
           (listItems.length === 0 ? (
-            <div className="rounded-2xl bg-white py-12 text-center">
+            <div key={`empty-${filter}-${categoryFilter}`} className="anim-page rounded-2xl bg-white py-12 text-center">
               <CheckCircle2 className="mx-auto mb-4 size-16 text-neutral-300" />
               <p className="mb-2 font-semibold text-neutral-900">
                 {filter === 'completed'
@@ -810,7 +810,7 @@ export function TasksPage() {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            <div key={`list-${filter}-${categoryFilter}`} className="anim-page anim-list grid grid-cols-1 gap-3 lg:grid-cols-2">
               {listItems.map(({ task, work: w }) => {
                 if (w) {
                   return (

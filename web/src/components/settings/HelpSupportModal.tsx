@@ -24,7 +24,7 @@ export function HelpSupportModal({ onClose }: HelpSupportModalProps) {
   if (showGuide) return <UserGuideModal onBack={() => setShowGuide(false)} onClose={onClose} />
 
   return (
-    <Modal open onClose={onClose} title={t('helpSupportTitle')} animated>
+    <Modal open onClose={onClose} title={t('helpSupportTitle')}>
       <div className="space-y-3 p-6">
         <p className="guide-rise rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900" style={rise(0)}>
           {t('helpIntro')}

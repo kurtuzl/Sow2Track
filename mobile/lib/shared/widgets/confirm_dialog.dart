@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion.dart';
 
 import '../../core/app_colors.dart';
 import 'lucide_icons.dart';
@@ -19,6 +20,7 @@ Future<bool> showConfirmDialog(
 }) async {
   final result = await showDialog<bool>(
     context: context,
+    animationStyle: dialogAnimation,
     barrierColor: Colors.black.withValues(alpha: 0.6),
     builder: (dialogContext) => Dialog(
       backgroundColor: AppColors.white,

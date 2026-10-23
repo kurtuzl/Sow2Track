@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../shared/widgets/rise_in.dart';
 
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
@@ -50,7 +51,8 @@ class AwaitingConfirmationSection extends StatelessWidget {
             ),
           )
         else
-          for (final b in pending) ...[
+          for (final (i, b) in pending.indexed)
+            RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             HighlightFrame(
               key: b.sowId == highlight?.highlightSowId ? ObjectKey(highlight) : null,
               on: b.sowId == highlight?.highlightSowId,
@@ -58,7 +60,7 @@ class AwaitingConfirmationSection extends StatelessWidget {
               child: AwaitingConfirmationCard(key: ValueKey('awaiting-${b.id}'), breeding: b),
             ),
             const SizedBox(height: 12),
-          ],
+            ])),
       ],
     );
   }

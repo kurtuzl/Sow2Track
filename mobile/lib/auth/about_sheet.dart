@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/motion.dart';
 
 import '../core/app_colors.dart';
 import '../i18n/t.dart';
@@ -65,6 +66,7 @@ Future<void> showAboutSow2TrackSheet(
 }) {
   return showModalBottomSheet<void>(
     context: context,
+    sheetAnimationStyle: sheetAnimation,
     isScrollControlled: true,
     backgroundColor: AppColors.white,
     barrierColor: Colors.black.withValues(alpha: 0.4),

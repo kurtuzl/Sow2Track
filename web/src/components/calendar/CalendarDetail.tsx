@@ -44,12 +44,12 @@ export function CalendarDetail({
   onClose: () => void
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 anim-fade">
       <div
         role="dialog"
         aria-modal="true"
         data-testid="calendar-detail"
-        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl anim-pop"
       >
         <div className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-neutral-100 px-6 py-4">
           <div className="flex min-w-0 items-center gap-3">

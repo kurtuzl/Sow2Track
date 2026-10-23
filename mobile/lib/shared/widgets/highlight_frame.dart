@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'rise_in.dart';
 
 import '../../core/app_colors.dart';
+import '../../core/motion.dart';
 
 /// "This is what you just did": after a save, the card(s) it made or moved
 /// are marked here by key (e.g. `sow:<id>`) with a small tag ("✓ Just
@@ -126,7 +128,8 @@ class _HighlightFrameState extends State<HighlightFrame> {
   Widget build(BuildContext context) {
     final frame = AnimatedContainer(
       key: _lit ? const Key('highlightFrameLit') : null,
-      duration: const Duration(milliseconds: 250),
+      duration: motionMedium,
+      curve: calmEase,
       foregroundDecoration: BoxDecoration(
         borderRadius: BorderRadius.circular(widget.radius),
         border: Border.all(color: _lit ? AppColors.emerald500 : Colors.transparent, width: 2),
@@ -134,29 +137,34 @@ class _HighlightFrameState extends State<HighlightFrame> {
       child: widget.child,
     );
     final tag = _lit ? _tag : null;
-    if (tag == null) return frame;
+    // Always the same Stack, so the card inside is never rebuilt when the
+    // tag comes or goes (a half-typed note stays).
     return Stack(
       clipBehavior: Clip.none,
       children: [
         frame,
-        Positioned(
-          top: -9,
-          right: 12,
-          child: IgnorePointer(
-            child: Container(
-              key: const Key('justDoneTag'),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: AppColors.emerald600,
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                tag,
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.white),
+        if (tag != null)
+          Positioned(
+            top: -9,
+            right: 12,
+            child: IgnorePointer(
+              // The tag pops in (core/motion.dart).
+              child: RiseIn(
+                child: Container(
+                  key: const Key('justDoneTag'),
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.emerald600,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    tag,
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.white),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
       ],
     );
   }

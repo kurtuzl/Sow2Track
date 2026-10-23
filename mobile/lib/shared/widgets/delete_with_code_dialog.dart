@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/confirmation_code.dart';
@@ -27,6 +28,7 @@ Future<DeleteChoice> showDeleteWithCodeDialog(
 }) async {
   final choice = await showDialog<DeleteChoice>(
     context: context,
+    animationStyle: dialogAnimation,
     builder: (_) => _DeleteWithCodeDialog(
       title: title,
       summary: summary,

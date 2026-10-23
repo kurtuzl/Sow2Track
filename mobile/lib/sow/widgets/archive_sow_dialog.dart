@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion.dart';
 
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
@@ -21,6 +22,7 @@ String archiveReasonKey(String reason) => switch (reason) {
 Future<String?> showArchiveSowDialog(BuildContext context, {String? warning}) {
   return showDialog<String>(
     context: context,
+    animationStyle: dialogAnimation,
     builder: (_) => _ArchiveSowDialog(warning: warning),
   );
 }

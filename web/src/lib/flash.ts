@@ -2,10 +2,12 @@
  *  for" (after "View all sows", or a plan opened from Tasks), or "this is
  *  what you just did" (after a save, with a tag like "✓ Just added").
  *  Written out here so Tailwind keeps these classes. */
-const FLASH_CLASSES = ['ring-2', 'ring-emerald-500', 'ring-offset-2', 'rounded-2xl']
+// The outline fades in with a small "here it is" pulse and the tag pops in
+// — the app's calm motion (index.css).
+const FLASH_CLASSES = ['ring-2', 'ring-emerald-500', 'ring-offset-2', 'rounded-2xl', 'anim-flash']
 const TAG_CLASSES = [
   'pointer-events-none', 'absolute', '-top-2.5', 'right-3', 'z-10', 'rounded-full', 'bg-emerald-600',
-  'px-2', 'py-0.5', 'text-xs', 'font-semibold', 'text-white', 'shadow-sm',
+  'px-2', 'py-0.5', 'text-xs', 'font-semibold', 'text-white', 'shadow-sm', 'anim-pop',
 ]
 
 /** How long the outline (and its tag) stays on. */

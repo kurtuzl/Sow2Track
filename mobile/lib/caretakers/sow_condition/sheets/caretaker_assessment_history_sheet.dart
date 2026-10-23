@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/motion.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/assessment_rules.dart';
@@ -38,6 +39,7 @@ Future<void> openCaretakerAssessmentHistorySheet(
 }) {
   return showModalBottomSheet<void>(
     context: context,
+    sheetAnimationStyle: sheetAnimation,
     isScrollControlled: true,
     backgroundColor: AppColors.white,
     barrierColor: Colors.black.withValues(alpha: 0.5),

@@ -192,7 +192,7 @@ export function NotificationPanel({
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto">
+      <div key={`${tab}-${byName?.name ?? ''}`} className="anim-page flex-1 overflow-y-auto">
         {status === 'loading' && notifications.length === 0 ? (
           <div className="flex items-center justify-center py-10 text-sm text-neutral-400">…</div>
         ) : status === 'error' ? (
@@ -213,7 +213,7 @@ export function NotificationPanel({
               <h3 className="px-4 pb-1 pt-3 text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
                 {t(GROUP_KEY[g])}
               </h3>
-              <div className="divide-y divide-neutral-100">{items.map((group) => groupRows(group, g))}</div>
+              <div className="anim-list divide-y divide-neutral-100">{items.map((group) => groupRows(group, g))}</div>
             </section>
           ))
         )}

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/motion.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
@@ -183,6 +184,7 @@ class CardSignsLine extends StatelessWidget {
     final cfg = riskStyle(assessment.riskLevel);
     showModalBottomSheet<void>(
       context: context,
+      sheetAnimationStyle: sheetAnimation,
       backgroundColor: AppColors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),

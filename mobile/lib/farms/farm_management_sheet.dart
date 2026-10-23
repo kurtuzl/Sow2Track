@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../core/motion.dart';
 
 import '../shared/widgets/lucide_icons.dart';
 
@@ -20,6 +21,7 @@ import '../shared/widgets/farm_icon.dart';
 Future<void> openFarmManagementSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
+    sheetAnimationStyle: sheetAnimation,
     isScrollControlled: true,
     backgroundColor: AppColors.white,
     barrierColor: Colors.black.withValues(alpha: 0.6),
@@ -217,6 +219,7 @@ class _FarmListView extends StatelessWidget {
   Future<void> _delete(BuildContext context, Farm farm) async {
     final ok = await showDialog<bool>(
       context: context,
+      animationStyle: dialogAnimation,
       barrierColor: Colors.black.withValues(alpha: 0.6),
       builder: (_) => const _FarmDeleteDialog(),
     );

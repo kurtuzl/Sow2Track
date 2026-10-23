@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/motion.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
@@ -25,6 +26,7 @@ Future<RemoveFarrowingChoice?> showRemoveFarrowingDialog(
   required int doneLitterCare,
 }) => showDialog<RemoveFarrowingChoice>(
   context: context,
+  animationStyle: dialogAnimation,
   barrierColor: Colors.black.withValues(alpha: 0.6),
   builder: (_) => _RemoveFarrowingDialog(breeding: breeding, doneLitterCare: doneLitterCare),
 );

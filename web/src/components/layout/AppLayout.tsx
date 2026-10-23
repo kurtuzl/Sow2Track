@@ -1,4 +1,4 @@
-import { Outlet } from 'react-router-dom'
+import { Outlet, useLocation } from 'react-router-dom'
 import { Sidebar } from './Sidebar'
 import { Topbar } from './Topbar'
 import { VerifyEmailBanner } from './VerifyEmailBanner'
@@ -10,6 +10,7 @@ import { useLanguage } from '../../hooks/useLanguage'
 export function AppLayout() {
   const { t } = useLanguage()
   const { status, currentFarmId, error, refresh } = useFarm()
+  const { pathname } = useLocation()
 
   return (
     <div className="flex h-screen overflow-hidden bg-neutral-100">
@@ -36,7 +37,10 @@ export function AppLayout() {
             // Remount every page when the active farm changes so each page
             // re-fetches its farm-specific data. The route stays the same.
             <div key={currentFarmId ?? 'no-farm'} className="min-h-full">
-              <Outlet />
+              {/* A new page fades in and rises a little (keyed by page). */}
+              <div key={pathname} className="anim-page min-h-full">
+                <Outlet />
+              </div>
             </div>
           )}
         </main>

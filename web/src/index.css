@@ -37,6 +37,39 @@
 .auth-pop-in { animation: auth-pop-in 0.45s var(--auth-ease) both }
 .auth-pop-out { animation: auth-pop-out 0.22s var(--auth-ease) both }
 .auth-tab-in { animation: auth-tab-in 0.3s var(--auth-ease) both }
+/* The whole app: the same calm motion as the login screens.
+   A page fades in and rises a little; a window's backdrop fades in and the
+   window pops in. */
+.anim-page { animation: auth-tab-in 0.3s var(--auth-ease) both }
+.anim-fade { animation: auth-fade-in 0.3s var(--auth-ease) both }
+.anim-pop { animation: auth-pop-in 0.45s var(--auth-ease) both }
+/* "This is what you just did": the card's outline comes with one small
+   pulse (lib/flash.ts); its "✓ Just added" tag pops in (.anim-pop). */
+@keyframes flash-pulse {
+  0% { transform: scale(1) }
+  40% { transform: scale(1.012) }
+  100% { transform: scale(1) }
+}
+.anim-flash { animation: flash-pulse 0.45s var(--auth-ease) both }
+/* Pressing a button gives it a small push. :where() keeps it the weakest
+   rule, so a button already placed with a transform (centred icons,
+   turned arrows) keeps its own. */
+@layer components {
+  :where(button:not(:disabled)):active { transform: scale(0.98) }
+}
+/* A list's rows rise in one after another when the list first shows (at
+   most 10 steps; later rows come with the 10th). Rows that stay on screen
+   never animate again — a refresh keeps them in place. */
+.anim-list > * { animation: auth-tab-in 0.3s var(--auth-ease) both }
+.anim-list > :nth-child(2) { animation-delay: 30ms }
+.anim-list > :nth-child(3) { animation-delay: 60ms }
+.anim-list > :nth-child(4) { animation-delay: 90ms }
+.anim-list > :nth-child(5) { animation-delay: 120ms }
+.anim-list > :nth-child(6) { animation-delay: 150ms }
+.anim-list > :nth-child(7) { animation-delay: 180ms }
+.anim-list > :nth-child(8) { animation-delay: 210ms }
+.anim-list > :nth-child(9) { animation-delay: 240ms }
+.anim-list > :nth-child(n + 10) { animation-delay: 270ms }
 /* Help & Support, About, User Guide: the same calm motion — rows rise in
    one after another (inline animation-delay); taps ease. */
 .guide-rise { animation: auth-tab-in 0.3s var(--auth-ease) both }
@@ -59,4 +92,6 @@
   .auth-shake, .auth-shake-b { animation: none }
   .guide-tap:active { transform: none }
   .guide-turn { transition: none }
+  .anim-flash { animation: none }
+  :where(button:not(:disabled)):active { transform: none }
 }

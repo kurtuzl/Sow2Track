@@ -138,7 +138,7 @@ void main() {
   testWidgets('Caretaker card → Create Task: no kind to pick; saved as a farm task', (tester) async {
     final api = await _open(tester);
     expect(find.byKey(const Key('taskKindPicker')), findsNothing);
-    expect(find.text('e.g. Clean the farrowing pen, fix the water line'), findsOneWidget);
+    expect(find.text('e.g. Weigh Sow 12, replace her ear tag'), findsOneWidget);
     await tester.enterText(find.byType(TextFormField).first, 'Wash pen 2');
     await tester.pump();
     await tester.ensureVisible(find.text('Create Task'));

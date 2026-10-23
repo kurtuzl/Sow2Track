@@ -1831,7 +1831,7 @@ const Map<String, Map<String, String>> kTranslations = {
     "kindFarmTasks": "Farm Tasks",
     "kindFarmTask": "Farm Task",
     "farmTaskTitlePlaceholder":
-        "e.g. Clean the farrowing pen, fix the water line",
+        "e.g. Weigh Sow 12, replace her ear tag",
     "kindHealthCheck": "Health Assessment",
     "kindHeatCheck": "Heat Check",
     "kindCare": "Care",
@@ -4842,7 +4842,7 @@ const Map<String, Map<String, String>> kTranslations = {
     "kindFarmTasks": "Gawain sa bukid",
     "kindFarmTask": "Gawain sa bukid",
     "farmTaskTitlePlaceholder":
-        "hal. Linisin ang kulungan ng panganganak, ayusin ang tubo ng tubig",
+        "hal. Timbangin si Sow 12, palitan ang ear tag niya",
     "kindHealthCheck": "Pagsusuri ng Kalusugan",
     "kindHeatCheck": "Heat Check",
     "kindCare": "Alaga",

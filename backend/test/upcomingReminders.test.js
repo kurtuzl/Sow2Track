@@ -136,3 +136,28 @@ test("the server's pop-up for a planned kind is data only, with the same key and
   const other = messageOf({ id: "n2", type: "sowAttention", data: {} }, { title: "t", body: "b" });
   assert.deepEqual(other.notification, { title: "t", body: "b" });
 });
+
+test("an Owner with several farms: each pop-up names its farm", () => {
+  const { withFarmName, farmLabelOf } = require("../src/utils/pushSender");
+  assert.equal(withFarmName("Farrowing today", "Green Valley Farm"), "Green Valley Farm · Farrowing today");
+  assert.equal(withFarmName("Farrowing today", null), "Farrowing today");
+
+  const farms = new Map([
+    ["two", [{ id: "f1", name: "Green Valley Farm" }, { id: "f2", name: "Hilltop" }]],
+    ["one", [{ id: "f9", name: "Only Farm" }]],
+  ]);
+  assert.equal(farmLabelOf({ farm_id: "f2" }, { uid: "two", forCaretaker: false }, farms), "Hilltop");
+  assert.equal(farmLabelOf({ farm_id: "f9" }, { uid: "one", forCaretaker: false }, farms), null); // one farm: no name
+  assert.equal(farmLabelOf({ farm_id: "f1" }, { uid: "two", forCaretaker: true }, farms), null); // caretakers: one farm
+
+  // The phone's own reminders carry the same title and their farm.
+  const now = ph("2026-10-23", "08:00");
+  const items = planTask({ title: "Feed", dueDate: "2026-10-23", dueTime: "23:00" }, SETTINGS, now, keys).map((i) => ({
+    ...i,
+    farmId: "f2",
+    farmName: "Hilltop",
+  }));
+  const [first] = finish(items, now, "en");
+  assert.ok(first.title.startsWith("Hilltop · "));
+  assert.equal(first.farmId, "f2");
+});

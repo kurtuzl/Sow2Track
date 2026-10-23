@@ -241,7 +241,17 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
   }
 
   /// A tapped pop-up: this person's 🔔 list, fresh (the new one on top).
-  void _openBellFromPush() {
+  /// A tapped pop-up from another of the Owner's farms switches to that farm
+  /// first, so its 🔔 list (which holds it) opens.
+  Future<void> _openBellFromPush(String? farmId) async {
+    final current = _farmController.currentFarmId;
+    if (farmId != null && current != null && farmId != current && !_authController.isCaretaker) {
+      try {
+        await _farmController.switchFarm(farmId);
+      } catch (_) {
+        // The farm is gone or archived — open this farm's bell instead.
+      }
+    }
     _refreshBell();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final caretaker = _authController.isCaretaker;

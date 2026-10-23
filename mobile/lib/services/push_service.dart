@@ -38,8 +38,12 @@ class PushService {
   static const _channelName = 'Sow2Track alerts';
   static const icon = 'ic_stat_notify';
 
-  VoidCallback? onOpen;
+  /// A pop-up was tapped; [farmId] = its farm when known (an Owner with
+  /// several farms is switched to it).
+  void Function(String? farmId)? onOpen;
   VoidCallback? onReceived;
+
+  static String? _farmOf(String? value) => value == null || value.isEmpty ? null : value;
 
   /// Whether the signed-in account is a caretaker (which reminders to plan).
   bool Function() isCaretaker = () => false;
@@ -59,7 +63,7 @@ class PushService {
     try {
       await _local.initialize(
         settings: const InitializationSettings(android: AndroidInitializationSettings(icon)),
-        onDidReceiveNotificationResponse: (_) => onOpen?.call(),
+        onDidReceiveNotificationResponse: (r) => onOpen?.call(_farmOf(r.payload)),
       );
       await _local
           .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
@@ -79,12 +83,15 @@ class PushService {
           _save(t);
         }))
         ..add(FirebaseMessaging.onMessage.listen(_showWhileOpen))
-        ..add(FirebaseMessaging.onMessageOpenedApp.listen((_) => onOpen?.call()));
+        ..add(FirebaseMessaging.onMessageOpenedApp.listen((m) => onOpen?.call(_farmOf(m.data['farmId'] as String?))));
       // Opened from a pop-up while the app was closed (the server's, or a
       // reminder this phone showed).
       final launch = await _local.getNotificationAppLaunchDetails();
-      if (await messaging.getInitialMessage() != null || (launch?.didNotificationLaunchApp ?? false)) {
-        onOpen?.call();
+      final initial = await messaging.getInitialMessage();
+      if (initial != null) {
+        onOpen?.call(_farmOf(initial.data['farmId'] as String?));
+      } else if (launch?.didNotificationLaunchApp ?? false) {
+        onOpen?.call(_farmOf(launch?.notificationResponse?.payload));
       }
       await planReminders(force: true);
     } catch (error) {
@@ -148,6 +155,7 @@ class PushService {
           icon: icon,
         ),
       ),
+      payload: message.data['farmId'] as String? ?? '',
     );
   }
 }

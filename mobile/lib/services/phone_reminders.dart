@@ -17,6 +17,7 @@ class UpcomingReminder {
     required this.title,
     required this.body,
     required this.sig,
+    this.farmId,
   });
 
   final String eventKey;
@@ -24,6 +25,9 @@ class UpcomingReminder {
   final String title;
   final String body;
   final String sig;
+
+  /// Its farm (an Owner with several farms): tapping it opens that farm.
+  final String? farmId;
 
   static UpcomingReminder? fromJson(Map<String, dynamic> json) {
     final at = DateTime.tryParse(json['at'] as String? ?? '');
@@ -35,6 +39,7 @@ class UpcomingReminder {
       title: json['title'] as String? ?? '',
       body: json['body'] as String? ?? '',
       sig: json['sig'] as String? ?? '',
+      farmId: json['farmId'] as String?,
     );
   }
 }
@@ -163,7 +168,7 @@ class PhoneReminders {
           scheduledDate: tz.TZDateTime.from(r.at.toUtc(), tz.UTC),
           notificationDetails: _details,
           androidScheduleMode: mode,
-          payload: r.eventKey,
+          payload: r.farmId ?? '',
         );
       }
       await prefs.setString(
@@ -240,7 +245,7 @@ class PhoneReminders {
       title: data['title'] as String?,
       body: data['body'] as String?,
       notificationDetails: _details,
-      payload: key,
+      payload: data['farmId'] as String? ?? '',
     );
     if (key.isNotEmpty) {
       planned[key] = PlannedReminder(now, sig);

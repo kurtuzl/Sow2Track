@@ -15,6 +15,7 @@ const { pool } = require("../config/postgres");
 const { findMyActiveCaretaker } = require("../utils/caretakerAccess");
 const { addDays, REMINDER_FROM_HOUR } = require("../utils/pregnancyCheck");
 const { pushTextFor } = require("../utils/pushText");
+const { withFarmName } = require("../utils/pushSender");
 const {
   daysBetween,
   reminderTriggerInstant,
@@ -173,8 +174,9 @@ const planCare = (plan, settings, now, keyOf) => {
     .map(({ type, when }) => ({ eventKey: keyOf(type), at: when, notification: { type, data } }));
 };
 
-/** What the phone gets: the moment, the pop-up text (as it will read then),
- *  and `sig` — the due date/time it was planned for, so a moved task's new
+/** What the phone gets: the moment, the pop-up text (as it will read then,
+ *  with the farm's name for an Owner with several farms), its farm, and
+ *  `sig` — the due date/time it was planned for, so a moved task's new
  *  reminder isn't mistaken for the old one. */
 const toReply = (item, lang) => {
   const data = item.notification.data || {};
@@ -186,9 +188,10 @@ const toReply = (item, lang) => {
     eventKey: item.eventKey,
     type: item.notification.type,
     at: new Date(item.at).toISOString(),
-    title,
+    title: withFarmName(title, item.farmName ?? null),
     body,
     sig: reminderSig(data),
+    farmId: item.farmId ?? null,
   };
 };
 
@@ -209,7 +212,57 @@ const languageOf = async (uid) => {
   return rows[0]?.language === "tl" ? "tl" : "en";
 };
 
-// GET /api/notifications/upcoming — the Owner's reminders ahead, this farm.
+/** One farm's reminders ahead for its Owner. */
+const ownerFarmItems = async (farmId, uid, settings, today, now, horizon) => {
+  const items = [];
+
+  const { rows: tasks } = await pool.query(
+    `SELECT id, title, due_date::text AS due_date, due_time, assigned_to
+     FROM tasks WHERE farm_id = $1 AND owner_id = $2 AND NOT completed
+       AND due_date BETWEEN $3::date AND $4::date`,
+    [farmId, uid, addDays(today, -1), horizon]
+  );
+  for (const row of tasks) {
+    const task = { title: row.title, dueDate: row.due_date, dueTime: row.due_time, completed: false };
+    items.push(
+      ...planTask(task, settings, now, {
+        // "Coming up" goes to whoever does it; the Owner still hears "overdue".
+        reminder: row.assigned_to ? null : `taskReminder_${row.id}`,
+        overdue: `taskOverdue_${row.id}`,
+      })
+    );
+  }
+
+  const { rows: breedings } = await pool.query(
+    `SELECT id, sow_number, expected_farrowing_date::text AS expected_farrowing_date
+     FROM breedings WHERE farm_id = $1 AND owner_id = $2 AND NOT completed AND pregnancy_status = 'confirmed'
+       AND farrowing_caretaker_id IS NULL`,
+    [farmId, uid]
+  );
+  for (const row of breedings) {
+    const breeding = { sowNumber: row.sow_number, expectedFarrowingDate: row.expected_farrowing_date };
+    items.push(...planFarrowing(breeding, row.id, settings, today, now, (suffix) => `farrowingReminder_${row.id}${suffix}`));
+  }
+
+  for (const row of await loadWaitingBreedings(farmId)) {
+    if (row.owner_id && row.owner_id !== uid) continue;
+    items.push(...planHeatChecks(row, settings, today, now, !row.has_heat_task));
+  }
+
+  const { rows: plans } = await pool.query(
+    OWNER_CARE_PLANS_SQL.replace("AND v.scheduled_date <= $3::date", "AND v.scheduled_date <= $4::date"),
+    [farmId, uid, today, horizon]
+  );
+  for (const row of plans) {
+    const plan = { id: row.id, name: row.name, category: row.category, sowNumber: row.sow_number, scheduledDate: row.scheduled_date };
+    items.push(...planCare(plan, settings, now, (type) => `${type}_${row.id}`));
+  }
+  return items;
+};
+
+// GET /api/notifications/upcoming — the Owner's reminders ahead, on every
+// farm they own (not archived): the phone shows them all on time, each
+// named with its farm when there are several.
 const listUpcomingReminders = async (req, res) => {
   try {
     const uid = req.user.uid;
@@ -217,48 +270,17 @@ const listUpcomingReminders = async (req, res) => {
     const now = Date.now();
     const today = manilaTodayString();
     const horizon = addDays(today, HORIZON_DAYS);
+
+    const { rows: farms } = await pool.query(
+      `SELECT id, farm_name FROM farms WHERE owner_id = $1 AND status <> 'archived' ORDER BY created_at`,
+      [uid]
+    );
+    const named = farms.length > 1;
     const items = [];
-
-    const { rows: tasks } = await pool.query(
-      `SELECT id, title, due_date::text AS due_date, due_time, assigned_to
-       FROM tasks WHERE farm_id = $1 AND owner_id = $2 AND NOT completed
-         AND due_date BETWEEN $3::date AND $4::date`,
-      [req.farmId, uid, addDays(today, -1), horizon]
-    );
-    for (const row of tasks) {
-      const task = { title: row.title, dueDate: row.due_date, dueTime: row.due_time, completed: false };
-      items.push(
-        ...planTask(task, settings, now, {
-          // "Coming up" goes to whoever does it; the Owner still hears "overdue".
-          reminder: row.assigned_to ? null : `taskReminder_${row.id}`,
-          overdue: `taskOverdue_${row.id}`,
-        })
-      );
-    }
-
-    const { rows: breedings } = await pool.query(
-      `SELECT id, sow_number, expected_farrowing_date::text AS expected_farrowing_date
-       FROM breedings WHERE farm_id = $1 AND owner_id = $2 AND NOT completed AND pregnancy_status = 'confirmed'
-         AND farrowing_caretaker_id IS NULL`,
-      [req.farmId, uid]
-    );
-    for (const row of breedings) {
-      const breeding = { sowNumber: row.sow_number, expectedFarrowingDate: row.expected_farrowing_date };
-      items.push(...planFarrowing(breeding, row.id, settings, today, now, (suffix) => `farrowingReminder_${row.id}${suffix}`));
-    }
-
-    for (const row of await loadWaitingBreedings(req.farmId)) {
-      if (row.owner_id && row.owner_id !== uid) continue;
-      items.push(...planHeatChecks(row, settings, today, now, !row.has_heat_task));
-    }
-
-    const { rows: plans } = await pool.query(
-      OWNER_CARE_PLANS_SQL.replace("AND v.scheduled_date <= $3::date", "AND v.scheduled_date <= $4::date"),
-      [req.farmId, uid, today, horizon]
-    );
-    for (const row of plans) {
-      const plan = { id: row.id, name: row.name, category: row.category, sowNumber: row.sow_number, scheduledDate: row.scheduled_date };
-      items.push(...planCare(plan, settings, now, (type) => `${type}_${row.id}`));
+    for (const farm of farms) {
+      for (const item of await ownerFarmItems(farm.id, uid, settings, today, now, horizon)) {
+        items.push({ ...item, farmId: farm.id, farmName: named ? farm.farm_name : null });
+      }
     }
 
     res.json({ success: true, reminders: finish(items, now, await languageOf(uid)) });

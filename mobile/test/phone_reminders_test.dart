@@ -53,6 +53,17 @@ void main() {
       'sig': '2026-10-25|',
     })!;
     expect(r.at, DateTime.utc(2026, 10, 24, 22));
+    expect(r.farmId, isNull);
+    // An Owner with several farms: its farm comes along (tapping opens it).
+    expect(
+      UpcomingReminder.fromJson({
+        'eventKey': 'careDue_v2',
+        'at': '2026-10-24T22:00:00.000Z',
+        'title': 'Hilltop · Vaccine due today',
+        'farmId': 'f2',
+      })!.farmId,
+      'f2',
+    );
     expect(UpcomingReminder.fromJson({'eventKey': '', 'at': 'x'}), isNull);
   });
 }

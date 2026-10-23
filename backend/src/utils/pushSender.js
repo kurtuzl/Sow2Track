@@ -87,7 +87,7 @@ const claimNew = async () => {
        LIMIT $2
        FOR UPDATE SKIP LOCKED
      )
-     RETURNING id, event_key, type, owner_id, caretaker_id, recipient_uid, task_id, sow_id, breeding_id,
+     RETURNING id, event_key, type, farm_id, owner_id, caretaker_id, recipient_uid, task_id, sow_id, breeding_id,
                health_assessment_id, data, created_at::text AS created_at`,
     [LOOKBACK_MINUTES, BATCH]
   );
@@ -126,10 +126,25 @@ const isCaretakerUpdate = (row, recipient) => {
 const mutedByOwner = (row, recipient, settings) =>
   settings?.caretakerActivity === false && isCaretakerUpdate(row, recipient);
 
+/** Pure: an Owner with 2+ farms sees which farm it's about —
+ *  "Green Valley Farm · Farrowing today". One farm (or none known): as is. */
+const withFarmName = (title, farmName) => (farmName ? `${farmName} · ${title}` : title);
+
+/** Pure: the farm name to show for this pop-up, or null — only for an Owner
+ *  with more than one farm (caretakers belong to one farm). */
+const farmLabelOf = (row, recipient, farmsByOwner) => {
+  if (recipient.forCaretaker || !row.farm_id) return null;
+  const farms = farmsByOwner.get(recipient.uid) ?? [];
+  if (farms.length < 2) return null;
+  return farms.find((f) => f.id === row.farm_id)?.name || null;
+};
+
 /** Pure: the FCM data the app needs to open the right screen. Strings only. */
 const dataOf = (row) => {
   const out = { notificationId: row.id, type: row.type };
   for (const [key, value] of [
+    // Tapping it opens this farm's 🔔 (an Owner with several farms).
+    ["farmId", row.farm_id],
     ["taskId", row.task_id],
     ["sowId", row.sow_id],
     ["breedingId", row.breeding_id],
@@ -185,13 +200,29 @@ const sendPendingPushes = async () => {
     settingsByUid.set(r.user_uid, r.notification_settings || {});
   }
 
+  // Owners' farms (not archived), to name the farm when they have several.
+  const ownerUids = [...new Set(jobs.filter((j) => !j.recipient.forCaretaker).map((j) => j.recipient.uid))];
+  const farmsByOwner = new Map();
+  if (ownerUids.length) {
+    const { rows: farmRows } = await pool.query(
+      `SELECT id, farm_name, owner_id FROM farms WHERE owner_id = ANY($1::text[]) AND status <> 'archived'`,
+      [ownerUids]
+    );
+    for (const f of farmRows) {
+      if (!farmsByOwner.has(f.owner_id)) farmsByOwner.set(f.owner_id, []);
+      farmsByOwner.get(f.owner_id).push({ id: f.id, name: f.farm_name });
+    }
+  }
+
   const dead = [];
   let sent = 0;
   for (const { row, recipient } of jobs) {
     const tokens = tokensByUid.get(recipient.uid);
     if (!tokens?.length) continue;
     if (mutedByOwner(row, recipient, settingsByUid.get(recipient.uid))) continue;
-    const { title, body } = pushTextFor(row, { lang: languageByUid.get(recipient.uid) });
+    const text = pushTextFor(row, { lang: languageByUid.get(recipient.uid) });
+    const title = withFarmName(text.title, farmLabelOf(row, recipient, farmsByOwner));
+    const { body } = text;
     const response = await getMessagingClient().sendEachForMulticast({ tokens, ...messageOf(row, { title, body }) });
     response.responses.forEach((r, i) => {
       if (r.success) sent += 1;
@@ -259,5 +290,7 @@ module.exports = {
   mutedByOwner,
   dataOf,
   messageOf,
+  withFarmName,
+  farmLabelOf,
   PHONE_PLANNED_TYPES,
 };

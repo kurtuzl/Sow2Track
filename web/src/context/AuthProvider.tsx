@@ -14,7 +14,7 @@ import {
 } from 'firebase/auth'
 import { auth } from '../lib/firebase'
 import { registerUser } from '../lib/api/auth'
-import { createUserProfile, updateMyProfile } from '../lib/api/users'
+import { createUserProfile, deleteMyAccount, updateMyProfile } from '../lib/api/users'
 import { AuthContext, type AuthContextValue, type SignUpParams } from './auth-context'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -141,6 +141,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Does NOT change `current.email` — Firebase only applies the new
         // address once the user clicks the verification link it just sent.
         await verifyBeforeUpdateEmail(current, trimmedNewEmail)
+      },
+
+      async deleteAccount(password) {
+        const current = auth.currentUser
+        if (!current || !current.email) {
+          throw new Error('You must be signed in to do that.')
+        }
+        // The password again (proves it's them), then a fresh token so the
+        // server sees this sign-in — it refuses an old one.
+        const credential = EmailAuthProvider.credential(current.email, password)
+        await reauthenticateWithCredential(current, credential)
+        await current.getIdToken(true)
+        await deleteMyAccount()
+        // The server removed the sign-in too; clear this browser's session.
+        await signOut(auth).catch(() => {})
       },
     }
     // `refreshTick` is a deliberate "force recompute" dependency — see its

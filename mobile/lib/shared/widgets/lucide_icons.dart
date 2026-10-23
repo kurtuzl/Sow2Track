@@ -523,6 +523,14 @@ abstract final class Lucide {
     LucidePart.path('M22 11L16 11'),
   ]);
 
+  /// Lucide `user-x`.
+  static const userX = LucideGlyph([
+    LucidePart.path('M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'),
+    LucidePart.circle(9, 7, 4),
+    LucidePart.path('M17 8L22 13'),
+    LucidePart.path('M22 8L17 13'),
+  ]);
+
   /// Lucide `user-check`.
   static const userCheck = LucideGlyph([
     LucidePart.path('m16 11 2 2 4-4'),

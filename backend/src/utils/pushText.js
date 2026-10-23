@@ -168,6 +168,8 @@ const bodyOf = (t, row, now) => {
       return t("notifCaretakerJoinedBody", { name: data.caretakerName || "" });
     case "invitationDeclined":
       return t("notifInvitationDeclinedBody", { name: data.caretakerName || "" });
+    case "caretakerAccountDeleted":
+      return t("notifCaretakerAccountDeletedBody", { name: data.caretakerName || "" });
     case "caretakerLeaveRequested": {
       const farrowings = data.farrowingCount ?? 0;
       const tasks = data.activeTaskCount ?? 0;

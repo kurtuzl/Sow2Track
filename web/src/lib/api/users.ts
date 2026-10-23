@@ -104,3 +104,34 @@ export function updateMyProfile(
     body: patch,
   })
 }
+
+/** What deleting this account removes (Settings → Delete account). */
+export interface DeletePreviewFarm {
+  id: string
+  name: string
+  // Owner: what each of their farms holds.
+  sows?: number
+  boars?: number
+  breedings?: number
+  healthChecks?: number
+  tasks?: number
+  caretakers?: number
+  // Caretaker: the farm they're on, and what goes back to its Owner.
+  farmName?: string
+  status?: string
+  openTasks?: number
+  farrowings?: number
+}
+
+export function getDeletePreview(): Promise<{
+  success: boolean
+  role: 'Owner' | 'Caretaker'
+  farms: DeletePreviewFarm[]
+}> {
+  return apiRequest('/api/users/me/delete-preview')
+}
+
+/** Deletes this account — the password must have been entered just now. */
+export function deleteMyAccount(): Promise<{ success: boolean }> {
+  return apiRequest('/api/users/me', { method: 'DELETE' })
+}

@@ -10,6 +10,7 @@ const KNOWN_TYPES = {
   sowAttention: true,
   caretakerJoined: true,
   invitationDeclined: true,
+  caretakerAccountDeleted: true,
   caretakerLeaveRequested: true,
   taskCompleted: true,
   taskNoteAdded: true,
@@ -136,6 +137,7 @@ export function notificationDestination(
       // That sow's Vaccination, Medication & Practice.
       return notification.sowId ? { path: '/care', state: { vaxSowId: notification.sowId } } : { path: '/care' }
     case 'invitationDeclined':
+    case 'caretakerAccountDeleted':
       // A declined invitee isn't on the team (no record to open) — the
       // Caretakers page is where the Owner can invite again.
       return { path: '/caretaker' }

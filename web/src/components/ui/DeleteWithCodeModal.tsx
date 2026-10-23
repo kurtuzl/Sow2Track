@@ -21,6 +21,9 @@ export function DeleteWithCodeModal({
   onArchiveInstead,
   insteadLabel,
   insteadIcon: InsteadIcon = Archive,
+  passwordLabel,
+  confirmLabel,
+  error,
 }: {
   title: string
   /** Which one this is, under the title (e.g. sow · breed / bred on / where
@@ -35,18 +38,26 @@ export function DeleteWithCodeModal({
   /** "This can't be undone…" */
   hint: string
   busy: boolean
-  onConfirm: () => void
+  onConfirm: (password: string) => void
   onClose: () => void
   /** Shown as "Archive instead" (when archiving is possible). */
   onArchiveInstead?: () => void
   /** Another "instead" (e.g. "Pregnancy lost instead") — same amber button. */
   insteadLabel?: string
   insteadIcon?: LucideIcon
+  /** Also ask for the password (e.g. deleting the account): Delete works
+   *  once both the code and a password are in; onConfirm gets it. */
+  passwordLabel?: string
+  /** The red button (default "Delete forever"). */
+  confirmLabel?: string
+  /** Shown in red above the buttons (e.g. a wrong password). */
+  error?: string | null
 }) {
   const { t } = useLanguage()
   const [code] = useState(() => generateConfirmationCode())
   const [input, setInput] = useState('')
-  const matches = input.trim().toUpperCase() === code
+  const [password, setPassword] = useState('')
+  const matches = input.trim().toUpperCase() === code && (!passwordLabel || password.length > 0)
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4">
@@ -117,7 +128,28 @@ export function DeleteWithCodeModal({
               spellCheck={false}
               className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-center font-mono uppercase tracking-widest text-neutral-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
             />
+            {passwordLabel && (
+              <>
+                <label htmlFor="delete-password-input" className="mb-1 mt-3 block text-sm font-medium text-neutral-700">
+                  {passwordLabel}
+                </label>
+                <input
+                  id="delete-password-input"
+                  data-testid="delete-password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="current-password"
+                  className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-neutral-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                />
+              </>
+            )}
           </div>
+          {error && (
+            <p role="alert" data-testid="delete-error" className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+              {error}
+            </p>
+          )}
         </div>
 
         <div data-testid="delete-with-code-footer" className="flex flex-shrink-0 flex-col gap-2 border-t border-neutral-100 px-6 pb-6 pt-4">
@@ -132,11 +164,11 @@ export function DeleteWithCodeModal({
             <button
               type="button"
               data-testid="delete-with-code-confirm"
-              onClick={onConfirm}
+              onClick={() => onConfirm(password)}
               disabled={busy || !matches}
               className="flex-1 rounded-xl bg-red-600 py-3 font-semibold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              {t('deleteForever')}
+              {confirmLabel ?? t('deleteForever')}
             </button>
           </div>
           {onArchiveInstead && (

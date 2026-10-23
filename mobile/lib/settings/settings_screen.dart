@@ -8,6 +8,7 @@ import '../farms/farm_management_sheet.dart';
 import '../i18n/t.dart';
 import '../shared/widgets/app_scaffold.dart';
 import '../state/auth_controller.dart';
+import 'sheets/delete_account_flow.dart';
 import 'sheets/about_sheet.dart';
 import 'sheets/account_settings_sheet.dart';
 import 'sheets/change_password_sheet.dart';
@@ -139,8 +140,23 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 icon: Lucide.logOut,
                 label: context.t('logOut'),
                 description: context.t('signOutOfAccount'),
-                danger: true,
+                chevron: false,
                 onTap: () => _logout(context),
+              ),
+            ],
+          ),
+          const SizedBox(height: 24),
+
+          _SectionLabel(context.t('dangerZoneTitle'), danger: true),
+          _SettingsCard(
+            danger: true,
+            rows: [
+              _SettingsRowSpec(
+                icon: Lucide.userX,
+                label: context.t('daDeleteAccount'),
+                description: context.t('daDeleteAccountDesc'),
+                danger: true,
+                onTap: () => openDeleteAccountFlow(context),
               ),
             ],
           ),
@@ -151,19 +167,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
 }
 
 class _SectionLabel extends StatelessWidget {
-  const _SectionLabel(this.text);
+  const _SectionLabel(this.text, {this.danger = false});
   final String text;
+  final bool danger;
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: Text(
           text.toUpperCase(),
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w700,
             letterSpacing: 0.4,
-            color: AppColors.neutral500,
+            color: danger ? AppColors.red600 : AppColors.neutral500,
           ),
         ),
       );
@@ -176,6 +193,7 @@ class _SettingsRowSpec {
     required this.description,
     required this.onTap,
     this.danger = false,
+    this.chevron = true,
   });
 
   final LucideGlyph icon;
@@ -183,11 +201,15 @@ class _SettingsRowSpec {
   final String description;
   final VoidCallback onTap;
   final bool danger;
+
+  /// The arrow on the right (off for rows that act right away).
+  final bool chevron;
 }
 
 class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({required this.rows});
+  const _SettingsCard({required this.rows, this.danger = false});
   final List<_SettingsRowSpec> rows;
+  final bool danger;
 
   @override
   Widget build(BuildContext context) {
@@ -195,7 +217,9 @@ class _SettingsCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.neutral100),
+        border: Border.all(
+          color: danger ? AppColors.red200 : AppColors.neutral100,
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -254,7 +278,7 @@ class _SettingsRow extends StatelessWidget {
                 ],
               ),
             ),
-            if (!spec.danger)
+            if (!spec.danger && spec.chevron)
               const LucideIcon(Lucide.chevronRight,
                   size: 20, color: AppColors.neutral400),
           ],

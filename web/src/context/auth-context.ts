@@ -35,6 +35,9 @@ export interface AuthContextValue {
    * until the user clicks that link — this only starts the process.
    */
   updateEmail: (currentPassword: string, newEmail: string) => Promise<void>
+  /** Deletes this account and everything it owns: the password is entered
+   *  again first (the server only accepts a fresh sign-in). Signs out after. */
+  deleteAccount: (password: string) => Promise<void>
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

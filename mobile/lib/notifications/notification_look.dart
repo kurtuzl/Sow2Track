@@ -303,6 +303,8 @@ NotifLook _baseLook(AppNotification n) {
       return look(Lucide.users, NotifColour.people);
     case AppNotificationType.invitationDeclined:
       return look(Lucide.mailX, NotifColour.people);
+    case AppNotificationType.caretakerAccountDeleted:
+      return look(Lucide.userMinus, NotifColour.people);
     case AppNotificationType.caretakerLeaveRequested:
       return look(Lucide.logOut, NotifColour.people, NotifUrgency.actionNeeded);
     case AppNotificationType.farmInvitation:

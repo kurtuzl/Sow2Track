@@ -203,6 +203,7 @@ class _CaretakerNotificationCenterSheetState
       // practice, but the switch must stay exhaustive.
       case AppNotificationType.caretakerJoined:
       case AppNotificationType.invitationDeclined:
+      case AppNotificationType.caretakerAccountDeleted:
       case AppNotificationType.caretakerLeaveRequested:
       case AppNotificationType.taskCompleted:
       case AppNotificationType.taskNoteAdded:
@@ -436,6 +437,7 @@ class _NotificationRow extends StatelessWidget {
       // above.
       case AppNotificationType.caretakerJoined:
       case AppNotificationType.invitationDeclined:
+      case AppNotificationType.caretakerAccountDeleted:
       case AppNotificationType.caretakerLeaveRequested:
       case AppNotificationType.taskCompleted:
       case AppNotificationType.taskNoteAdded:
@@ -704,6 +706,7 @@ class _NotificationRow extends StatelessWidget {
       // above.
       case AppNotificationType.caretakerJoined:
       case AppNotificationType.invitationDeclined:
+      case AppNotificationType.caretakerAccountDeleted:
       case AppNotificationType.caretakerLeaveRequested:
       case AppNotificationType.taskCompleted:
       case AppNotificationType.taskNoteAdded:

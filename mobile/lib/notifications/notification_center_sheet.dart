@@ -93,6 +93,7 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
         return '/sow-condition';
       case AppNotificationType.caretakerJoined:
       case AppNotificationType.invitationDeclined:
+      case AppNotificationType.caretakerAccountDeleted:
       case AppNotificationType.caretakerLeaveRequested:
         return '/caretaker';
       // taskAssigned/farmInvitation/taskCompletedByOwner/taskEditedByOwner/
@@ -369,6 +370,8 @@ class _NotificationRow extends StatelessWidget {
         return context.t('caretakerJoinedLabel');
       case AppNotificationType.invitationDeclined:
         return context.t('invitationDeclinedLabel');
+      case AppNotificationType.caretakerAccountDeleted:
+        return context.t('caretakerAccountDeletedLabel');
       case AppNotificationType.caretakerLeaveRequested:
         return context.t('caretakerLeaveRequestedLabel');
       case AppNotificationType.taskCompleted:
@@ -539,6 +542,10 @@ class _NotificationRow extends StatelessWidget {
         });
       case AppNotificationType.invitationDeclined:
         return context.t('notifInvitationDeclinedBody', {
+          'name': notification.caretakerName ?? '',
+        });
+      case AppNotificationType.caretakerAccountDeleted:
+        return context.t('notifCaretakerAccountDeletedBody', {
           'name': notification.caretakerName ?? '',
         });
       case AppNotificationType.caretakerLeaveRequested:

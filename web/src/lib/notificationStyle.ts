@@ -9,6 +9,7 @@ import {
   HeartCrack,
   LogOut,
   MailX,
+  UserMinus,
   Pill,
   Syringe,
   Users,
@@ -158,6 +159,8 @@ function baseStyle(notification: AppNotification): {
       return { Icon: Users, colour: 'people', urgency: null }
     case 'invitationDeclined':
       return { Icon: MailX, colour: 'people', urgency: null }
+    case 'caretakerAccountDeleted':
+      return { Icon: UserMinus, colour: 'people', urgency: null }
     case 'caretakerLeaveRequested':
       return { Icon: LogOut, colour: 'people', urgency: 'actionNeeded' }
     case 'taskCompleted':

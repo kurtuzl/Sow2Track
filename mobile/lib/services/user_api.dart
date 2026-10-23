@@ -236,4 +236,14 @@ class UserApi {
       'recoveryEmail': ?recoveryEmail,
     });
   }
+
+  /// `GET /api/users/me/delete-preview` — what deleting this account
+  /// removes: the role, and per farm its counts (Owner) or the open work
+  /// that goes back to the Owner (Caretaker).
+  Future<Map<String, dynamic>> fetchDeletePreview() async =>
+      await _client.get('/api/users/me/delete-preview') as Map<String, dynamic>;
+
+  /// `DELETE /api/users/me` — deletes this account (the password must have
+  /// been entered just now; see `AuthController.deleteAccount`).
+  Future<void> deleteMe() => _client.delete('/api/users/me');
 }

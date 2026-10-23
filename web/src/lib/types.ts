@@ -782,6 +782,7 @@ export type NotificationType =
   // section).
   | 'caretakerJoined'
   | 'invitationDeclined'
+  | 'caretakerAccountDeleted'
   | 'caretakerLeaveRequested'
   | 'taskCompleted'
   | 'farrowingRecorded'

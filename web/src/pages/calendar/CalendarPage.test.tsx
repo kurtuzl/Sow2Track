@@ -165,6 +165,7 @@ function renderPage() {
     updateEmail: vi.fn(),
         sendVerification: vi.fn(),
         checkVerified: vi.fn(),
+        deleteAccount: vi.fn(),
   }
   return render(
     <AuthContext.Provider value={authValue}>

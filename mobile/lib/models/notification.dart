@@ -12,6 +12,8 @@ enum AppNotificationType {
   sowAttention('sowAttention'),
   caretakerJoined('caretakerJoined'),
   invitationDeclined('invitationDeclined'),
+  // A caretaker deleted their account (they left the farm).
+  caretakerAccountDeleted('caretakerAccountDeleted'),
   caretakerLeaveRequested('caretakerLeaveRequested'),
   taskCompleted('taskCompleted'),
   // A caretaker added a note to a task they finished (the Owner is told).

@@ -111,6 +111,20 @@ class AuthService {
     await user.updatePassword(newPassword);
   }
 
+  /// The password again (proves it's them), then a fresh token — the server
+  /// only deletes an account signed in moments ago.
+  Future<void> confirmPasswordForDelete(String password) async {
+    final user = _auth.currentUser;
+    final email = user?.email;
+    if (user == null || email == null) {
+      throw StateError('You must be signed in to do that.');
+    }
+    await user.reauthenticateWithCredential(
+      EmailAuthProvider.credential(email: email, password: password),
+    );
+    await user.getIdToken(true);
+  }
+
   /// Reauthenticates with the current password, then sends a verification
   /// link to [newEmail]. Does NOT change `currentUser.email` — Firebase only
   /// applies the new address once the user clicks that link.

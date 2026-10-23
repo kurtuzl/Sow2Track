@@ -233,6 +233,7 @@ const AUTH_VALUE: AuthContextValue = {
   updateEmail: vi.fn(),
         sendVerification: vi.fn(),
         checkVerified: vi.fn(),
+        deleteAccount: vi.fn(),
 }
 
 /** The picked sow (Select Sow's value). */

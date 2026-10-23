@@ -11,6 +11,7 @@ import {
   Languages,
   Lock,
   LogOut,
+  UserX,
   MapPin,
   MoreVertical,
   Pencil,
@@ -33,6 +34,7 @@ import { LanguageSettingsModal } from '../../components/settings/LanguageSetting
 import { NotificationSettingsModal } from '../../components/settings/NotificationSettingsModal'
 import { HelpSupportModal } from '../../components/settings/HelpSupportModal'
 import { AboutModal } from '../../components/settings/AboutModal'
+import { DeleteAccountModal } from '../../components/settings/DeleteAccountModal'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Farm } from '../../lib/types'
 import { FarmIcon } from '../../components/icons/FarmIcon'
@@ -104,6 +106,7 @@ export function SettingsPage() {
   const [showNotifications, setShowNotifications] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
   const [showAbout, setShowAbout] = useState(false)
+  const [showDeleteAccount, setShowDeleteAccount] = useState(false)
 
   // Identical to the sidebar's own sign-out — not a second implementation.
   async function handleLogout() {
@@ -492,14 +495,37 @@ export function SettingsPage() {
                 <button
                   type="button"
                   onClick={() => void handleLogout()}
-                  className="flex w-full items-center gap-4 p-4 text-left transition-colors hover:bg-red-50"
+                  className="flex w-full items-center gap-4 p-4 text-left transition-colors hover:bg-neutral-50"
                 >
-                  <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
-                    <LogOut className="size-5 text-red-600" />
+                  <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-emerald-50">
+                    <LogOut className="size-5 text-emerald-600" />
                   </div>
                   <div className="flex-1">
-                    <div className="font-medium text-red-600">{t('logOut')}</div>
-                    <div className="text-sm text-red-500">{t('signOutOfAccount')}</div>
+                    <div className="font-medium text-neutral-900">{t('logOut')}</div>
+                    <div className="text-sm text-neutral-500">{t('signOutOfAccount')}</div>
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {/* Danger zone: kept apart from Log out so a quick tap can't land on it. */}
+            <div>
+              <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-red-600">
+                {t('dangerZoneTitle')}
+              </h2>
+              <div className="rounded-2xl border border-red-200 bg-white shadow-sm">
+                <button
+                  type="button"
+                  data-testid="delete-account-row"
+                  onClick={() => setShowDeleteAccount(true)}
+                  className="flex w-full items-center gap-4 rounded-2xl p-4 text-left transition-colors hover:bg-red-50"
+                >
+                  <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-50">
+                    <UserX className="size-5 text-red-600" />
+                  </div>
+                  <div className="flex-1">
+                    <div className="font-medium text-red-600">{t('daDeleteAccount')}</div>
+                    <div className="text-sm text-red-500">{t('daDeleteAccountDesc')}</div>
                   </div>
                 </button>
               </div>
@@ -518,6 +544,7 @@ export function SettingsPage() {
       )}
       {showHelp && <HelpSupportModal onClose={() => setShowHelp(false)} />}
       {showAbout && <AboutModal onClose={() => setShowAbout(false)} />}
+      {showDeleteAccount && <DeleteAccountModal onClose={() => setShowDeleteAccount(false)} />}
 
       {showAdd && <AddFarmModal onClose={() => setShowAdd(false)} />}
       {editing && (

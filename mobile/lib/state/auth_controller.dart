@@ -240,6 +240,18 @@ class AuthController extends ChangeNotifier {
         newEmail: newEmail,
       );
 
+  /// Settings → Delete account: the password again, then the server erases
+  /// the account (and, for an Owner, every farm and its records) and its
+  /// sign-in; this phone signs out after.
+  Future<void> deleteAccount(String password) async {
+    await _authService.confirmPasswordForDelete(password);
+    await _userApi.deleteMe();
+    try {
+      await beforeSignOut?.call();
+    } catch (_) {}
+    await _authService.signOut().catchError((_) {});
+  }
+
   /// Re-fetches both the Firebase Auth user (for `displayName`/`email`, which
   /// may have changed on another device/platform) and the Firestore-backed
   /// profile (for `role`). Called when the Settings screen opens — not on a

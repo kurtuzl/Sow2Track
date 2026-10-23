@@ -70,6 +70,7 @@ function useNotificationText(notification: AppNotification): { title: string; bo
     sowAttention: 'sowAttentionLabel',
     caretakerJoined: 'caretakerJoinedLabel',
     invitationDeclined: 'invitationDeclinedLabel',
+    caretakerAccountDeleted: 'caretakerAccountDeletedLabel',
     caretakerLeaveRequested: 'caretakerLeaveRequestedLabel',
     taskCompleted: 'taskCompletedLabel',
     taskNoteAdded: 'taskNoteAddedLabel',
@@ -186,6 +187,9 @@ function useNotificationText(notification: AppNotification): { title: string; bo
       break
     case 'invitationDeclined':
       body = t('notifInvitationDeclinedBody', { name: data.caretakerName || '' })
+      break
+    case 'caretakerAccountDeleted':
+      body = t('notifCaretakerAccountDeletedBody', { name: data.caretakerName || '' })
       break
     case 'caretakerLeaveRequested': {
       // "Still theirs: 2 farrowings, 7 tasks." — plain counts. (Older

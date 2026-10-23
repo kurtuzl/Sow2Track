@@ -10,6 +10,13 @@ import '../shared/widgets/lucide_icons.dart';
 /// Web Admin page. Same as Web's `lib/support.ts`.
 const supportEmail = 'sow2track.capstone@outlook.ph';
 
+/// The Sow2Track team's support line (Help & Support), and how to dial it.
+const supportPhone = '(02) 8888-6236';
+const supportPhoneTel = '+63288886236';
+
+/// Who made Sow2Track (About).
+const madeBy = 'APA Technologies';
+
 /// A phone number as people type it ("0917 123 4567", "+63 917-123-4567"):
 /// the same rule the server applies (userController.normalizePhone).
 bool isPhoneNumber(String value) {

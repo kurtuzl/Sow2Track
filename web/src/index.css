@@ -37,6 +37,12 @@
 .auth-pop-in { animation: auth-pop-in 0.45s var(--auth-ease) both }
 .auth-pop-out { animation: auth-pop-out 0.22s var(--auth-ease) both }
 .auth-tab-in { animation: auth-tab-in 0.3s var(--auth-ease) both }
+/* Help & Support, About, User Guide: the same calm motion — rows rise in
+   one after another (inline animation-delay); taps ease. */
+.guide-rise { animation: auth-tab-in 0.3s var(--auth-ease) both }
+.guide-tap { transition: background-color 0.15s var(--auth-ease), border-color 0.15s var(--auth-ease), color 0.15s var(--auth-ease), transform 0.15s var(--auth-ease) }
+.guide-tap:active { transform: scale(0.98) }
+.guide-turn { transition: transform 0.3s var(--auth-ease) }
 .auth-tab-out { animation: auth-tab-out 0.18s var(--auth-ease) both }
 .auth-lang-in { animation: auth-lang-in 0.45s var(--auth-ease) both }
 .auth-shake { animation: auth-shake 0.3s var(--auth-ease) both }
@@ -51,4 +57,6 @@
   @keyframes auth-tab-out { to { opacity: 0 } }
   @keyframes auth-lang-in { from { opacity: 0 } to { opacity: 1 } }
   .auth-shake, .auth-shake-b { animation: none }
+  .guide-tap:active { transform: none }
+  .guide-turn { transition: none }
 }

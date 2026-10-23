@@ -24,6 +24,26 @@ const { resolveFarm } = require("../middleware/farmMiddleware");
 
 const router = express.Router();
 
+/** A health check saved (by the Owner or a caretaker) as high / medium
+ *  risk: "Sow needs attention" goes out right away, after the response. */
+const alertAttentionAfterSave = (req, res, next) => {
+  if (req.method !== "POST" && req.method !== "PATCH") return next();
+  const json = res.json.bind(res);
+  res.json = (body) => {
+    const saved = body?.assessment;
+    if (res.statusCode < 400 && saved?.farmId && (saved.riskLevel === "high" || saved.riskLevel === "medium")) {
+      res.once("finish", () => {
+        require("../controllers/notificationController")
+          .notifySowAttentionNow(saved.farmId)
+          .catch((error) => console.error("sow attention alert:", error.message || error));
+      });
+    }
+    return json(body);
+  };
+  next();
+};
+router.use(alertAttentionAfterSave);
+
 // Caretaker self-service — registered before the Owner-only `router.use`
 // below so it never passes through that gate or `resolveFarm`.
 router.get("/mine", verifyToken, requireRole(["Caretaker"]), getMyHealthAssessments);

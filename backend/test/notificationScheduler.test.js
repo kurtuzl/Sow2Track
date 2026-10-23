@@ -68,6 +68,7 @@ test("runOwnerGeneration — an eligible farrowing reminder is upserted idempote
     { rows: [{ id: "farm-1", owner_id: "owner-1" }] },
     { rows: [{ notification_settings: {} }] }, // settingsFor(owner-1)
     { rows: [{ id: "b1", sow_id: "s1", sow_number: "SOW-01", expected_farrowing_date: "2026-01-05" }] },
+    {}, // clear a reminder made for another date (none)
     {}, // upsert INSERT (generateFarrowingReminders finishes its own loop before the next generator runs)
     { rows: [] }, // generateTaskNotifications: tasks
     { rows: [] }, // generateSowAttentionAlerts: health_assessments
@@ -89,6 +90,7 @@ test("runOwnerGeneration — an overdue task produces a taskOverdue upsert (over
     { rows: [{ notification_settings: {} }] }, // settingsFor(owner-1)
     { rows: [] }, // generateFarrowingReminders: breedings (none eligible)
     { rows: [{ id: "t1", sow_id: null, title: "Feed sows", due_date: "2025-01-01", due_time: "09:00" }] },
+    {}, // clear a reminder made for another date (none)
     {}, // upsert INSERT
     { rows: [] }, // generateSowAttentionAlerts: health_assessments
     { rows: [] }, // generateHeatCheckReminders
@@ -189,6 +191,7 @@ test("runCaretakerGeneration — a sow assigned to one caretaker produces no eve
     { rows: [] }, // health_assessments
     { rows: [] }, // breedings waiting for their check
     { rows: [{ notification_settings: {} }] }, // settingsFor(c1)
+    {}, // clear a reminder made for another date (none)
     {}, // upsert — fires only for c1 (sow assigned to them), inside the caretaker loop
     { rows: [] }, // c1's pen cleaning / pen move
     { rows: [{ notification_settings: {} }] }, // settingsFor(c2)

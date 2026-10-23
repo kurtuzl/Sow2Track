@@ -77,6 +77,25 @@ const reminderTriggerInstant = (dueDate, dueTime, offsetMinutes) => {
   return taskInstant - offsetMinutes * 60_000;
 };
 
+/** A task with no time reminds at the person's morning time (their heat
+ *  check / care hour) — "09:00" only when that isn't known. */
+const untimedTaskTime = (settings) =>
+  Number.isInteger(settings?.heatCheckReminderHour)
+    ? `${String(settings.heatCheckReminderHour).padStart(2, "0")}:00`
+    : "09:00";
+
+/** A timed task is overdue an hour after its time (room for an "at task
+ *  time" reminder first); an untimed one once its day has passed. */
+const OVERDUE_AFTER_MINUTES = 60;
+const isTaskOverdue = (task, today, now) => {
+  const daysUntil = daysBetween(today, task.dueDate);
+  if (daysUntil === null) return false;
+  if (daysUntil < 0) return true;
+  if (!task.dueTime) return false;
+  const due = reminderTriggerInstant(task.dueDate, task.dueTime, 0);
+  return due !== null && now >= due + OVERDUE_AFTER_MINUTES * 60_000;
+};
+
 // ── Pure decision logic (exported for unit testing, unchanged from the
 // Firestore version — these operate on plain camelCase objects the callers
 // below construct from PostgreSQL rows, not on raw rows directly, so no
@@ -115,7 +134,8 @@ const evaluateFarrowingReminder = (breeding, breedingId, settings, today) => {
       breedingId,
       taskId: null,
       healthAssessmentId: null,
-      data: { sowNumber: breeding.sowNumber || "", days: daysUntil },
+      // dueDate: a corrected breeding date (her due date moves) reminds anew.
+      data: { sowNumber: breeding.sowNumber || "", days: daysUntil, dueDate: breeding.expectedFarrowingDate },
     },
   };
 };
@@ -129,7 +149,7 @@ const evaluateTaskNotification = (task, taskId, settings, today, now = Date.now(
   const daysUntil = daysBetween(today, task.dueDate);
   if (daysUntil === null) return null;
 
-  if (daysUntil < 0) {
+  if (isTaskOverdue(task, today, now)) {
     return {
       eventKey: `taskOverdue_${taskId}`,
       notification: {
@@ -146,7 +166,7 @@ const evaluateTaskNotification = (task, taskId, settings, today, now = Date.now(
   const offsetMinutes = normalizeTaskReminderMinutes(Number(settings.taskReminderMinutes));
   const triggerAt = reminderTriggerInstant(
     task.dueDate,
-    task.dueTime || "09:00",
+    task.dueTime || untimedTaskTime(settings),
     Number.isFinite(offsetMinutes) ? offsetMinutes : 15
   );
   if (triggerAt === null || now < triggerAt) return null;
@@ -216,7 +236,22 @@ const serializeNotification = (row) => ({
 // (the in-memory cache did not). A one-shot notification with no event_key
 // (e.g. taskAssigned, farrowingRecorded — written by other controllers) is
 // simply never idempotency-checked, exactly as before.
+/** A dated reminder (task, care plan, farrowing) already made for another
+ *  date or time — the work was moved: drop it so the new date reminds
+ *  anew (its key alone would block it). One without a date (made before
+ *  dates were stored) is kept, so nothing reminds twice. */
+const clearIfRescheduled = async (eventKey, data) => {
+  if (!data || data.dueDate === undefined) return;
+  await pool.query(
+    `DELETE FROM notifications
+     WHERE event_key = $1 AND data ? 'dueDate'
+       AND (COALESCE(data->>'dueDate', '') || ' ' || COALESCE(data->>'dueTime', '')) <> $2`,
+    [eventKey, `${data.dueDate ?? ""} ${data.dueTime ?? ""}`]
+  );
+};
+
 const upsertNotification = async (req, eventKey, notification) => {
+  await clearIfRescheduled(eventKey, notification.data);
   await pool.query(
     `INSERT INTO notifications (
        event_key, type, farm_id, owner_id, sow_id, breeding_id, task_id, health_assessment_id, data
@@ -771,7 +806,7 @@ const evaluateMyFarrowingReminder = (breeding, breedingId, settings, today, care
       breedingId,
       taskId: null,
       healthAssessmentId: null,
-      data: { sowNumber: breeding.sowNumber || "", days: daysUntil },
+      data: { sowNumber: breeding.sowNumber || "", days: daysUntil, dueDate: breeding.expectedFarrowingDate },
     },
   };
 };
@@ -790,7 +825,7 @@ const evaluateMyTaskReminder = (task, taskId, settings, today, caretakerId, visi
   const offsetMinutes = normalizeTaskReminderMinutes(Number(settings.taskReminderMinutes));
   const triggerAt = reminderTriggerInstant(
     task.dueDate,
-    task.dueTime || "09:00",
+    task.dueTime || untimedTaskTime(settings),
     Number.isFinite(offsetMinutes) ? offsetMinutes : 15
   );
   if (triggerAt === null || now < triggerAt) return null;
@@ -810,14 +845,13 @@ const evaluateMyTaskReminder = (task, taskId, settings, today, caretakerId, visi
 
 /** Task Overdue — same rule as evaluateTaskNotification's overdue branch,
  *  plus: the task must be visible to this caretaker. */
-const evaluateMyTaskOverdue = (task, taskId, settings, today, caretakerId, visible) => {
+const evaluateMyTaskOverdue = (task, taskId, settings, today, caretakerId, visible, now = Date.now()) => {
   if (!visible) return null;
   if (!settings.taskReminders) return null;
   if (task.completed) return null;
   if (!task.dueDate) return null;
 
-  const daysUntil = daysBetween(today, task.dueDate);
-  if (daysUntil === null || daysUntil >= 0) return null;
+  if (!isTaskOverdue(task, today, now)) return null;
 
   return {
     eventKey: `myTaskOverdue_${caretakerId}_${taskId}`,
@@ -863,6 +897,7 @@ const evaluateMySowAttention = (assessment, assessmentId, settings, caretakerId,
 // race-free idempotency as upsertNotification above, keyed by caretaker_id
 // instead of owner_id.
 const upsertMyNotification = async (caretakerId, farmId, eventKey, notification) => {
+  await clearIfRescheduled(eventKey, notification.data);
   await pool.query(
     `INSERT INTO notifications (
        event_key, type, farm_id, caretaker_id, sow_id, breeding_id, task_id, health_assessment_id, data
@@ -952,7 +987,7 @@ const generateMyTaskNotifications = async (caretaker, settings, today, assignedS
     if (reminder) {
       await upsertMyNotification(caretaker.id, caretaker.farmId, reminder.eventKey, reminder.notification);
     }
-    const overdue = evaluateMyTaskOverdue(task, row.id, settings, today, caretaker.id, visible);
+    const overdue = evaluateMyTaskOverdue(task, row.id, settings, today, caretaker.id, visible, now);
     if (overdue) {
       await upsertMyNotification(caretaker.id, caretaker.farmId, overdue.eventKey, overdue.notification);
     }
@@ -1110,7 +1145,34 @@ const markAllMyNotificationsRead = async (req, res) => {
   }
 };
 
+/** A health check just saved as high / medium risk: "Sow needs attention"
+ *  goes out now — not at the next scheduler pass (up to 15 minutes) — to the
+ *  farm's Owner and every active caretaker, each by their own setting (the
+ *  same idempotent path, so the scheduler never repeats it). Best-effort. */
+const notifySowAttentionNow = async (farmId) => {
+  const { rows: farmRows } = await pool.query(`SELECT owner_id FROM farms WHERE id = $1`, [farmId]);
+  const ownerId = farmRows[0]?.owner_id;
+  if (ownerId) {
+    const settings = await loadNotificationSettings(ownerId);
+    await generateSowAttentionAlerts({ farmId, user: { uid: ownerId } }, settings);
+  }
+  const { rows: caretakers } = await pool.query(
+    `SELECT id, caretaker_uid FROM caretakers WHERE farm_id = $1 AND status = 'active' AND caretaker_uid IS NOT NULL`,
+    [farmId]
+  );
+  if (caretakers.length) {
+    const { rows: sowRows } = await pool.query(`SELECT id FROM sows WHERE farm_id = $1 AND NOT archived`, [farmId]);
+    const farmSowIds = new Set(sowRows.map((r) => r.id));
+    for (const c of caretakers) {
+      const settings = await loadNotificationSettings(c.caretaker_uid);
+      await generateMySowAttentionAlerts({ id: c.id, farmId, caretakerUid: c.caretaker_uid }, settings, farmSowIds);
+    }
+  }
+  require("../utils/pushSender").requestPushSend(0);
+};
+
 module.exports = {
+  notifySowAttentionNow,
   listNotifications,
   markNotificationRead,
   markAllNotificationsRead,

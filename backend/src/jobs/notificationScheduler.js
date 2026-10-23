@@ -41,6 +41,8 @@ const tickMinutes = () => {
   return Number.isInteger(n) && n >= 1 && n <= 120 ? n : DEFAULT_TICK_MINUTES;
 };
 const TICK_INTERVAL_MS = tickMinutes() * 60_000;
+/** The first pass after the server starts — soon, not a whole interval. */
+const STARTUP_DELAY_MS = 20_000;
 
 // Quiet hours, Philippine time: 10 PM – 5 AM. No reminder is due then (heat
 // check reminders start at 5 AM at the earliest), and the database can sleep.
@@ -191,6 +193,9 @@ const startNotificationScheduler = () => {
     return null;
   }
   schedulerHandle = setInterval(() => runTick(), TICK_INTERVAL_MS);
+  // One pass right after start (a deploy, or waking from sleep) — not a
+  // full interval later. Outside quiet hours only, like every pass.
+  setTimeout(() => runTick(), STARTUP_DELAY_MS).unref?.();
   console.log(
     `notificationScheduler: every ${TICK_INTERVAL_MS / 60_000} min, quiet ${QUIET_FROM_HOUR}:00–${QUIET_TO_HOUR}:00 (Philippine time).`
   );

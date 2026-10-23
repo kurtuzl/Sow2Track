@@ -2959,6 +2959,8 @@ const Map<String, Map<String, String>> kTranslations = {
     "nsAt": "At",
     "nsMorningAt": "Morning reminders at",
     "nsOwnerMessages": "Messages from your owner (new work given to you, answers to your requests) always come.",
+    "nsQuietNote": "Reminders come within about 15 minutes, and not between 10 PM and 5 AM.",
+    "nsOwnerTaskNote": "A task given to a caretaker reminds them; you hear if it is overdue.",
   },
   "tl": {
     "sow": "Inahin",
@@ -5952,6 +5954,8 @@ const Map<String, Map<String, String>> kTranslations = {
     "nsAt": "Sa oras na",
     "nsMorningAt": "Paalala sa umaga, oras na",
     "nsOwnerMessages": "Laging darating ang mensahe ng may-ari mo (bagong gawaing ibinigay sa iyo, sagot sa mga hiling mo).",
+    "nsQuietNote": "Darating ang paalala sa loob ng mga 15 minuto, at wala mula 10 PM hanggang 5 AM.",
+    "nsOwnerTaskNote": "Sa caretaker ipapaalala ang gawaing ibinigay sa kanya; sasabihan ka kapag lampas na.",
   },
 };
 

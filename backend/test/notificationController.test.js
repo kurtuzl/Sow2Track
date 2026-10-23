@@ -123,7 +123,7 @@ test("evaluateFarrowingReminder — fires within the configured prep window", ()
   assert.equal(result.notification.type, "farrowingReminder");
   assert.equal(result.notification.sowId, "sow-1");
   assert.equal(result.notification.breedingId, "breeding-1");
-  assert.deepEqual(result.notification.data, { sowNumber: "SW-001", days: 7 });
+  assert.deepEqual(result.notification.data, { sowNumber: "SW-001", days: 7, dueDate: "2026-01-08" });
 });
 
 test("evaluateFarrowingReminder — same event key regardless of how many times it is evaluated", () => {
@@ -473,7 +473,7 @@ test("evaluateMyFarrowingReminder — fires only when the sow is assigned to thi
   assert.ok(mine);
   assert.equal(mine.eventKey, "myFarrowingReminder_caretaker-1_breeding-1");
   assert.equal(mine.notification.type, "farrowingReminder");
-  assert.deepEqual(mine.notification.data, { sowNumber: "SW-001", days: 7 });
+  assert.deepEqual(mine.notification.data, { sowNumber: "SW-001", days: 7, dueDate: "2026-01-08" });
 
   const notMine = evaluateMyFarrowingReminder(
     breeding, "breeding-1", SETTINGS, "2026-01-01", "caretaker-1", false,
@@ -685,23 +685,26 @@ test("myCaretakerIds — no relationship at all returns an empty list", () => {
 
 // ── Idempotency / ON CONFLICT (requirement: no read-before-write) ────────
 
-test("generateFarrowingReminders — issues one idempotent INSERT ... ON CONFLICT (event_key) DO NOTHING, no existence-check read", async () => {
+test("generateFarrowingReminders — clears a reminder made for another due date, then one idempotent INSERT ... ON CONFLICT (event_key) DO NOTHING", async () => {
   const calls = queuePool([
     { rows: [{ id: "b1", sow_id: "s1", sow_number: "SOW-01", expected_farrowing_date: "2026-01-05" }] },
+    {},
     {},
   ]);
 
   await generateFarrowingReminders({ farmId: "farm-1", user: { uid: "owner-1" } }, SETTINGS, "2026-01-01");
 
-  // Exactly 2 calls: the SELECT breedings, then the single upsert — no
-  // separate existence-check SELECT in between (the old Firestore
-  // knownEventKeys-cache workaround is gone; PostgreSQL's UNIQUE constraint
-  // makes it unnecessary).
-  assert.equal(calls.length, 2);
-  assert.match(calls[1].sql, /INSERT INTO notifications/);
-  assert.match(calls[1].sql, /ON CONFLICT \(event_key\) DO NOTHING/);
-  assert.equal(calls[1].params[0], "farrowingReminder_b1"); // event_key
-  assert.equal(calls[1].params[1], "farrowingReminder"); // type
+  // The SELECT breedings; a DELETE of this key only if it was for another
+  // date (her due date was corrected); then the single upsert — no
+  // existence-check SELECT (PostgreSQL's UNIQUE constraint makes it
+  // unnecessary).
+  assert.equal(calls.length, 3);
+  assert.match(calls[1].sql, /DELETE FROM notifications/);
+  assert.deepEqual(calls[1].params, ["farrowingReminder_b1", "2026-01-05 "]);
+  assert.match(calls[2].sql, /INSERT INTO notifications/);
+  assert.match(calls[2].sql, /ON CONFLICT \(event_key\) DO NOTHING/);
+  assert.equal(calls[2].params[0], "farrowingReminder_b1"); // event_key
+  assert.equal(calls[2].params[1], "farrowingReminder"); // type
 });
 
 test("generateFarrowingReminders — produces no INSERT when nothing is eligible (e.g. preference disabled)", async () => {
@@ -1062,7 +1065,17 @@ test("generateMyHeatCheckReminders — the Owner took the sow's task: the careta
 
 test("generateTaskNotifications — a caretaker's task: the Owner gets no 'due soon', only 'overdue'", async () => {
   const { generateTaskNotifications } = require("../src/controllers/notificationController");
-  const soon = { id: "t1", sow_id: null, title: "Feed", due_date: todayIso(), due_time: "00:00", assigned_to: "c1" };
+  // Due right now (Philippine time): "due soon", not yet overdue (that's an
+  // hour after its time).
+  const nowManila = new Date(Date.now() + 8 * 3600 * 1000).toISOString();
+  const soon = {
+    id: "t1",
+    sow_id: null,
+    title: "Feed",
+    due_date: nowManila.slice(0, 10),
+    due_time: nowManila.slice(11, 16),
+    assigned_to: "c1",
+  };
   let calls = queuePool([{ rows: [soon] }, {}]);
   await generateTaskNotifications({ farmId: "farm-1", user: { uid: "owner-1" } }, { taskReminders: true, taskReminderMinutes: 15 }, todayIso());
   assert.equal(calls.filter((c) => /INSERT INTO notifications/.test(c.sql)).length, 0);
@@ -1199,4 +1212,54 @@ test("evaluateSowAttention — says who checked her; never alerts you about your
   const { evaluateMySowAttention } = require("../src/controllers/notificationController");
   assert.equal(evaluateMySowAttention(a, "a1", SETTINGS, "c1", true, "ct-uid"), null);
   assert.ok(evaluateMySowAttention({ ...a, submittedBy: "owner-uid" }, "a1", SETTINGS, "c1", true, "ct-uid"));
+});
+
+// ── Timing (2026-10-23): overdue an hour after a timed task's time; an
+// untimed task reminds at the person's morning time. ─────────────────────
+
+test("a timed task is overdue an hour after its time — not the next day", () => {
+  const task = { completed: false, dueDate: "2026-01-02", dueTime: "08:00", title: "Feed sows", sowId: null };
+  const due = Date.parse("2026-01-02T08:00:00+08:00");
+  const settings = { ...SETTINGS, taskReminderMinutes: 0 };
+
+  // At its time: "due" (the reminder), not overdue yet.
+  assert.equal(evaluateTaskNotification(task, "t1", settings, "2026-01-02", due).notification.type, "taskReminder");
+  assert.equal(evaluateTaskNotification(task, "t1", settings, "2026-01-02", due + 59 * 60_000).notification.type, "taskReminder");
+  // An hour after: overdue, the same day.
+  assert.equal(evaluateTaskNotification(task, "t1", settings, "2026-01-02", due + 60 * 60_000).notification.type, "taskOverdue");
+
+  // A caretaker's copy follows the same rule.
+  assert.equal(evaluateMyTaskOverdue(task, "t1", settings, "2026-01-02", "c1", true, due + 59 * 60_000), null);
+  assert.ok(evaluateMyTaskOverdue(task, "t1", settings, "2026-01-02", "c1", true, due + 60 * 60_000));
+});
+
+test("an untimed task is still overdue only once its day has passed", () => {
+  const task = { completed: false, dueDate: "2026-01-02", title: "Clean pen", sowId: null };
+  const lateEvening = Date.parse("2026-01-02T21:00:00+08:00");
+  assert.equal(evaluateTaskNotification(task, "t1", SETTINGS, "2026-01-02", lateEvening).notification.type, "taskReminder");
+  assert.equal(evaluateMyTaskOverdue(task, "t1", SETTINGS, "2026-01-02", "c1", true, lateEvening), null);
+  assert.equal(evaluateTaskNotification(task, "t1", SETTINGS, "2026-01-03").notification.type, "taskOverdue");
+});
+
+test("an untimed task reminds at the person's morning time (not 9:00)", () => {
+  const task = { completed: false, dueDate: "2026-01-02", title: "Clean pen", sowId: null };
+  const settings = { ...SETTINGS, taskReminderMinutes: 0, heatCheckReminderHour: 6 };
+  const six = Date.parse("2026-01-02T06:00:00+08:00");
+  assert.equal(evaluateTaskNotification(task, "t1", settings, "2026-01-02", six - 60_000), null);
+  assert.ok(evaluateTaskNotification(task, "t1", settings, "2026-01-02", six));
+  assert.equal(evaluateMyTaskReminder(task, "t1", settings, "2026-01-02", "c1", true, six - 60_000), null);
+  assert.ok(evaluateMyTaskReminder(task, "t1", settings, "2026-01-02", "c1", true, six));
+});
+
+test("a rescheduled task reminds again: the old reminder for another date is cleared before saving", async () => {
+  const { generateTaskNotifications } = require("../src/controllers/notificationController");
+  const calls = queuePool([
+    { rows: [{ id: "t9", sow_id: null, title: "Feed", due_date: "2025-01-05", due_time: "07:30", assigned_to: null }] },
+    {},
+    {},
+  ]);
+  await generateTaskNotifications({ farmId: "farm-1", user: { uid: "owner-1" } }, { taskReminders: true, taskReminderMinutes: 15 }, "2026-01-01");
+  assert.match(calls[1].sql, /DELETE FROM notifications/);
+  assert.deepEqual(calls[1].params, ["taskOverdue_t9", "2025-01-05 07:30"]);
+  assert.match(calls[2].sql, /INSERT INTO notifications/);
 });

@@ -221,7 +221,11 @@ class _NotificationSettingsFormState extends State<_NotificationSettingsForm> {
             last: true,
           ),
         ],
-        const SizedBox(height: 20),
+        const SizedBox(height: 12),
+        // When reminders really come — no surprises.
+        _Footnote(key: const Key('nsQuietNote'), icon: Lucide.clock, text: context.t('nsQuietNote')),
+        if (isOwner) _Footnote(key: const Key('nsOwnerTaskNote'), icon: Lucide.users, text: context.t('nsOwnerTaskNote')),
+        const SizedBox(height: 16),
         PrimaryButton(label: context.t('saveSettingsButton'), loading: _saving, onPressed: _loading ? null : _save),
       ],
     );
@@ -394,6 +398,32 @@ class _TimingPicker<T> extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A small grey line with an icon, under the settings.
+class _Footnote extends StatelessWidget {
+  const _Footnote({super.key, required this.icon, required this.text});
+
+  final LucideGlyph icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 4),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: LucideIcon(icon, size: 13, color: AppColors.neutral500),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(text, style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.neutral500)),
+        ),
+      ],
+    ),
+  );
 }
 
 T? _maybe<T>(BuildContext context) {

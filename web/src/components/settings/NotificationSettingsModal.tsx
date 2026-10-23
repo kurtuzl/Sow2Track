@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentType, type ReactNode, type SVGProps } from 'react'
-import { CheckSquare, ClipboardCheck, Users } from 'lucide-react'
+import { CheckSquare, ClipboardCheck, Clock, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import { Modal } from '../ui/Modal'
 import { HealthIcon } from '../icons/HealthIcon'
@@ -220,11 +220,23 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
         {group(t('nsGroupTeam'))}
         {row('caretakerActivity', Users, t('nsCaretakerLabel'), t('nsCaretakerDesc'))}
 
+        {/* When reminders really come — no surprises. */}
+        <div className="mt-3 space-y-1 text-xs text-neutral-500">
+          <p className="flex items-start gap-1.5" data-testid="ns-quiet-note">
+            <Clock className="mt-0.5 size-3.5 flex-shrink-0" aria-hidden="true" />
+            {t('nsQuietNote')}
+          </p>
+          <p className="flex items-start gap-1.5">
+            <Users className="mt-0.5 size-3.5 flex-shrink-0" aria-hidden="true" />
+            {t('nsOwnerTaskNote')}
+          </p>
+        </div>
+
         <button
           type="button"
           disabled={saving || loading}
           onClick={() => void handleSave()}
-          className="mt-5 w-full rounded-xl bg-emerald-600 py-4 font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+          className="mt-4 w-full rounded-xl bg-emerald-600 py-4 font-medium text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {t('saveSettingsButton')}
         </button>

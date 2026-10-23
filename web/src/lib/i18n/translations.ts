@@ -2731,6 +2731,8 @@ export const translations = {
     nsMorningAt: 'Morning reminders at',
     nsOwnerMessages: 'Messages from your owner (new work given to you, answers to your requests) always come.',
     webCaretakerBlocked: 'This is a Caretaker account. Caretakers use the Sow2Track Android app — the website is for farm owners.',
+    nsQuietNote: 'Reminders come within about 15 minutes, and not between 10 PM and 5 AM.',
+    nsOwnerTaskNote: 'A task given to a caretaker reminds them; you hear if it is overdue.',
   },
   tl: {
     // Prototype: Common
@@ -5451,6 +5453,8 @@ export const translations = {
     nsMorningAt: 'Paalala sa umaga, oras na',
     nsOwnerMessages: 'Laging darating ang mensahe ng may-ari mo (bagong gawaing ibinigay sa iyo, sagot sa mga hiling mo).',
     webCaretakerBlocked: 'Caretaker account ito. Sa Sow2Track Android app nagla-log in ang mga caretaker — para sa may-ari ng farm ang website.',
+    nsQuietNote: 'Darating ang paalala sa loob ng mga 15 minuto, at wala mula 10 PM hanggang 5 AM.',
+    nsOwnerTaskNote: 'Sa caretaker ipapaalala ang gawaing ibinigay sa kanya; sasabihan ka kapag lampas na.',
   },
 } satisfies Record<Language, Record<string, string>>
 

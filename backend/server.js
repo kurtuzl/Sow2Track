@@ -47,6 +47,13 @@ const allowedOrigins = (
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+// Keep-awake ping (an outside pinger calls it every 10 minutes, 5 AM–10 PM):
+// on Render's free plan the server sleeps when idle, and a sleeping server
+// sends no timed reminders. No database call, so it never wakes Neon.
+app.get("/api/health", (req, res) => {
+  res.json({ ok: true });
+});
+
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
 // Push pop-ups for notifications a request just made (no polling).

@@ -15,6 +15,7 @@ import {
 import { auth } from '../lib/firebase'
 import { registerUser } from '../lib/api/auth'
 import { createUserProfile, deleteMyAccount, updateMyProfile } from '../lib/api/users'
+import { clearLoginFromLoginPage, markLoginFromLoginPage, readStoredLanguage } from '../lib/loginLanguage'
 import { AuthContext, type AuthContextValue, type SignUpParams } from './auth-context'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -49,15 +50,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       initializing,
 
       async signIn(email, password) {
-        await signInWithEmailAndPassword(auth, email, password)
+        // From the login page: the EN/TL picked there stays after login.
+        markLoginFromLoginPage()
+        try {
+          await signInWithEmailAndPassword(auth, email, password)
+        } catch (error) {
+          clearLoginFromLoginPage()
+          throw error
+        }
       },
 
       async signUp({ displayName, farmName, email, password, phone }: SignUpParams) {
         // 1. Create the auth user via the backend (Admin SDK).
         const { user: created } = await registerUser({ email, password, displayName })
 
-        // 2. Sign in on the client to get a session + ID token.
-        const credential = await signInWithEmailAndPassword(auth, email, password)
+        // 2. Sign in on the client to get a session + ID token (the EN/TL
+        // picked on the sign-up page stays).
+        markLoginFromLoginPage()
+        const credential = await signInWithEmailAndPassword(auth, email, password).catch((error) => {
+          clearLoginFromLoginPage()
+          throw error
+        })
 
         if (!credential.user.displayName && displayName) {
           await updateProfile(credential.user, { displayName })
@@ -71,6 +84,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           role: 'Owner',
           farmName: farmName?.trim() || undefined,
         })
+
+        // The language picked on the sign-up page is the account's language.
+        await updateMyProfile({ language: readStoredLanguage() }).catch(() => {})
 
         // Optional contact phone (best-effort: never blocks sign-up; it can
         // be added later in Account Settings).

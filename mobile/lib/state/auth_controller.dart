@@ -137,15 +137,22 @@ class AuthController extends ChangeNotifier {
   }) async {
     _expectedRole = expectedRole;
     _roleError = null;
+    _keepLanguageOnLogin = true;
     notifyListeners();
     try {
       await _authService.signIn(email: email, password: password);
     } catch (error) {
       _expectedRole = null; // sign-in failed — nothing to validate
+      _keepLanguageOnLogin = false;
       notifyListeners();
       rethrow;
     }
   }
+
+  /// Signing in (or up) from the login screen: the EN/TL picked there stays
+  /// and is saved to the account, instead of the account's old language
+  /// replacing it. Opening the app while still signed in uses the account's.
+  bool _keepLanguageOnLogin = false;
 
   /// Just signed up on this phone: the first-time screens (Verify email,
   /// then the Owner's "Your farm is ready") show before the app. Set before
@@ -169,6 +176,7 @@ class AuthController extends ChangeNotifier {
     String? phone,
   }) async {
     _welcomePending = true;
+    _keepLanguageOnLogin = true;
     try {
       await _authService.register(
         email: email,
@@ -180,6 +188,7 @@ class AuthController extends ChangeNotifier {
       );
     } catch (_) {
       _welcomePending = false;
+      _keepLanguageOnLogin = false;
       rethrow;
     }
     // AuthService writes the Firestore profile *after* sign-in, so the load
@@ -289,6 +298,7 @@ class AuthController extends ChangeNotifier {
       _resolveSeq++; // invalidate any in-flight resolution
       _status = AuthStatus.unauthenticated;
       _welcomePending = false;
+      _keepLanguageOnLogin = false;
       _profile = null;
       _profileStatus = ProfileStatus.none;
       _profileError = null;
@@ -378,13 +388,22 @@ class AuthController extends ChangeNotifier {
       unawaited(_userApi.updateMe(email: currentEmail).catchError((_) {}));
     }
 
-    // The signed-in user's Firestore language preference (Phase 2 field) is
-    // the source of truth once authenticated — load it and sync the local
-    // cache so the pre-auth default matches next time too.
+    // Just signed in from the login screen: its EN/TL is saved to the
+    // account. Otherwise the account's language is the source of truth —
+    // load it and sync the local cache so the pre-auth default matches.
     unawaited(_syncLanguageFromProfile());
   }
 
   Future<void> _syncLanguageFromProfile() async {
+    if (_keepLanguageOnLogin) {
+      _keepLanguageOnLogin = false;
+      try {
+        await _userApi.updateMe(language: _language);
+      } catch (_) {
+        // Best-effort — it still shows; Settings → Language saves it later.
+      }
+      return;
+    }
     try {
       final prefs = await _userApi.fetchPreferences();
       _language = dateDisplayLanguage = prefs.language;

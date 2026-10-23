@@ -3,23 +3,12 @@ import { useAuth } from '../hooks/useAuth'
 import { getMyProfile, updateMyProfile } from '../lib/api/users'
 import { formatTranslation, translations, type Language } from '../lib/i18n/translations'
 import { setDateDisplayLanguage } from '../lib/dates'
+import { LANGUAGE_STORAGE_KEY, readStoredLanguage, takeLoginFromLoginPage } from '../lib/loginLanguage'
 import { LanguageContext, type LanguageContextValue } from './language-context'
-
-const STORAGE_KEY = 'sow2track_language'
-
-function readStoredLanguage(): Language {
-  try {
-    const stored = window.localStorage.getItem(STORAGE_KEY)
-    return stored === 'tl' ? 'tl' : 'en'
-  } catch {
-    // Private browsing / storage disabled — fall back to the default.
-    return 'en'
-  }
-}
 
 function writeStoredLanguage(language: Language) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, language)
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language)
   } catch {
     // Best-effort only.
   }
@@ -29,11 +18,13 @@ function writeStoredLanguage(language: Language) {
  * App-wide language state (Phase 3a). Pre-login screens (Login/Signup/Forgot
  * Password) read/write a device-local preference (`localStorage`) since
  * there is no signed-in user yet to own a Firestore doc. Right after a
- * successful login, the authenticated user's Firestore `language` (the
- * existing Phase 2 field) is loaded and becomes the source of truth — it is
- * also written back to `localStorage` so the pre-auth default matches next
- * time. There is only ever one language system: `localStorage` is a cache/
- * fallback for the pre-auth state, never a second competing store.
+ * successful login FROM THE LOGIN PAGE, the language picked there wins and
+ * is saved to the account (EN/TL on the login page = the app's language).
+ * When the app opens with a saved session (no login page), the account's
+ * `language` is loaded and becomes the source of truth — it is also written
+ * back to `localStorage` so the pre-auth default matches next time. There is
+ * only ever one language system: `localStorage` is a cache/fallback for the
+ * pre-auth state, never a second competing store.
  */
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const { user, initializing } = useAuth()
@@ -55,6 +46,13 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
     if (loadedForUid.current === user.uid) return
     loadedForUid.current = user.uid
+
+    // Just logged in from the login page: keep the language picked there
+    // and save it to the account (a brand-new account saves it in signUp).
+    if (takeLoginFromLoginPage()) {
+      void updateMyProfile({ language: readStoredLanguage() }).catch(() => {})
+      return
+    }
 
     let cancelled = false
     getMyProfile()

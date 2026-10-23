@@ -27,9 +27,15 @@ class MyCaretakerController extends ChangeNotifier {
   String? _error;
   String? get error => _error;
 
+  /// The last load failed because the server couldn't be reached (no
+  /// internet, or the server is down), not because it answered with an error.
+  bool _offline = false;
+  bool get offline => _offline;
+
   Future<void> load() async {
     _status = MyCaretakerLoadStatus.loading;
     _error = null;
+    _offline = false;
     notifyListeners();
     try {
       _record = await api.fetchMine();
@@ -40,10 +46,12 @@ class MyCaretakerController extends ChangeNotifier {
         _status = MyCaretakerLoadStatus.notFound;
       } else {
         _error = describeError(error);
+        _offline = error.statusCode == null;
         _status = MyCaretakerLoadStatus.error;
       }
     } catch (error) {
       _error = describeError(error);
+      _offline = true;
       _status = MyCaretakerLoadStatus.error;
     }
     notifyListeners();

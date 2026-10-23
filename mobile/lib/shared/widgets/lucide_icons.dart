@@ -523,6 +523,17 @@ abstract final class Lucide {
     LucidePart.path('M22 11L16 11'),
   ]);
 
+  /// Lucide `wifi-off`.
+  static const wifiOff = LucideGlyph([
+    LucidePart.path('M12 20h.01'),
+    LucidePart.path('M8.5 16.429a5 5 0 0 1 7 0'),
+    LucidePart.path('M5 12.859a10 10 0 0 1 5.17-2.69'),
+    LucidePart.path('M19 12.859a10 10 0 0 0-2.007-1.523'),
+    LucidePart.path('M2 8.82a15 15 0 0 1 4.177-2.643'),
+    LucidePart.path('M22 8.82a15 15 0 0 0-11.288-3.764'),
+    LucidePart.path('M2 2L22 22'),
+  ]);
+
   /// Lucide `user-x`.
   static const userX = LucideGlyph([
     LucidePart.path('M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2'),

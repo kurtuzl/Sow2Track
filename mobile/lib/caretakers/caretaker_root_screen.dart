@@ -50,11 +50,8 @@ class _CaretakerRootScreenState extends State<CaretakerRootScreen> {
         return const Scaffold(body: Center(child: CircularProgressIndicator()));
 
       case MyCaretakerLoadStatus.error:
-        return _MessageScaffold(
-          icon: Lucide.circleAlert,
-          iconColor: AppColors.red600,
-          iconBackground: AppColors.red50,
-          title: c.error ?? context.t('couldNotLoadMyCaretakerStatus'),
+        return _LoadErrorScreen(
+          offline: c.offline,
           onRetry: () => context.read<MyCaretakerController>().load(),
         );
 
@@ -69,71 +66,109 @@ class _CaretakerRootScreenState extends State<CaretakerRootScreen> {
   }
 }
 
-class _MessageScaffold extends StatelessWidget {
-  const _MessageScaffold({
-    required this.icon,
-    required this.iconColor,
-    required this.iconBackground,
-    required this.title,
-    required this.onRetry,
-  });
+/// Can't load: no internet / server down, or the server answered with an
+/// error. Plain words (never the server address), one big Try again, and
+/// Log Out as a quiet way out.
+class _LoadErrorScreen extends StatelessWidget {
+  const _LoadErrorScreen({required this.offline, required this.onRetry});
 
-  final LucideGlyph icon;
-  final Color iconColor;
-  final Color iconBackground;
-  final String title;
+  final bool offline;
   final VoidCallback onRetry;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      key: const Key('caretakerLoadError'),
       backgroundColor: AppColors.neutral50,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 72,
-                height: 72,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: iconBackground, shape: BoxShape.circle),
-                child: LucideIcon(icon, size: 36, color: iconColor),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.neutral900,
-                ),
-              ),
-              const SizedBox(height: 24),
-              // A `Wrap` (not `Row`) — this screen is reached both as
-              // `MaterialApp.home` (bounded width) and via a pop-back from a
-              // pushed route (e.g. FarmInvitationScreen after Decline), where
-              // the in-flight transition can hand this subtree an unbounded
-              // width for a frame. `Row(mainAxisAlignment: center)` asserts on
-              // that ("BoxConstraints forces an infinite width"); `Wrap`
-              // tolerates both bounded and unbounded incoming width, and
-              // reflows the two buttons onto a second line on very narrow
-              // screens instead of overflowing.
-              Wrap(
-                alignment: WrapAlignment.center,
-                spacing: 12,
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  OutlinedButton(onPressed: onRetry, child: Text(context.t('tryAgain'))),
-                  OutlinedButton.icon(
+                  Container(
+                    width: 80,
+                    height: 80,
+                    alignment: Alignment.center,
+                    decoration: const BoxDecoration(
+                      color: AppColors.amber50,
+                      shape: BoxShape.circle,
+                    ),
+                    child: LucideIcon(
+                      offline ? Lucide.wifiOff : Lucide.circleAlert,
+                      size: 38,
+                      color: AppColors.amber600,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  Text(
+                    context.t(offline ? 'offlineTitle' : 'loadFailedTitle'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.neutral900,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    context.t(offline ? 'offlineBody' : 'loadFailedBody'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      height: 1.5,
+                      color: AppColors.neutral600,
+                    ),
+                  ),
+                  const SizedBox(height: 28),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 50,
+                    child: ElevatedButton.icon(
+                      key: const Key('caretakerLoadRetry'),
+                      onPressed: onRetry,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.emerald600,
+                        foregroundColor: AppColors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: const LucideIcon(
+                        Lucide.refreshCw,
+                        size: 18,
+                        color: AppColors.white,
+                      ),
+                      label: Text(
+                        context.t('tryAgain'),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextButton.icon(
+                    key: const Key('caretakerLoadLogOut'),
                     onPressed: () => context.read<AuthController>().signOut(),
-                    icon: const LucideIcon(Lucide.logOut, size: 18),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.neutral600,
+                      minimumSize: const Size(0, 44),
+                    ),
+                    icon: const LucideIcon(
+                      Lucide.logOut,
+                      size: 16,
+                      color: AppColors.neutral600,
+                    ),
                     label: Text(context.t('logOut')),
                   ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
       ),

@@ -298,8 +298,11 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
     });
     _notes = TextEditingController(text: r?.notes ?? '');
     _completionNotes = TextEditingController(text: r?.completionNotes ?? '');
+    // Record Care Given is for medicine given when a sow needed it — saved as
+    // Medication, no category to pick (vaccines and practices are planned).
     _category =
         r?.category ??
+        (widget.recordGiven ? VaccinationRecord.categoryMedication : null) ??
         widget.initialCategory ??
         VaccinationRecord.categoryVaccine;
     _scheduledDate = r?.scheduledDate ?? widget.scheduledDate ?? '';
@@ -626,7 +629,7 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
           textCapitalization: TextCapitalization.sentences,
           textInputAction: TextInputAction.next,
           decoration: InputDecoration(
-            hintText: context.t('recordNamePlaceholder'),
+            hintText: context.t(widget.recordGiven ? 'careGivenNamePlaceholder' : 'recordNamePlaceholder'),
             errorText: _nameError,
           ),
           onChanged: (_) {
@@ -667,28 +670,31 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
           ],
         ),
       ],
-      const SizedBox(height: 14),
-      _Label(context.t('categoryLabel')),
-      const SizedBox(height: 6),
-      Row(
-        children: [
-          for (var i = 0; i < vaxCategoryOrder.length; i++) ...[
-            if (i != 0) const SizedBox(width: 8),
-            Expanded(
-              child: _ChoiceButton(
-                icon: vaxCategoryStyle(vaxCategoryOrder[i]).icon,
-                label: context.t(
-                  vaxCategoryStyle(vaxCategoryOrder[i]).labelKey,
+      // Category (not in Record Care Given — always Medication there).
+      if (!widget.recordGiven) ...[
+        const SizedBox(height: 14),
+        _Label(context.t('categoryLabel')),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            for (var i = 0; i < vaxCategoryOrder.length; i++) ...[
+              if (i != 0) const SizedBox(width: 8),
+              Expanded(
+                child: _ChoiceButton(
+                  icon: vaxCategoryStyle(vaxCategoryOrder[i]).icon,
+                  label: context.t(
+                    vaxCategoryStyle(vaxCategoryOrder[i]).labelKey,
+                  ),
+                  selected: _category == vaxCategoryOrder[i],
+                  onTap: _saving
+                      ? null
+                      : () => setState(() => _category = vaxCategoryOrder[i]),
                 ),
-                selected: _category == vaxCategoryOrder[i],
-                onTap: _saving
-                    ? null
-                    : () => setState(() => _category = vaxCategoryOrder[i]),
               ),
-            ),
+            ],
           ],
-        ],
-      ),
+        ),
+      ],
       const SizedBox(height: 24),
 
       // ── Schedule: date + status (a completed record has neither) ──
@@ -928,16 +934,18 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
                 ],
               ),
               const SizedBox(height: 12),
-              _Label(context.t('vaxCompletionNotesLabel')),
+              // Record Care Given: one notes box (what was given and why).
+              _Label(context.t(widget.recordGiven ? 'careGivenNotesLabel' : 'vaxCompletionNotesLabel')),
               const SizedBox(height: 6),
               TextField(
                 controller: _completionNotes,
                 enabled: !_saving,
                 minLines: 2,
                 maxLines: 4,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   filled: true,
                   fillColor: AppColors.white,
+                  hintText: widget.recordGiven ? context.t('careGivenNotesPlaceholder') : null,
                 ),
               ),
             ],
@@ -946,18 +954,20 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
         const SizedBox(height: 14),
       ],
 
-      // ── Notes ──
-      _Label(context.t('notesLabel')),
-      const SizedBox(height: 6),
-      TextField(
-        controller: _notes,
-        enabled: !_saving,
-        minLines: 2,
-        maxLines: 4,
-        decoration: InputDecoration(
-          hintText: context.t('recordNotesPlaceholder'),
+      // ── Notes ── instructions for planned care (not when it was already given)
+      if (!widget.recordGiven) ...[
+        _Label(context.t('notesLabel')),
+        const SizedBox(height: 6),
+        TextField(
+          controller: _notes,
+          enabled: !_saving,
+          minLines: 2,
+          maxLines: 4,
+          decoration: InputDecoration(
+            hintText: context.t('recordNotesPlaceholder'),
+          ),
         ),
-      ),
+      ],
     ];
 
     return Column(

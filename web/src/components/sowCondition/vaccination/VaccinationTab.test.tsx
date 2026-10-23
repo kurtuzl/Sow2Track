@@ -406,6 +406,12 @@ describe('VaccinationTab — sow with a breeding cycle', () => {
     expect(screen.queryByTestId('vax-status-planned')).toBeNull()
     // Dated within this pregnancy: from her breeding date to today.
     expect(screen.getByTestId('vax-completed-range').textContent).toContain(formatShortDate(BREEDING_ACTIVE.breedingDate))
+    // Medicine given when she needed it: no category to pick, a medicine example.
+    expect(screen.queryByText(translations.en.categoryLabel)).toBeNull()
+    expect(screen.getByPlaceholderText(translations.en.careGivenNamePlaceholder)).toBeTruthy()
+    // One notes box (what was given), not the planning "instructions" one.
+    expect(screen.getByPlaceholderText(translations.en.careGivenNotesPlaceholder)).toBeTruthy()
+    expect(screen.queryByPlaceholderText(translations.en.recordNotesPlaceholder)).toBeNull()
   })
 })
 

@@ -126,8 +126,11 @@ export function AddEditVaxRecordModal(props: Props) {
       : null
 
   const [name, setName] = useState(existing?.name ?? (props.mode === 'create' ? props.initialName ?? '' : ''))
+  // Record Care Given is for medicine given when a sow needed it — saved as
+  // Medication, no category to pick (vaccines and practices are planned).
   const [category, setCategory] = useState<VaccinationCategory>(
-    existing?.category ?? (props.mode === 'create' ? props.initialCategory ?? 'vaccine' : 'vaccine'),
+    existing?.category ??
+      (props.mode === 'create' ? (props.recordGiven ? 'medication' : props.initialCategory ?? 'vaccine') : 'vaccine'),
   )
   const [notes, setNotes] = useState(existing?.notes ?? '')
   // "Planned" vs "Completed" — a new record always starts Planned.
@@ -347,7 +350,7 @@ export function AddEditVaxRecordModal(props: Props) {
             setName(e.target.value)
             setNameError(undefined)
           }}
-          placeholder={t('recordNamePlaceholder')}
+          placeholder={t(recordGiven ? 'careGivenNamePlaceholder' : 'recordNamePlaceholder')}
           autoFocus
         />
 
@@ -385,7 +388,8 @@ export function AddEditVaxRecordModal(props: Props) {
           </div>
         )}
 
-        {/* 2. Category */}
+        {/* 2. Category (not in Record Care Given — always Medication there) */}
+        {!recordGiven && (
         <div>
           <span className="mb-1.5 block text-sm font-medium text-neutral-700">{t('categoryLabel')}</span>
           <div className="flex gap-2">
@@ -410,6 +414,7 @@ export function AddEditVaxRecordModal(props: Props) {
             })}
           </div>
         </div>
+        )}
 
         {/* 3. Scheduled Date — a timeline-linked record whose slot has no
             dynamic sub-range (a piglet slot, or editing an already-saved
@@ -558,23 +563,27 @@ export function AddEditVaxRecordModal(props: Props) {
               <span className="text-neutral-500">{t('vaxCompletedByLabel')}</span>
               <span className="font-medium text-neutral-700">{t('vaxCompletedByValue')}</span>
             </div>
+            {/* Record Care Given: one notes box (what was given and why). */}
             <TextArea
-              label={t('vaxCompletionNotesLabel')}
+              label={recordGiven ? t('careGivenNotesLabel') : t('vaxCompletionNotesLabel')}
               rows={2}
               value={completionNotes}
               onChange={(e) => setCompletionNotes(e.target.value)}
+              placeholder={recordGiven ? t('careGivenNotesPlaceholder') : undefined}
             />
           </div>
         )}
 
-        {/* 9. Notes */}
-        <TextArea
-          label={t('notesLabel')}
-          rows={2}
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder={t('recordNotesPlaceholder')}
-        />
+        {/* 9. Notes — instructions for planned care (not when it was already given) */}
+        {!recordGiven && (
+          <TextArea
+            label={t('notesLabel')}
+            rows={2}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder={t('recordNotesPlaceholder')}
+          />
+        )}
 
         {/* 10. Save */}
         <ModalFooter>

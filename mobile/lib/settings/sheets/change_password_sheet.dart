@@ -69,7 +69,7 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
       if (!mounted) return;
       setState(() => _passwordError = isWrongCurrentPassword(error)
           ? context.tRead('currentPasswordWrong')
-          : authErrorMessage(error));
+          : authErrorMessage(error, context.read<AuthController>().language));
     } finally {
       if (mounted) setState(() => _changingPassword = false);
     }

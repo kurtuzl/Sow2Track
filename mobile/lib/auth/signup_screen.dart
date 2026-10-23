@@ -84,7 +84,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
           );
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = authErrorMessage(error));
+      setState(() => _error = authErrorMessage(error, context.read<AuthController>().language));
     } finally {
       if (mounted) setState(() => _loading = false);
     }

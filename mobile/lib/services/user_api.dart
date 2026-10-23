@@ -242,6 +242,19 @@ class UserApi {
     });
   }
 
+  /// `POST /api/auth/reset-check` — Forgot password asks first whether the
+  /// email has an account: 'ok', 'not-registered', 'caretaker' or
+  /// 'disabled'. No token. A phone may check only a few times a minute
+  /// (`ApiException` 429).
+  Future<String> checkResetEmail(String email) async {
+    final data = await _client.post(
+      '/api/auth/reset-check',
+      authenticated: false,
+      body: {'email': email},
+    ) as Map<String, dynamic>;
+    return data['status'] as String? ?? 'ok';
+  }
+
   /// `GET /api/users/me/delete-preview` — what deleting this account
   /// removes: the role, and per farm its counts (Owner) or the open work
   /// that goes back to the Owner (Caretaker).

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -9,6 +8,7 @@ import '../core/app_colors.dart';
 import 'login_help.dart';
 import '../core/auth_error_messages.dart';
 import '../i18n/t.dart';
+import '../services/user_api.dart';
 import '../state/auth_controller.dart';
 import '../shared/widgets/auth_common.dart';
 import '../shared/widgets/auth_error_banner.dart';
@@ -78,25 +78,26 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       _error = null;
     });
 
+    final language = context.read<AuthController>().language;
     try {
+      // Only a registered email gets a link: an unknown one is told so.
+      final status = await context.read<UserApi>().checkResetEmail(_email.text.trim());
+      if (!mounted) return;
+      if (status == 'not-registered' || status == 'disabled') {
+        setState(() => _error = status == 'disabled'
+            ? context.tRead('aeDisabled', {'email': supportEmail})
+            : context.tRead('rcNotRegistered'));
+        return;
+      }
       await context
           .read<AuthController>()
           .sendPasswordResetEmail(_email.text.trim());
       if (!mounted) return;
       setState(() => _sent = true);
       _startCooldown();
-    } on FirebaseAuthException catch (error) {
-      if (!mounted) return;
-      // Enumeration-safe: don't reveal whether the address has an account.
-      if (error.code == 'user-not-found') {
-        setState(() => _sent = true);
-        _startCooldown();
-      } else {
-        setState(() => _error = resetPasswordErrorMessage(error));
-      }
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = resetPasswordErrorMessage(error));
+      setState(() => _error = resetPasswordErrorMessage(error, language));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -108,6 +109,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   Future<void> _resend() async {
     if (_cooldown > 0 || _resending) return;
     setState(() => _resending = true);
+    final language = context.read<AuthController>().language;
     try {
       await context
           .read<AuthController>()
@@ -115,17 +117,9 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       if (!mounted) return;
       showSnack(context, context.tRead('resetLinkResentMessage'));
       _startCooldown();
-    } on FirebaseAuthException catch (error) {
-      if (!mounted) return;
-      if (error.code != 'user-not-found') {
-        showSnack(context, resetPasswordErrorMessage(error), isError: true);
-      } else {
-        showSnack(context, context.tRead('resetLinkResentMessage'));
-        _startCooldown();
-      }
     } catch (error) {
       if (!mounted) return;
-      showSnack(context, resetPasswordErrorMessage(error), isError: true);
+      showSnack(context, resetPasswordErrorMessage(error, language), isError: true);
     } finally {
       if (mounted) setState(() => _resending = false);
     }
@@ -144,6 +138,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   Widget build(BuildContext context) {
     if (_sent) {
       return _SentView(
+        email: _email.text.trim(),
         onBack: _backToSignIn,
         onResend: _resend,
         resending: _resending,
@@ -199,12 +194,15 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 /// The "sent" confirmation sub-screen.
 class _SentView extends StatelessWidget {
   const _SentView({
+    required this.email,
     required this.onBack,
     required this.onResend,
     required this.resending,
     required this.cooldown,
   });
 
+  /// Where the link went.
+  final String email;
   final VoidCallback onBack;
   final VoidCallback onResend;
   final bool resending;
@@ -227,7 +225,7 @@ class _SentView extends StatelessWidget {
         children: [
           AuthHeader(
             title: context.t('checkYourEmailTitle'),
-            subtitle: context.t('resetLinkSentMessage'),
+            subtitle: context.t('resetLinkSentTo', {'email': email}),
             leading: const _MailBadge(size: 76, iconSize: 34, circle: true),
           ),
           const SizedBox(height: 16),

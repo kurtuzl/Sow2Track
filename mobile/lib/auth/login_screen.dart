@@ -67,7 +67,7 @@ class _LoginScreenState extends State<LoginScreen> {
       // The router + `pendingRoleCheck` keep this screen visible until then.
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = authErrorMessage(error));
+      setState(() => _error = authErrorMessage(error, context.read<AuthController>().language));
     } finally {
       if (mounted) setState(() => _loading = false);
     }

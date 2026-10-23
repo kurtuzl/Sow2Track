@@ -115,7 +115,7 @@ export function SettingsPage() {
       toast.success(t('signedOut'))
       navigate('/login', { replace: true })
     } catch (error) {
-      toast.error(friendlyAuthError(error))
+      toast.error(friendlyAuthError(error, t))
     }
   }
 

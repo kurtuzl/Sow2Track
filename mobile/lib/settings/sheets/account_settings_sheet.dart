@@ -138,7 +138,7 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
       if (!mounted) return;
       showSnack(
         context,
-        isWrongCurrentPassword(error) ? context.tRead('currentPasswordWrong') : authErrorMessage(error),
+        isWrongCurrentPassword(error) ? context.tRead('currentPasswordWrong') : authErrorMessage(error, context.read<AuthController>().language),
         isError: true,
       );
     } finally {

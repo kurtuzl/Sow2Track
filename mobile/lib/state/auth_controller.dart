@@ -9,6 +9,7 @@ import '../models/user_profile.dart';
 import '../services/auth_service.dart';
 import '../services/user_api.dart';
 import '../core/date_utils.dart';
+import '../i18n/translations.dart';
 
 /// Local persistence key for the pre-auth (Login/Signup/Forgot Password)
 /// language preference — see [AuthController.language].
@@ -334,7 +335,7 @@ class AuthController extends ChangeNotifier {
       if (_expectedRole != null) {
         // A login is waiting on this — don't strand it. Reject and let the user
         // retry rather than entering the app half-verified.
-        _roleError = 'Could not verify your account role. $message';
+        _roleError = _say('roleCouldNotVerify', {'message': message});
         _expectedRole = null;
         notifyListeners();
         await _authService.signOut();
@@ -350,7 +351,7 @@ class AuthController extends ChangeNotifier {
 
     if (!profile.hasKnownRole) {
       if (_expectedRole != null) {
-        _roleError = 'Your account role could not be determined.';
+        _roleError = _say('roleUnknown');
         _expectedRole = null;
         notifyListeners();
         await _authService.signOut();
@@ -414,13 +415,20 @@ class AuthController extends ChangeNotifier {
     }
   }
 
-  String _mismatchMessage(String actualRole) {
-    final article =
-        actualRole.isNotEmpty && 'AEIOUaeiou'.contains(actualRole[0])
-            ? 'an'
-            : 'a';
-    return 'This account is registered as $article $actualRole account. '
-        'Select "$actualRole" and sign in again.';
+  /// "This account is registered as an Owner account. Select "Owner" …",
+  /// in the app's language.
+  String _mismatchMessage(String actualRole) => _say(
+        actualRole == UserProfile.roleOwner
+            ? 'roleMismatchOwner'
+            : actualRole == UserProfile.roleCaretaker
+                ? 'roleMismatchCaretaker'
+                : 'roleMismatchOther',
+      );
+
+  /// [key] in the app's language, falling back to English.
+  String _say(String key, [Map<String, Object>? values]) {
+    final template = kTranslations[_language]?[key] ?? kTranslations['en']?[key] ?? key;
+    return values == null ? template : formatTranslation(template, values);
   }
 
   @override

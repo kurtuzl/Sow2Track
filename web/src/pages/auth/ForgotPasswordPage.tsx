@@ -9,6 +9,10 @@ import { TextField } from '../../components/ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
 import { friendlyAuthError } from '../../lib/authErrors'
+import { isEmail } from '../../lib/authValidation'
+import { checkResetEmail } from '../../lib/api/auth'
+import { ApiError } from '../../lib/api/client'
+import { SUPPORT_EMAIL } from '../../lib/support'
 
 // Short cooldown after a (re)send so the resend action can't be spammed —
 // same concept and duration as Mobile's forgot_password_screen.dart.
@@ -23,6 +27,8 @@ export function ForgotPasswordPage() {
   const [sent, setSent] = useState(false)
   const [resending, setResending] = useState(false)
   const [cooldown, setCooldown] = useState(0)
+  // Why no link was sent (not registered, a caretaker's, too many tries …).
+  const [problem, setProblem] = useState<string | null>(null)
   const cooldownRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   useEffect(() => {
@@ -47,14 +53,31 @@ export function ForgotPasswordPage() {
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
+    setProblem(null)
+    if (!isEmail(email)) {
+      setProblem(t('aeInvalidEmail'))
+      return
+    }
     setSubmitting(true)
     try {
+      // Only a registered Owner's email gets a link here (the website is the
+      // Owner's; caretakers reset in the Android app).
+      const { status } = await checkResetEmail(email.trim())
+      if (status !== 'ok') {
+        setProblem(
+          t(status === 'not-registered' ? 'rcNotRegistered' : status === 'caretaker' ? 'rcCaretakerWeb' : 'aeDisabled', {
+            email: SUPPORT_EMAIL,
+          }),
+        )
+        return
+      }
       await sendReset(email.trim())
       setSent(true)
       toast.success(t('authResetSent'))
       startCooldown()
     } catch (error) {
-      toast.error(friendlyAuthError(error))
+      if (error instanceof ApiError && error.status === 429) setProblem(t('rcTooMany'))
+      else toast.error(friendlyAuthError(error, t))
     } finally {
       setSubmitting(false)
     }
@@ -70,7 +93,7 @@ export function ForgotPasswordPage() {
       toast.success(t('authResetSentAgain'))
       startCooldown()
     } catch (error) {
-      toast.error(friendlyAuthError(error))
+      toast.error(friendlyAuthError(error, t))
     } finally {
       setResending(false)
     }
@@ -78,7 +101,11 @@ export function ForgotPasswordPage() {
 
   if (sent) {
     return (
-      <AuthShell title={t('authCheckEmailTitle')} subtitle={t('authCheckEmailBody')} cardClassName="text-center">
+      <AuthShell
+        title={t('authCheckEmailTitle')}
+        subtitle={t('authResetSentTo', { email: email.trim() })}
+        cardClassName="text-center"
+      >
         <p data-testid="reset-check-spam" className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
           {t('authCheckSpam')}
         </p>
@@ -113,9 +140,13 @@ export function ForgotPasswordPage() {
           autoComplete="email"
           required
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value)
+            setProblem(null)
+          }}
           placeholder="you@farm.com"
           leadingIcon={<Mail />}
+          error={problem ?? undefined}
         />
         <Button type="submit" loading={submitting} fullWidth>
           {t('authSendResetLink')}

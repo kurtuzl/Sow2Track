@@ -41,7 +41,7 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
       toast.success(t('passwordChangedSuccess'))
       onClose()
     } catch (error) {
-      setPasswordError(isWrongCurrentPassword(error) ? t('currentPasswordWrong') : friendlyAuthError(error))
+      setPasswordError(isWrongCurrentPassword(error) ? t('currentPasswordWrong') : friendlyAuthError(error, t))
     } finally {
       setChangingPassword(false)
     }

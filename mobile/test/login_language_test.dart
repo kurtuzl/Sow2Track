@@ -75,6 +75,12 @@ class _FakeAuthService extends AuthService {
     restore();
   }
 
+  @override
+  Future<void> signOut() async {
+    _current = null;
+    _users.add(null);
+  }
+
   /// The app opens with a saved session (no login screen).
   void restore() {
     _current = _FakeUser();
@@ -104,6 +110,26 @@ void main() {
     expect(auth.language, 'tl');
     expect(api.savedLanguages, contains('tl'));
     expect(api.preferenceLoads, 0);
+  });
+
+  test('an Owner account signed in as Caretaker: signed out, told in Tagalog to pick Owner', () async {
+    final api = _FakeUserApi();
+    final service = _FakeAuthService(userApi: api);
+    final auth = AuthController(service, api);
+    await _settle();
+    await auth.setLanguage('tl');
+
+    await auth.signInWithRole(
+      email: 'juan@farm.com',
+      password: 'secret1',
+      expectedRole: UserProfile.roleCaretaker,
+    );
+    await _settle();
+
+    expect(
+      auth.roleError,
+      'Naka-rehistro ang account na ito bilang May-ari. Piliin ang "May-ari" at mag-sign in ulit.',
+    );
   });
 
   test('opening the app while signed in (no login screen): the account language is used', () async {

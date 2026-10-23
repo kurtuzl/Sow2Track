@@ -95,7 +95,7 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
         isWrongCurrentPassword(error)
           ? t('currentPasswordWrong')
           : error instanceof FirebaseError
-            ? friendlyAuthError(error)
+            ? friendlyAuthError(error, t)
             : error instanceof Error
               ? error.message
               : t('couldNotUpdateAccount'),

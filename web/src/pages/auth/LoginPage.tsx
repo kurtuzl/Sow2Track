@@ -56,7 +56,7 @@ export function LoginPage() {
       toast.success(t('welcomeBack'))
       navigate(from, { replace: true })
     } catch (error) {
-      toast.error(friendlyAuthError(error))
+      toast.error(friendlyAuthError(error, t))
     } finally {
       setSubmitting(false)
     }

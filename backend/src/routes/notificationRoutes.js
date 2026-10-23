@@ -7,6 +7,7 @@ const {
   markMyNotificationRead,
   markAllMyNotificationsRead,
 } = require("../controllers/notificationController");
+const { listUpcomingReminders, listMyUpcomingReminders } = require("../controllers/upcomingRemindersController");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
 const { resolveFarm } = require("../middleware/farmMiddleware");
@@ -18,6 +19,8 @@ const router = express.Router();
 // Caretaker's farm comes FROM their own caretaker record, not from
 // Owner-style farm resolution). Phase 10.
 router.get("/mine", verifyToken, requireRole(["Caretaker"]), getMyNotifications);
+// The reminders ahead — the phone schedules them itself (on time, any hour).
+router.get("/mine/upcoming", verifyToken, requireRole(["Caretaker"]), listMyUpcomingReminders);
 router.post("/mine/:id/read", verifyToken, requireRole(["Caretaker"]), markMyNotificationRead);
 router.post("/mine/read-all", verifyToken, requireRole(["Caretaker"]), markAllMyNotificationsRead);
 
@@ -27,6 +30,7 @@ router.post("/mine/read-all", verifyToken, requireRole(["Caretaker"]), markAllMy
 router.use(verifyToken, requireRole(["Owner"]), resolveFarm);
 
 router.get("/", listNotifications);
+router.get("/upcoming", listUpcomingReminders);
 router.post("/:id/read", markNotificationRead);
 router.post("/read-all", markAllNotificationsRead);
 

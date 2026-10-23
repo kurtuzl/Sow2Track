@@ -133,7 +133,10 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
       if (_inForeground) _refreshBell();
     });
     _dataTimer = Timer.periodic(_dataRefreshEvery, (_) {
-      if (_inForeground) _refreshData();
+      if (!_inForeground) return;
+      _refreshData();
+      // The phone's own reminders (at most every 10 minutes).
+      _push.planReminders();
     });
 
     // The ApiClient needs a token source (and a farm-id source); the AuthService
@@ -223,7 +226,10 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
         _refreshBell();
         _refreshData();
       }
-      ..onOpen = _openBellFromPush;
+      ..onOpen = _openBellFromPush
+      ..isCaretaker = (() => _authController.isCaretaker);
+    // A changed reminder setting or language: plan the reminders again.
+    _userApi.onPreferencesSaved = () => _push.planReminders(force: true);
     _authController.beforeSignOut = _push.stop;
     _authController.addListener(_startPushWhenSignedIn);
   }
@@ -255,6 +261,7 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
     if (_inForeground) {
       _refreshBell();
       _refreshData();
+      _push.planReminders(force: true);
     }
   }
 

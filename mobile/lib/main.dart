@@ -1,9 +1,11 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 
 import 'app.dart';
 import 'core/theme.dart';
 import 'firebase_options.dart';
+import 'services/push_service.dart';
 import 'shared/widgets/lucide_icons.dart';
 
 Future<void> main() async {
@@ -20,6 +22,9 @@ Future<void> main() async {
     runApp(FirebaseSetupErrorApp(message: '$error'));
     return;
   }
+
+  // A reminder pop-up arriving while the app is closed.
+  FirebaseMessaging.onBackgroundMessage(pushBackgroundHandler);
 
   runApp(const Sow2TrackApp());
 }

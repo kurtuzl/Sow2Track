@@ -141,6 +141,10 @@ class UserApi {
 
   final ApiClient _client;
 
+  /// Called after a language or notification setting is saved (the phone
+  /// plans its reminders again).
+  void Function()? onPreferencesSaved;
+
   /// `GET /api/users/me` — the authenticated user's own Firestore profile
   /// (uid, email, displayName, role). Auth required, no role required.
   /// Throws `ApiException` (404) when the profile has not been created yet.
@@ -218,14 +222,15 @@ class UserApi {
     String? email,
     String? language,
     NotificationPreferences? notificationSettings,
-  }) {
-    return _client.patch('/api/users/me', body: {
+  }) async {
+    await _client.patch('/api/users/me', body: {
       'displayName': ?displayName,
       'email': ?email,
       'language': ?language,
       if (notificationSettings != null)
         'notificationSettings': notificationSettings.toJson(),
     });
+    if (language != null || notificationSettings != null) onPreferencesSaved?.call();
   }
 
   /// `PATCH /api/users/me` — contact: phone, and the Owner's recovery email

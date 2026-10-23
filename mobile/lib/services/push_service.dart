@@ -5,6 +5,19 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../core/api_client.dart';
+import 'phone_reminders.dart';
+
+/// A pop-up message while the app is closed: a reminder this phone may have
+/// planned itself — shown only when it didn't (see [PhoneReminders]).
+@pragma('vm:entry-point')
+Future<void> pushBackgroundHandler(RemoteMessage message) async {
+  if (message.data['local'] != '1') return;
+  final local = FlutterLocalNotificationsPlugin();
+  await local.initialize(
+    settings: const InitializationSettings(android: AndroidInitializationSettings(PushService.icon)),
+  );
+  await PhoneReminders.showServerReminder(local, message.data);
+}
 
 /// Push pop-ups (Android, Firebase Cloud Messaging). After sign-in it asks
 /// once for permission, saves this phone's device ID to the server
@@ -14,17 +27,25 @@ import '../core/api_client.dart';
 /// calls [onOpen] (the app opens the 🔔 list); one arriving while the app is
 /// open shows too, and calls [onReceived] (the bell refreshes).
 class PushService {
-  PushService(this._client);
+  PushService(this._client) {
+    reminders = PhoneReminders(_client, _local);
+  }
 
   final ApiClient _client;
 
   /// The Android channel the server sends to (pushSender.js).
   static const channelId = 'sow2track_alerts';
   static const _channelName = 'Sow2Track alerts';
-  static const _icon = 'ic_stat_notify';
+  static const icon = 'ic_stat_notify';
 
   VoidCallback? onOpen;
   VoidCallback? onReceived;
+
+  /// Whether the signed-in account is a caretaker (which reminders to plan).
+  bool Function() isCaretaker = () => false;
+
+  /// Reminders this phone shows itself, on time.
+  late final PhoneReminders reminders;
 
   final _local = FlutterLocalNotificationsPlugin();
   final _subs = <StreamSubscription<dynamic>>[];
@@ -37,7 +58,7 @@ class PushService {
     _started = true;
     try {
       await _local.initialize(
-        settings: const InitializationSettings(android: AndroidInitializationSettings(_icon)),
+        settings: const InitializationSettings(android: AndroidInitializationSettings(icon)),
         onDidReceiveNotificationResponse: (_) => onOpen?.call(),
       );
       await _local
@@ -59,15 +80,27 @@ class PushService {
         }))
         ..add(FirebaseMessaging.onMessage.listen(_showWhileOpen))
         ..add(FirebaseMessaging.onMessageOpenedApp.listen((_) => onOpen?.call()));
-      // Opened from a pop-up while the app was closed.
-      if (await messaging.getInitialMessage() != null) onOpen?.call();
+      // Opened from a pop-up while the app was closed (the server's, or a
+      // reminder this phone showed).
+      final launch = await _local.getNotificationAppLaunchDetails();
+      if (await messaging.getInitialMessage() != null || (launch?.didNotificationLaunchApp ?? false)) {
+        onOpen?.call();
+      }
+      await planReminders(force: true);
     } catch (error) {
       debugPrint('push: $error');
     }
   }
 
+  /// Plans this phone's own reminders (see [PhoneReminders.plan]).
+  Future<void> planReminders({bool force = false}) async {
+    if (!_started) return;
+    await reminders.plan(caretaker: isCaretaker(), force: force);
+  }
+
   /// Log out (while still signed in): the server forgets this phone.
   Future<void> stop() async {
+    await reminders.clear();
     final token = _token;
     _started = false;
     _token = null;
@@ -96,6 +129,10 @@ class PushService {
   // Android doesn't show a pop-up for an app that's open — show it ourselves.
   Future<void> _showWhileOpen(RemoteMessage message) async {
     onReceived?.call();
+    if (message.data['local'] == '1') {
+      await PhoneReminders.showServerReminder(_local, message.data);
+      return;
+    }
     final n = message.notification;
     if (n == null) return;
     await _local.show(
@@ -108,7 +145,7 @@ class PushService {
           _channelName,
           importance: Importance.high,
           priority: Priority.high,
-          icon: _icon,
+          icon: icon,
         ),
       ),
     );

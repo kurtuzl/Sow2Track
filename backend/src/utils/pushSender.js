@@ -18,6 +18,49 @@ const BATCH = 200;
 // The phone's channel for these pop-ups (created by the app).
 const ANDROID_CHANNEL = "sow2track_alerts";
 
+// Reminders the phone schedules itself (upcomingRemindersController.js):
+// their pop-up goes as data only, and the phone shows it only when it
+// hadn't planned that reminder (a task added on the website while the app
+// was closed …) — never twice.
+const PHONE_PLANNED_TYPES = new Set([
+  "taskReminder",
+  "taskOverdue",
+  "farrowingReminder",
+  "heatCheckDue",
+  "secondHeatCheckDue",
+  "heatCheckLastDay",
+  "pregnancyDecisionDue",
+  "careDue",
+  "careOverdue",
+]);
+
+/** Pure: the FCM message for one notification. A phone-planned reminder:
+ *  data only (title, body, eventKey, sig) — the phone decides. */
+const messageOf = (row, { title, body }) => {
+  if (PHONE_PLANNED_TYPES.has(row.type)) {
+    const data = row.data && typeof row.data === "object" ? row.data : {};
+    return {
+      data: {
+        ...dataOf(row),
+        local: "1",
+        eventKey: String(row.event_key ?? ""),
+        sig: `${data.dueDate ?? ""}|${data.dueTime ?? ""}`,
+        title,
+        body,
+      },
+      android: { priority: "high" },
+    };
+  }
+  return {
+    notification: { title, body },
+    data: dataOf(row),
+    android: {
+      priority: "high",
+      notification: { channelId: ANDROID_CHANNEL, tag: row.id },
+    },
+  };
+};
+
 /** PUSH_NOTIFICATIONS=off (or false / 0) turns pop-ups off; never in tests. */
 const pushDisabled = () =>
   Boolean(process.env.NODE_TEST_CONTEXT) ||
@@ -44,7 +87,7 @@ const claimNew = async () => {
        LIMIT $2
        FOR UPDATE SKIP LOCKED
      )
-     RETURNING id, type, owner_id, caretaker_id, recipient_uid, task_id, sow_id, breeding_id,
+     RETURNING id, event_key, type, owner_id, caretaker_id, recipient_uid, task_id, sow_id, breeding_id,
                health_assessment_id, data, created_at::text AS created_at`,
     [LOOKBACK_MINUTES, BATCH]
   );
@@ -149,15 +192,7 @@ const sendPendingPushes = async () => {
     if (!tokens?.length) continue;
     if (mutedByOwner(row, recipient, settingsByUid.get(recipient.uid))) continue;
     const { title, body } = pushTextFor(row, { lang: languageByUid.get(recipient.uid) });
-    const response = await getMessagingClient().sendEachForMulticast({
-      tokens,
-      notification: { title, body },
-      data: dataOf(row),
-      android: {
-        priority: "high",
-        notification: { channelId: ANDROID_CHANNEL, tag: row.id },
-      },
-    });
+    const response = await getMessagingClient().sendEachForMulticast({ tokens, ...messageOf(row, { title, body }) });
     response.responses.forEach((r, i) => {
       if (r.success) sent += 1;
       else if (DEAD_TOKEN.has(r.error?.code)) dead.push(tokens[i]);
@@ -223,4 +258,6 @@ module.exports = {
   isCaretakerUpdate,
   mutedByOwner,
   dataOf,
+  messageOf,
+  PHONE_PLANNED_TYPES,
 };

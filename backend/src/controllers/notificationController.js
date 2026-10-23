@@ -1218,4 +1218,11 @@ module.exports = {
   generateCareReminders,
   generateMyCareReminders,
   loadWaitingBreedings,
+  // Reused by upcomingRemindersController.js (the phone's own reminders).
+  loadNotificationSettings,
+  farrowingReminderKeySuffix,
+  untimedTaskTime,
+  OVERDUE_AFTER_MINUTES,
+  OWNER_CARE_PLANS_SQL,
+  MY_PEN_PREP_SQL,
 };

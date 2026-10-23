@@ -10,7 +10,7 @@ import type { TranslationKey } from '../../lib/i18n/translations'
 const KINDS: Array<{ what: TranslationKey; where: TranslationKey; to: string; state?: unknown }> = [
   { what: 'taskKindVax', where: 'navCare', to: '/care' },
   { what: 'taskKindHealth', where: 'navSowCondition', to: '/sow-condition' },
-  { what: 'taskKindHeat', where: 'awaitingConfirmation', to: '/gestation', state: { view: 'awaiting' } },
+  { what: 'taskKindHeat', where: 'awaitingCheckGroup', to: '/gestation', state: { view: 'awaiting' } },
   { what: 'taskKindFarrowing', where: 'navHome', to: '/gestation' },
 ]
 

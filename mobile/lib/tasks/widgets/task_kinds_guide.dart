@@ -14,7 +14,7 @@ class TaskKindsGuide extends StatelessWidget {
   static const _kinds = [
     ('taskKindVax', 'navCare', '/care'),
     ('taskKindHealth', 'healthPageTitle', '/sow-condition'),
-    ('taskKindHeat', 'awaitingConfirmation', '/'),
+    ('taskKindHeat', 'awaitingCheckGroup', '/'),
     ('taskKindFarrowing', 'navHome', '/'),
   ];
 

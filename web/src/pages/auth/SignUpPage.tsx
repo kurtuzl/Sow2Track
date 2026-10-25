@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowLeft } from 'lucide-react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Lock, Mail, Phone, User } from 'lucide-react'
+import { FarmIcon } from '../../components/icons/FarmIcon'
+import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { AuthShell } from '../../components/auth/AuthShell'
+import { AuthLink } from '../../components/auth/AuthLink'
 import { Button } from '../../components/ui/Button'
 import { TextField } from '../../components/ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
@@ -10,6 +12,8 @@ import { useLanguage } from '../../hooks/useLanguage'
 import { friendlyAuthError } from '../../lib/authErrors'
 import { isEmail, passwordStrength, shakeClass } from '../../lib/authValidation'
 import { isPhoneNumber } from '../../lib/support'
+import { firstName } from '../../lib/goodbye'
+import { setSigningIn } from '../../lib/sessionMoments'
 
 const STRENGTH = {
   1: { label: 'authStrengthWeak', bar: 'bg-red-500', text: 'text-red-700' },
@@ -28,7 +32,9 @@ export function SignUpPage() {
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [phone, setPhone] = useState('')
+  const [showPhone, setShowPhone] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [created, setCreated] = useState(false)
   const [tried, setTried] = useState(false)
   const [shake, setShake] = useState(0)
 
@@ -62,6 +68,8 @@ export function SignUpPage() {
     }
 
     setSubmitting(true)
+    // Stay on this page until "Your farm is ready" opens (not the signed-in redirect).
+    setSigningIn(true)
     try {
       await signUp({
         displayName: displayName.trim(),
@@ -70,19 +78,27 @@ export function SignUpPage() {
         password,
         phone: phone.trim(),
       })
-      toast.success(t('authAccountCreated'))
-      navigate('/dashboard', { replace: true })
+      setSubmitting(false)
+      setCreated(true)
+      await new Promise((resolve) => setTimeout(resolve, 450))
+      navigate('/welcome', { replace: true, state: { name: firstName(displayName), farm: farmName.trim() } })
     } catch (error) {
       toast.error(friendlyAuthError(error, t))
-    } finally {
       setSubmitting(false)
+    } finally {
+      setSigningIn(false)
     }
   }
 
   return (
-    <AuthShell title={t('authCreateTitle')} subtitle={t('authCreateSubtitle')}>
-      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    <AuthShell
+      title={t('authCreateTitle')}
+      subtitle={t('authCreateSubtitle')}
+      back={{ label: t('authSignIn'), to: '/login' }}
+      wide
+    >
+      <form onSubmit={handleSubmit} className="space-y-3" noValidate>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className={shakeClass(shown.name, shake)}>
             <TextField
               label={t('authFullName')}
@@ -91,6 +107,7 @@ export function SignUpPage() {
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="Juan Dela Cruz"
+              leadingIcon={<User />}
               error={shown.name}
             />
           </div>
@@ -102,10 +119,11 @@ export function SignUpPage() {
               value={farmName}
               onChange={(e) => setFarmName(e.target.value)}
               placeholder={t('authFarmPlaceholder')}
+              leadingIcon={<FarmIcon />}
               error={shown.farm}
             />
           </div>
-          <div className={shakeClass(shown.email, shake)}>
+          <div className={`sm:col-span-2 ${shakeClass(shown.email, shake)}`}>
             <TextField
               label={t('emailLabel')}
               type="email"
@@ -114,26 +132,11 @@ export function SignUpPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@farm.com"
+              leadingIcon={<Mail />}
+              valid={isEmail(email)}
               error={shown.email}
             />
           </div>
-          <div className={shakeClass(shown.phone, shake)}>
-            <TextField
-              label={
-                <>
-                  {t('authPhone')} <span className="font-normal text-neutral-500">{t('authOptional')}</span>
-                </>
-              }
-              type="tel"
-              name="phone"
-              autoComplete="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="0917 123 4567"
-              error={shown.phone}
-            />
-          </div>
-          <p className="-mt-2 text-xs text-neutral-600 sm:col-span-2">{t('authPhoneHintShort')}</p>
           <div className={shakeClass(shown.password, shake)}>
             <TextField
               label={t('authPassword')}
@@ -142,18 +145,21 @@ export function SignUpPage() {
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
+              placeholder={t('authPasswordPlaceholder')}
+              leadingIcon={<Lock />}
               error={shown.password}
-              hint={password ? undefined : t('authPasswordHint')}
             />
+            {/* The strength bar appears once you type, like the mockup. */}
             {password && !shown.password && (
-              <div className="auth-fade-in mt-2 flex items-center gap-2" data-testid="password-strength">
+              <div className="mt-1.5 flex items-center gap-1" data-testid="password-strength">
                 <div className="grid flex-1 grid-cols-3 gap-1" aria-hidden="true">
                   {[1, 2, 3].map((n) => (
-                    <span key={n} className={`h-1 rounded-full transition-colors duration-300 ${n <= level ? strength.bar : 'bg-neutral-200'}`} />
+                    <span key={n} className={`h-1 rounded-sm transition-colors duration-[250ms] ${password && n <= level ? strength.bar : 'bg-neutral-200'}`} />
                   ))}
                 </div>
-                <span className={`text-xs font-semibold ${strength.text}`}>{t(strength.label)}</span>
+                <span className={`ml-1.5 min-w-[42px] text-right text-[10.5px] font-semibold ${password ? strength.text : 'text-neutral-500'}`}>
+                  {password ? t(strength.label) : ''}
+                </span>
               </div>
             )}
           </div>
@@ -166,30 +172,55 @@ export function SignUpPage() {
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
               placeholder="••••••••"
+              leadingIcon={<Lock />}
               error={shown.confirm}
             />
           </div>
+          {/* The phone is optional: a link opens its field (same as the phone app). */}
+          <div className="sm:col-span-2">
+            {showPhone ? (
+              <div className={`auth-fade-in ${shakeClass(shown.phone, shake)}`}>
+                <TextField
+                  label={
+                    <>
+                      {t('authPhone')} <span className="font-normal text-neutral-500">{t('authOptional')}</span>
+                    </>
+                  }
+                  type="tel"
+                  name="phone"
+                  autoComplete="tel"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="0917 123 4567"
+                  leadingIcon={<Phone />}
+                  error={shown.phone}
+                  hint={t('authPhoneHintShort')}
+                  autoFocus
+                />
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowPhone(true)}
+                className="-ml-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-1 py-[3px] text-[12px] font-semibold text-emerald-700 transition-colors hover:text-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-500"
+              >
+                <Phone className="size-3.5" aria-hidden="true" />
+                {t('authAddPhone')}
+              </button>
+            )}
+          </div>
         </div>
 
-        <p className="text-xs text-neutral-600">
-          {t('authAgreeBefore')}
-          <Link to="/account-rules" className="font-medium text-emerald-700 hover:underline">
-            {t('accountRulesLink')}
-          </Link>
-          {t('authAgreeAfter')}
-        </p>
-        <Button type="submit" loading={submitting} fullWidth>
+        <Button type="submit" loading={submitting} spinnerOnly done={created} fullWidth className="!mt-3.5 h-[42px] !py-0">
           {t('authCreateAccount')}
         </Button>
+        <p className="text-center text-[11.5px] text-neutral-500">
+          {t('authAgreeBefore')}
+          <AuthLink to="/account-rules" className="px-1 font-semibold text-emerald-700 hover:underline">
+            {t('accountRulesLink')}
+          </AuthLink>
+        </p>
       </form>
-
-      <Link
-        to="/login"
-        className="mx-auto mt-3 flex w-fit items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-neutral-700 transition-colors hover:text-neutral-900"
-      >
-        <ArrowLeft className="size-4" aria-hidden="true" />
-        {t('authHaveAccount')} {t('authSignIn')}
-      </Link>
     </AuthShell>
   )
 }

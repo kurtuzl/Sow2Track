@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
 import 'rise_in.dart';
 
 import '../../core/app_colors.dart';
@@ -16,7 +17,8 @@ class JustDone {
 
   /// Key → its tag and when it was marked. Old ones are dropped on the next
   /// mark (no timer, so nothing is left running).
-  static final ValueNotifier<Map<String, ({String tag, DateTime at})>> marks = ValueNotifier(const {});
+  static final ValueNotifier<Map<String, ({String tag, DateTime at})>> marks =
+      ValueNotifier(const {});
 
   /// How long a mark stays (the outline's own time).
   static const duration = Duration(seconds: 3);
@@ -51,7 +53,13 @@ class JustDone {
 /// a sow's card after "View all sows", a plan opened from Tasks), or, with
 /// [markKey], "this is what you just did" with its tag from [JustDone].
 class HighlightFrame extends StatefulWidget {
-  const HighlightFrame({super.key, this.on = false, required this.child, this.radius = 16, this.markKey});
+  const HighlightFrame({
+    super.key,
+    this.on = false,
+    required this.child,
+    this.radius = 16,
+    this.markKey,
+  });
 
   /// Highlight it (when this turns on, it outlines and scrolls again).
   final bool on;
@@ -104,17 +112,24 @@ class _HighlightFrameState extends State<HighlightFrame> {
     _lit = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      Scrollable.ensureVisible(context, duration: const Duration(milliseconds: 400), alignment: 0.2);
+      Scrollable.ensureVisible(
+        context,
+        duration: const Duration(milliseconds: 400),
+        alignment: 0.2,
+      );
     });
     _timer?.cancel();
-    _timer = Timer(_tag != null ? JustDone.duration : const Duration(milliseconds: 2500), () {
-      if (mounted) {
-        setState(() {
-          _lit = false;
-          _tag = null;
-        });
-      }
-    });
+    _timer = Timer(
+      _tag != null ? JustDone.duration : const Duration(milliseconds: 2500),
+      () {
+        if (mounted) {
+          setState(() {
+            _lit = false;
+            _tag = null;
+          });
+        }
+      },
+    );
   }
 
   @override
@@ -132,7 +147,10 @@ class _HighlightFrameState extends State<HighlightFrame> {
       curve: calmEase,
       foregroundDecoration: BoxDecoration(
         borderRadius: BorderRadius.circular(widget.radius),
-        border: Border.all(color: _lit ? AppColors.emerald500 : Colors.transparent, width: 2),
+        border: Border.all(
+          color: _lit ? AppColors.emerald500 : Colors.transparent,
+          width: 2,
+        ),
       ),
       child: widget.child,
     );
@@ -152,14 +170,21 @@ class _HighlightFrameState extends State<HighlightFrame> {
               child: RiseIn(
                 child: Container(
                   key: const Key('justDoneTag'),
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: AppColors.emerald600,
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
                     tag,
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.white),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.white,
+                    ),
                   ),
                 ),
               ),

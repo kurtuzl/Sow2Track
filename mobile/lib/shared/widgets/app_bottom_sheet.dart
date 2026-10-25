@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../core/motion.dart';
 
 import '../../core/app_colors.dart';
@@ -50,8 +51,11 @@ Future<T?> showAppBottomSheet<T>(
                     ),
                     IconButton(
                       onPressed: () => Navigator.of(sheetContext).pop(),
-                      icon: const LucideIcon(Lucide.x,
-                          size: 20, color: AppColors.neutral600),
+                      icon: const LucideIcon(
+                        Lucide.x,
+                        size: 20,
+                        color: AppColors.neutral600,
+                      ),
                     ),
                   ],
                 ),

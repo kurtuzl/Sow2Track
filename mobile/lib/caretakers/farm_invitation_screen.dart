@@ -6,15 +6,15 @@ import '../core/app_colors.dart';
 import '../core/errors.dart';
 import '../i18n/t.dart';
 import '../models/caretaker.dart';
-import '../shared/widgets/app_bottom_sheet.dart';
+import '../core/date_utils.dart';
+import '../core/motion.dart';
+import '../shared/widgets/green_header.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
 import '../state/my_caretaker_controller.dart';
 import '../shared/widgets/lucide_icons.dart';
 import '../shared/widgets/farm_icon.dart';
 import '../shared/widgets/health_icon.dart';
-import '../shared/widgets/pig_icons.dart';
-import '../auth/about_sheet.dart' show AccessTag;
 import '../auth/welcome_screens.dart';
 
 enum _LoadStatus { loading, ready, error }
@@ -31,10 +31,18 @@ Future<void> showFarmInvitationSheet(
   BuildContext context, {
   required String caretakerId,
 }) {
-  return showAppBottomSheet<void>(
-    context,
-    title: context.tRead('farmInvitationTitle'),
-    child: FarmInvitationScreen(caretakerId: caretakerId),
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    sheetAnimationStyle: sheetAnimation,
+    backgroundColor: AppColors.white,
+    clipBehavior: Clip.antiAlias,
+    barrierColor: Colors.black.withValues(alpha: 0.4),
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    builder: (sheetContext) => ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.of(sheetContext).size.height * 0.92),
+      child: SingleChildScrollView(child: FarmInvitationScreen(caretakerId: caretakerId)),
+    ),
   );
 }
 
@@ -180,14 +188,14 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
 
     if (_status == _LoadStatus.loading) {
       return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 48),
+        padding: EdgeInsets.symmetric(vertical: 64),
         child: Center(child: CircularProgressIndicator()),
       );
     }
 
     if (_status == _LoadStatus.error) {
       return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 24),
+        padding: const EdgeInsets.fromLTRB(20, 32, 20, 32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -209,151 +217,190 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
       // (elsewhere, or by an earlier tap on the same notification) by the
       // time this screen resolved its live state. Never allow Accept/Decline
       // to run against it; just show the current state and a way back.
-      return _StaleInvitationView(caretaker: caretaker);
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        child: _StaleInvitationView(caretaker: caretaker),
+      );
     }
 
     final farm = _farmName(context);
+    final owner = _ownerName(context);
+    final ownerFirst = owner.trim().split(RegExp(r'\s+')).first;
+    final sent = caretaker.invitedAt ?? caretaker.createdAt;
 
-    // Modal content only — showFarmInvitationSheet's showAppBottomSheet call
-    // already supplies the sheet's own title bar (with its close button) and
-    // outer scrolling, so this is just the invitation's substantive content:
-    // a one-line farm summary, then the owner/role and access-list cards,
-    // then Accept/Decline. No Scaffold/AppBar here (Issue 10 — this used to
-    // be a full page).
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: AppColors.emerald100,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const LucideIcon(farmGlyph,
-                  size: 22, color: AppColors.emerald600),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                context.t('farmInvitationSubtitle', {'farm': farm}),
-                style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
-              ),
-            ),
+        _InviteHero(farm: farm, owner: owner, sent: sent),
+        WelcomeTileCard(
+          flat: true,
+          green: context.t('wcCtAnytime'),
+          greenTiles: [
+            WelcomeTile(Lucide.clipboardCheck, context.t('joinedHeat'), context.t('wcCtHeat')),
+            WelcomeTile(healthGlyph, context.t('healthPageTitle'), context.t('wcCtHealth')),
+            WelcomeTile(Lucide.piggyBank, context.t('wcCtSowsTitle'), context.t('wcCtSows')),
+          ],
+          blue: context.t('wcCtGiven', {'name': ownerFirst}),
+          blueTiles: [
+            WelcomeTile(Lucide.syringe, context.t('navCare'), context.t('wcCtCare')),
+            WelcomeTile(farmGlyph, context.t('joinedFarrow'), context.t('wcCtFarrow')),
+            WelcomeTile(Lucide.squareCheckBig, context.t('navTasks'), context.t('wcCtTasks')),
           ],
         ),
-        const SizedBox(height: 20),
-        _InfoCard(
-          children: [
-            _InfoRow(
-              label: context.t('invitedByLabel'),
-              value: _ownerName(context),
-              avatarInitial: _ownerName(context).isNotEmpty
-                  ? _ownerName(context)[0].toUpperCase()
-                  : 'F',
-            ),
-            const Divider(height: 24, color: AppColors.neutral100),
-            _InfoRow(
-              label: context.t('roleLabel'),
-              value: context.t('navCaretaker'),
-              valueIsBadge: true,
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        _InfoCard(
-          children: [
-            Text(
-              context.t('invWhatYouCanDo').toUpperCase(),
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: AppColors.neutral600,
-                letterSpacing: 0.6,
+        Padding(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, 12 + MediaQuery.paddingOf(context).bottom),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                context.t('invNext', {'farm': farm, 'name': ownerFirst}),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12.5, height: 1.45, color: AppColors.neutral600),
               ),
-            ),
-            const SizedBox(height: 12),
-            // Same rules as the Roles table: heat and health checks and the
-            // farm's sows are open to every caretaker; care, farrowing and
-            // tasks only when the owner gives them.
-            _AccessRow(
-              icon: Lucide.clipboardCheck,
-              label: context.t('joinedHeat'),
-              desc: context.t('joinedAnySow'),
-              always: true,
-            ),
-            _AccessRow(
-              icon: healthGlyph,
-              label: context.t('healthPageTitle'),
-              desc: context.t('joinedAnySow'),
-              always: true,
-            ),
-            _AccessRow(
-              icon: Lucide.piggyBank,
-              label: context.t('navSowManagement'),
-              desc: context.t('navDescFarmSows'),
-              always: true,
-            ),
-            _AccessRow(
-              icon: Lucide.syringe,
-              label: context.t('navCare'),
-              desc: context.t('joinedCareDesc'),
-              always: false,
-            ),
-            _AccessRow(
-              icon: pigGlyph(PigIconKind.sowWithPiglet),
-              label: context.t('joinedFarrow'),
-              desc: context.t('aboutCtFarrowDo'),
-              always: false,
-            ),
-            _AccessRow(
-              icon: Lucide.squareCheckBig,
-              label: context.t('navTasks'),
-              desc: context.t('aboutCtTaskDo'),
-              always: false,
-              showDivider: false,
-            ),
-          ],
-        ),
-        const SizedBox(height: 20),
-        ElevatedButton(
-          onPressed: _busy ? null : _accept,
-          style: ElevatedButton.styleFrom(
-            minimumSize: const Size.fromHeight(52),
-            backgroundColor: AppColors.emerald600,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
+              const SizedBox(height: 10),
+              ElevatedButton(
+                onPressed: _busy ? null : _accept,
+                style: ElevatedButton.styleFrom(
+                  minimumSize: const Size.fromHeight(50),
+                  backgroundColor: AppColors.emerald600,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                child: _busy
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
+                      )
+                    : Text(context.t('acceptInvitationButton')),
+              ),
+              TextButton(
+                onPressed: _busy ? null : _decline,
+                style: TextButton.styleFrom(foregroundColor: AppColors.neutral600, minimumSize: const Size.fromHeight(40)),
+                child: Text(context.t('declineInvitationButton'),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+              ),
+            ],
           ),
-          child: _busy
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppColors.white,
-                  ),
-                )
-              : Text(context.t('acceptInvitationButton')),
-        ),
-        const SizedBox(height: 12),
-        OutlinedButton(
-          onPressed: _busy ? null : _decline,
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(52),
-            foregroundColor: AppColors.neutral600,
-            side: const BorderSide(color: AppColors.neutral300),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-          ),
-          child: Text(context.t('declineInvitationButton')),
         ),
       ],
+    );
+  }
+}
+
+/// The invitation's green header: grab bar, close, farm, "Join Demo Farm?",
+/// who invited you, and when.
+class _InviteHero extends StatelessWidget {
+  const _InviteHero({required this.farm, required this.owner, required this.sent});
+
+  final String farm;
+  final String owner;
+  final DateTime? sent;
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final now = DateTime.now();
+    final today = sent != null && sent!.year == now.year && sent!.month == now.month && sent!.day == now.day;
+    return ClipRRect(
+      borderRadius: BorderRadius.vertical(bottom: Radius.elliptical(width / 2, 16)),
+      child: DecoratedBox(
+        decoration: const BoxDecoration(gradient: authHeaderGreen),
+        child: Stack(
+          children: [
+            const Positioned.fill(child: GreenHeaderLeaves()),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 26),
+              child: Column(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: AppColors.white.withValues(alpha: 0.55),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Material(
+                      color: AppColors.white.withValues(alpha: 0.18),
+                      borderRadius: BorderRadius.circular(10),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => Navigator.of(context).maybePop(),
+                        child: const SizedBox(
+                          width: 32,
+                          height: 32,
+                          child: Center(child: LucideIcon(Lucide.x, size: 16, color: AppColors.white)),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Transform.translate(
+                    offset: const Offset(0, -18),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 48,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: AppColors.white.withValues(alpha: 0.15),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: AppColors.white.withValues(alpha: 0.35), width: 1.5),
+                          ),
+                          child: const LucideIcon(farmGlyph, size: 22, color: AppColors.white),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          context.t('invJoinTitle', {'farm': farm}),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: AppColors.white),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              width: 24,
+                              height: 24,
+                              alignment: Alignment.center,
+                              decoration: const BoxDecoration(color: AppColors.white, shape: BoxShape.circle),
+                              child: Text(
+                                owner.isNotEmpty ? owner[0].toUpperCase() : 'F',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.emerald700),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                context.t('invInvitedLine', {'name': owner, 'farm': farm}),
+                                style: TextStyle(fontSize: 13, height: 1.4, color: AppColors.white.withValues(alpha: 0.92)),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (sent != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            today
+                                ? context.t('njSentToday')
+                                : context.t('njSentOn', {'date': formatDate(sent!.toIso8601String())}),
+                            style: TextStyle(fontSize: 11.5, color: AppColors.white.withValues(alpha: 0.72)),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -410,187 +457,6 @@ class _StaleInvitationView extends StatelessWidget {
             onPressed: () => Navigator.of(context).maybePop(),
             child: Text(context.t('continueButton')),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _InfoCard extends StatelessWidget {
-  const _InfoCard({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.neutral100),
-        boxShadow: const [
-          BoxShadow(color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1)),
-        ],
-      ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: children),
-    );
-  }
-}
-
-class _InfoRow extends StatelessWidget {
-  const _InfoRow({
-    required this.label,
-    required this.value,
-    this.valueIsBadge = false,
-    this.avatarInitial,
-  });
-
-  final String label;
-  final String value;
-  final bool valueIsBadge;
-
-  /// When set, renders a small emerald avatar circle with this initial
-  /// before [value] (Figma's "Invited by" row).
-  final String? avatarInitial;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget valueWidget;
-    if (valueIsBadge) {
-      valueWidget = Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        decoration: BoxDecoration(
-          color: AppColors.emerald50,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: AppColors.emerald200),
-        ),
-        child: Text(
-          value,
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w600,
-            color: AppColors.emerald700,
-          ),
-        ),
-      );
-    } else if (avatarInitial != null) {
-      valueWidget = Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 28,
-            height: 28,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(
-              color: AppColors.emerald100,
-              shape: BoxShape.circle,
-            ),
-            child: Text(
-              avatarInitial!,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: AppColors.emerald700,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: AppColors.neutral900,
-            ),
-          ),
-        ],
-      );
-    } else {
-      valueWidget = Text(
-        value,
-        style: const TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-          color: AppColors.neutral900,
-        ),
-      );
-    }
-
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: AppColors.neutral500,
-            letterSpacing: 0.5,
-          ),
-        ),
-        valueWidget,
-      ],
-    );
-  }
-}
-
-/// One thing they can do: icon, name, one line, and Always / If given.
-class _AccessRow extends StatelessWidget {
-  const _AccessRow({
-    required this.icon,
-    required this.label,
-    required this.desc,
-    required this.always,
-    this.showDivider = true,
-  });
-
-  final LucideGlyph icon;
-  final String label;
-  final String desc;
-  final bool always;
-  final bool showDivider;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: showDivider ? 12 : 0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: AppColors.emerald50,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: LucideIcon(icon, size: 18, color: AppColors.emerald600),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.neutral900,
-                  ),
-                ),
-                Text(
-                  desc,
-                  style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          AccessTag(always: always),
         ],
       ),
     );

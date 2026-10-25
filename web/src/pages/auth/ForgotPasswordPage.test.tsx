@@ -68,7 +68,7 @@ describe('ForgotPasswordPage', () => {
     renderPage()
     submit('juan@farm.com')
     await waitFor(() => expect(sendReset).toHaveBeenCalledWith('juan@farm.com'))
-    expect(await screen.findByText('We sent a reset link to juan@farm.com.')).toBeTruthy()
+    expect(await screen.findByText('juan@farm.com')).toBeTruthy()
   })
 
   it('too many tries: asks to wait', async () => {

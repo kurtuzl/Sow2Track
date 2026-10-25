@@ -1,79 +1,126 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import { useLanguage } from '../hooks/useLanguage'
 import { firstName, setGoodbyeHandler } from '../lib/goodbye'
-import { MADE_BY } from '../lib/support'
+import { LogoDisc } from './GreenDecor'
+import { markLaunched, setWelcomeHandler } from '../lib/sessionMoments'
 
-/** How long the opening plays before the app shows (ms). */
-const LAUNCH_MS = 2200
-
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+/** When the opening's green lifts away (ms) — the mockup's timing. */
+const LAUNCH_MS = 2000
 
 const LEAF = 'M10 90 C 10 40, 45 8, 92 8 C 92 55, 60 92, 10 90 Z'
 
-/** The pig logo on a soft see-through circle with a thin white edge. */
-function LogoDisc({ className = '', style }: { className?: string; style?: CSSProperties }) {
-  return (
-    <span
-      className={`grid place-items-center rounded-full border-[1.5px] border-white/35 bg-white/15 shadow-[0_16px_36px_-16px_rgba(0,0,0,0.3)] ${className}`}
-      style={style}
-    >
-      <img src="/pig_nobg.png" alt="" className="size-[80%]" draggable={false} />
-    </span>
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+
+type Fly = { left: number; top: number; size: number; landed: boolean; gone: boolean }
+
+/** The logo flies from [disc] into the sidebar's logo (if it's showing). */
+function flyLogo(disc: DOMRect, setFly: (update: Fly | null | ((f: Fly | null) => Fly | null)) => void): boolean {
+  const target = document.querySelector<HTMLElement>('[data-header-logo]')
+  if (!target) return false
+  const to = target.getBoundingClientRect()
+  const size = to.width / 0.8 // the logo is 80% of its circle
+  target.style.visibility = 'hidden'
+  setFly({ left: disc.left, top: disc.top, size: disc.width, landed: false, gone: false })
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() =>
+      setFly({ left: to.left - (size - to.width) / 2, top: to.top - (size - to.height) / 2, size, landed: true, gone: false }),
+    ),
   )
+  // Crossfade into the sidebar's own logo as it lands.
+  setTimeout(() => {
+    target.style.visibility = ''
+    setFly((f) => (f ? { ...f, gone: true } : f))
+  }, 700)
+  setTimeout(() => setFly(null), 950)
+  return true
 }
 
 /**
- * The brand green: soft light drifting, faint leaves swaying at the edges,
- * and the curved edge it lifts away with (just below the screen).
+ * One green moment, exactly as in the mockup: the brand green with soft
+ * light drifting and three faint leaves swaying, the curved edge it lifts
+ * away with, and in the middle the logo circle, a big title and a line.
  */
-function Green({ className = '', style, children }: { className?: string; style?: CSSProperties; children: ReactNode }) {
+function Moment({
+  go,
+  open = false,
+  className = '',
+  style,
+  discRef,
+  hideDisc = false,
+  title,
+  tag,
+  bar = false,
+}: {
+  go: boolean
+  open?: boolean
+  className?: string
+  style?: CSSProperties
+  discRef?: Ref<HTMLSpanElement>
+  hideDisc?: boolean
+  title: ReactNode
+  tag?: ReactNode
+  bar?: boolean
+}) {
   return (
     <div
       role="status"
       aria-live="polite"
-      className={`fixed inset-0 z-[100] text-white ${className}`}
+      className={`mo-green mo-on fixed inset-0 z-[100] text-white ${go ? 'mo-go' : ''} ${open ? 'mo-open' : ''} ${className}`}
       style={style}
     >
-      <div className="absolute inset-0 overflow-hidden bg-[radial-gradient(120%_75%_at_50%_36%,#12a87d_0%,#047857_46%,#053d2f_100%)]">
-        <div aria-hidden="true" className="launch-drift-a absolute -left-[20%] -top-[15%] aspect-square w-[70%] rounded-full bg-[radial-gradient(circle,rgba(110,231,183,0.4),transparent_70%)] blur-3xl" />
-        <div aria-hidden="true" className="launch-drift-b absolute -bottom-[10%] -right-[18%] aspect-square w-[60%] rounded-full bg-[radial-gradient(circle,rgba(16,185,129,0.35),transparent_70%)] blur-3xl" />
-        {[
-          'left-[-6%] bottom-[4%] w-[24%] -rotate-[18deg]',
-          'right-[-6%] top-[6%] w-[24%] rotate-[160deg]',
-          'right-[6%] bottom-[-8%] w-[14%] -rotate-[60deg]',
-        ].map((place) => (
-          <svg key={place} aria-hidden="true" viewBox="0 0 100 100" className={`absolute opacity-[0.07] ${place}`}>
-            <path d={LEAF} fill="white" className="launch-sway origin-[20%_90%]" />
+      <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
+        <i className="mo-dg mo-d1" />
+        <i className="mo-dg mo-d2" />
+        {['mo-f1', 'mo-f2', 'mo-f3'].map((place) => (
+          <svg key={place} viewBox="0 0 100 100" className={`mo-lf ${place}`}>
+            <path d={LEAF} />
           </svg>
         ))}
       </div>
-      {/* The curtain's curved bottom edge. */}
-      <div aria-hidden="true" className="absolute -left-[10%] -right-[10%] top-full h-[14vh] -translate-y-1/2 rounded-b-[50%] bg-[#053d2f]" />
-      {children}
+      <div aria-hidden="true" className="mo-lip" />
+      <div className="mo-center">
+        <span ref={discRef} className={`mo-disc ${hideDisc ? 'invisible' : ''}`}>
+          <img src="/pig_nobg.png" alt="" draggable={false} />
+        </span>
+        <b className="mo-name">{title}</b>
+        {tag && <span className="mo-tag">{tag}</span>}
+      </div>
+      {bar && (
+        <div aria-hidden="true" className="mo-bar">
+          <i />
+        </div>
+      )}
     </div>
   )
 }
 
 /**
- * The opening and logging-out screens, above every page — the same as the
- * phone's.
+ * The opening, "Welcome back" and logging-out screens, above every page —
+ * the mockup's Web window.
  *
- * Opening: the pig logo grows in on a see-through circle with two soft
- * rings, "Sow2Track" comes into focus, the tagline rises, a slim bar fills
- * with a shine. Then — not logged in: the green lifts away with a curved
- * edge to Login; logged in: "Welcome back, Juan!", then the green fades and
- * the logo flies up into the sidebar's logo.
+ * Opening: the green fades in; the logo circle grows in, the logo pops and
+ * breathes while soft rings ripple out, "Sow2Track" comes into focus, the
+ * tagline fades in, a slim bar fills. At 2 s — not logged in: the green lifts
+ * away with its curved edge as the login card rises; logged in: "Welcome
+ * back, Juan!", then the green fades and the logo flies into the sidebar.
+ * Signing in: "Welcome back, Juan!" on the green (the logo pops, breathes and
+ * ripples like the opening), then the same flight.
+ * Logging out: the green spreads from the click with "You're logged out"
+ * (the same moving logo),
+ * then lifts to Sign in.
  */
 export function SessionTransitions() {
   const { user, initializing } = useAuth()
   const { t } = useLanguage()
   const [launch, setLaunch] = useState<'playing' | 'leaving' | 'done'>('playing')
+  const [launchGo, setLaunchGo] = useState(false)
   const [introDone, setIntroDone] = useState(false)
-  const [fly, setFly] = useState<{ left: number; top: number; size: number; landed: boolean; gone: boolean } | null>(null)
-  const [bye, setBye] = useState<{ name: string; state: 'working' | 'done' | 'leaving'; x: string; y: string } | null>(
-    null,
-  )
+  const [fly, setFly] = useState<Fly | null>(null)
+  const [welcome, setWelcome] = useState<{ name: string; go: boolean; leaving: boolean } | null>(null)
+  const welcomeDiscRef = useRef<HTMLSpanElement>(null)
+  const [bye, setBye] = useState<{ name: string; go: boolean; leaving: boolean; x: string; y: string } | null>(null)
   const discRef = useRef<HTMLSpanElement>(null)
 
   // The opening has played and we know who's here.
@@ -83,8 +130,12 @@ export function SessionTransitions() {
   const greetName = firstName(user?.displayName)
 
   useEffect(() => {
+    const go = setTimeout(() => setLaunchGo(true), 60)
     const timer = setTimeout(() => setIntroDone(true), LAUNCH_MS)
-    return () => clearTimeout(timer)
+    return () => {
+      clearTimeout(go)
+      clearTimeout(timer)
+    }
   }, [])
 
   // One step per timer, so a re-render never cancels the next one.
@@ -92,26 +143,11 @@ export function SessionTransitions() {
     if (!ready || launch !== 'playing') return
     const timer = setTimeout(() => {
       // Logged in: the logo flies to the sidebar's logo (if it's showing).
-      const target = user ? document.querySelector<HTMLElement>('[data-header-logo]') : null
       const disc = discRef.current?.getBoundingClientRect()
-      if (target && disc) {
-        const to = target.getBoundingClientRect()
-        const size = to.width / 0.8 // the logo is 80% of its circle
-        target.style.visibility = 'hidden'
-        setFly({ left: disc.left, top: disc.top, size: disc.width, landed: false, gone: false })
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() =>
-            setFly({ left: to.left - (size - to.width) / 2, top: to.top - (size - to.height) / 2, size, landed: true, gone: false }),
-          ),
-        )
-        // Crossfade into the sidebar's own logo as it lands.
-        setTimeout(() => {
-          target.style.visibility = ''
-          setFly((f) => (f ? { ...f, gone: true } : f))
-        }, 650)
-        setTimeout(() => setFly(null), 900)
-      }
+      if (user && disc) flyLogo(disc, setFly)
       setLaunch('leaving')
+      // Not logged in: the login card rises as the green lifts.
+      markLaunched()
     }, user ? 1100 : 0)
     return () => clearTimeout(timer)
   }, [ready, launch, user])
@@ -126,63 +162,65 @@ export function SessionTransitions() {
     setGoodbyeHandler(async ({ name, run, from }) => {
       const x = from ? `${(from.x / window.innerWidth) * 100}%` : '50%'
       const y = from ? `${(from.y / window.innerHeight) * 100}%` : '50%'
-      setBye({ name, state: 'working', x, y })
+      setBye({ name, go: false, leaving: false, x, y })
+      await nextFrame()
+      setBye({ name, go: true, leaving: false, x, y })
       try {
-        await Promise.all([run(), wait(1500)])
+        // Sign in shows under the green; it lifts at 2.2 s.
+        await Promise.all([run(), wait(2200)])
       } catch (error) {
         setBye(null)
         throw error
       }
-      setBye({ name, state: 'done', x, y })
-      await wait(1400)
-      setBye({ name, state: 'leaving', x, y })
+      setBye({ name, go: true, leaving: true, x, y })
       await wait(900)
       setBye(null)
     })
     return () => setGoodbyeHandler(null)
   }, [])
 
-  const leaveClass = launch === 'leaving' ? (user ? 'launch-fade' : 'launch-lift') : ''
+  useEffect(() => {
+    setWelcomeHandler(async ({ name, run }) => {
+      setWelcome({ name, go: false, leaving: false })
+      await nextFrame()
+      setWelcome({ name, go: true, leaving: false })
+      await wait(1500)
+      run()
+      // Let the Dashboard and its sidebar logo appear under the green.
+      await nextFrame()
+      const disc = welcomeDiscRef.current?.getBoundingClientRect()
+      if (disc) flyLogo(disc, setFly)
+      setWelcome({ name, go: true, leaving: true })
+      await wait(950)
+      setWelcome(null)
+    })
+    return () => setWelcomeHandler(null)
+  }, [])
 
   return (
     <>
       {launch !== 'done' && (
-        <Green className={leaveClass}>
-          <div className="absolute inset-0 flex flex-col items-center justify-center pb-[4vh]">
-            <div className="relative size-32 sm:size-36">
-              <span aria-hidden="true" className="launch-halo absolute inset-0 rounded-full border-[1.5px] border-white/45" />
-              <span aria-hidden="true" className="launch-halo-2 absolute inset-0 rounded-full border-[1.5px] border-white/45" />
-              <span ref={discRef} className={`launch-pop absolute inset-0 ${fly ? 'invisible' : ''}`}>
-                <LogoDisc className="size-full" />
-              </span>
-            </div>
-            <h1 className="launch-focus mt-5 text-3xl font-extrabold tracking-tight">Sow2Track</h1>
-            <p className="launch-rise relative mt-1 h-5 text-sm [animation-delay:0.4s]">
-              {greeting ? (
-                <span key="greet" className="launch-rise block font-semibold">
-                  {greetName ? t('welcomeBackName', { name: greetName }) : t('welcomeBack')}
-                </span>
-              ) : (
-                <span key="tag" className="block text-white/80">
-                  {t('aboutSubtitle')}
-                </span>
-              )}
-            </p>
-          </div>
-          <div
-            className={`launch-rise absolute inset-x-0 bottom-10 flex flex-col items-center gap-4 transition-opacity duration-300 [animation-delay:0.5s] ${greeting ? 'opacity-0' : ''}`}
-          >
-            <div className="h-[3px] w-40 overflow-hidden rounded-full bg-white/20">
-              <div className="launch-bar relative h-full overflow-hidden rounded-full bg-white">
-                <span className="launch-shine absolute inset-y-0 w-2/5 bg-gradient-to-r from-transparent via-emerald-500/55 to-transparent" />
-              </div>
-            </div>
-            <p className="text-xs tracking-wide text-white/70">
-              {t('launchBy')} <span className="font-semibold text-white/90">{MADE_BY}</span>
-            </p>
-          </div>
-          <span className="sr-only">Loading</span>
-        </Green>
+        <Moment
+          open
+          go={launchGo}
+          bar
+          className={launch === 'leaving' ? (user ? 'mo-fade' : 'mo-lift') : ''}
+          discRef={discRef}
+          hideDisc={!!fly}
+          title="Sow2Track"
+          tag={greeting ? (greetName ? t('welcomeBackName', { name: greetName }) : t('welcomeBack')) : t('aboutSubtitle')}
+        />
+      )}
+
+      {welcome && (
+        <Moment
+          open
+          go={welcome.go}
+          className={welcome.leaving ? 'mo-fade' : ''}
+          discRef={welcomeDiscRef}
+          hideDisc={!!fly}
+          title={welcome.name ? t('welcomeBackName', { name: welcome.name }) : t('welcomeBack')}
+        />
       )}
 
       {fly && (
@@ -193,55 +231,14 @@ export function SessionTransitions() {
       )}
 
       {bye && (
-        <Green
-          className={`bye-spread ${bye.state === 'leaving' ? 'launch-lift' : ''}`}
+        <Moment
+          open
+          go={bye.go}
+          className={`mo-spread ${bye.leaving ? 'mo-lift' : ''}`}
           style={{ '--x': bye.x, '--y': bye.y } as CSSProperties}
-        >
-          <div className="launch-rise absolute inset-0 flex flex-col items-center justify-center [animation-delay:0.35s]">
-            <div className="relative grid size-28 place-items-center">
-              <svg viewBox="0 0 70 70" className="absolute inset-0" aria-hidden="true">
-                <circle cx="35" cy="35" r="32" fill="none" strokeWidth="3" className="stroke-white/20" />
-                <circle
-                  cx="35"
-                  cy="35"
-                  r="32"
-                  fill="none"
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  className={`stroke-white transition-[stroke-dasharray] duration-500 ${bye.state === 'working' ? 'bye-spin' : ''}`}
-                  strokeDasharray={bye.state === 'working' ? '60 202' : '202 0'}
-                />
-              </svg>
-              {bye.state === 'working' ? (
-                <LogoDisc className="size-[72%]" />
-              ) : (
-                <span className="auth-pop-in grid size-[72%] place-items-center rounded-full bg-white shadow-[0_10px_24px_-10px_rgba(0,0,0,0.4)]">
-                  <svg viewBox="0 0 24 24" className="size-[52%]" aria-hidden="true">
-                    <path
-                      d="M5 12.5l4.5 4.5L19 7.5"
-                      fill="none"
-                      stroke="#047857"
-                      strokeWidth="2.8"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      className="bye-draw"
-                    />
-                  </svg>
-                </span>
-              )}
-            </div>
-            <div key={bye.state === 'working' ? 'working' : 'done'} className="auth-tab-in mt-6 text-center">
-              <p className="text-xl font-bold">{bye.state === 'working' ? t('loggingOut') : t('loggedOutTitle')}</p>
-              <p className="mt-1 text-sm text-white/80">
-                {bye.state === 'working'
-                  ? t('loggingOutSub')
-                  : bye.name
-                    ? t('seeYouNextTimeName', { name: bye.name })
-                    : t('seeYouNextTime')}
-              </p>
-            </div>
-          </div>
-        </Green>
+          title={t('loggedOutTitle')}
+          tag={bye.name ? t('seeYouNextTimeName', { name: bye.name }) : t('seeYouNextTime')}
+        />
       )}
     </>
   )

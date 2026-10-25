@@ -57,3 +57,39 @@ class CalmPageTransitionsBuilder extends PageTransitionsBuilder {
     );
   }
 }
+
+/// The login screens slide sideways, like the mockup: going forward, the new
+/// screen slides in from the right while the old one drifts left and fades;
+/// going back, the reverse. With "Remove animations" on, only fades.
+Widget authSlideTransition(
+  BuildContext context,
+  Animation<double> animation,
+  Animation<double> secondaryAnimation,
+  Widget child,
+) {
+  final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  if (still) return FadeTransition(opacity: animation, child: child);
+  final enter = CurvedAnimation(parent: animation, curve: calmEase, reverseCurve: calmEase.flipped);
+  final leave = CurvedAnimation(parent: secondaryAnimation, curve: calmEase, reverseCurve: calmEase.flipped);
+  return SlideTransition(
+    position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(enter),
+    child: SlideTransition(
+      position: Tween(begin: Offset.zero, end: const Offset(-0.3, 0)).animate(leave),
+      child: FadeTransition(
+        opacity: Tween<double>(begin: 1, end: 0).animate(leave),
+        child: child,
+      ),
+    ),
+  );
+}
+
+/// A pushed login screen (Account rules) that slides like the others.
+class AuthSlideRoute<T> extends PageRouteBuilder<T> {
+  AuthSlideRoute({required WidgetBuilder builder})
+      : super(
+          transitionDuration: motionSlow,
+          reverseTransitionDuration: motionSlow,
+          pageBuilder: (context, _, _) => builder(context),
+          transitionsBuilder: authSlideTransition,
+        );
+}

@@ -19,7 +19,10 @@
 }
 @keyframes auth-bg-in { from { opacity: 0; transform: scale(1.03) } to { opacity: 1; transform: scale(1) } }
 @keyframes auth-card-in { from { opacity: 0; transform: translateY(16px) } to { opacity: 1; transform: none } }
-@keyframes auth-slide-in { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
+@keyframes auth-slide-in { from { opacity: 0; transform: translateX(56px) } to { opacity: 1; transform: none } }
+@keyframes auth-slide-back { from { opacity: 0; transform: translateX(-56px) } to { opacity: 1; transform: none } }
+@keyframes auth-card-out { to { opacity: 0; transform: translateX(-56px) } }
+@keyframes auth-card-out-back { to { opacity: 0; transform: translateX(56px) } }
 @keyframes auth-fade-in { from { opacity: 0 } to { opacity: 1 } }
 @keyframes auth-fade-out { to { opacity: 0 } }
 @keyframes auth-pop-in { from { opacity: 0; transform: translateY(8px) scale(0.98) } to { opacity: 1; transform: none } }
@@ -32,6 +35,19 @@
 .auth-bg-in { animation: auth-bg-in 1s var(--auth-ease) both }
 .auth-card-in { animation: auth-card-in 0.45s var(--auth-ease) 0.15s both }
 .auth-slide-in { animation: auth-slide-in 0.45s var(--auth-ease) both }
+.auth-slide-back { animation: auth-slide-back 0.45s var(--auth-ease) both }
+.auth-card-out { animation: auth-card-out 0.22s ease-in both }
+.auth-card-out-back { animation: auth-card-out-back 0.22s ease-in both }
+/* "Your farm is ready": the ring draws, the check pops in, two rings ripple, the rest rises. */
+@keyframes ready-draw { to { stroke-dashoffset: 0 } }
+@keyframes ready-pop { from { opacity: 0; transform: scale(.4) } to { opacity: 1; transform: none } }
+@keyframes ready-halo { from { opacity: .8; transform: scale(1) } to { opacity: 0; transform: scale(1.8) } }
+.ready-arc { stroke-dasharray: 202; stroke-dashoffset: 202; transform: rotate(-90deg); transform-origin: 50% 50%; animation: ready-draw .8s var(--auth-ease) .1s forwards }
+.ready-dot { opacity: 0; animation: ready-pop .5s cubic-bezier(.2,.9,.25,1.35) .55s forwards }
+.ready-check { stroke-dasharray: 30; stroke-dashoffset: 30; animation: ready-draw .45s ease .85s forwards }
+.ready-halo { opacity: 0; animation: ready-halo 1.8s ease-out .95s forwards }
+.ready-halo-2 { animation-delay: 1.3s }
+.ready-rise { animation: auth-card-in .6s var(--auth-ease) both }
 .auth-fade-in { animation: auth-fade-in 0.3s var(--auth-ease) both }
 .auth-fade-out { animation: auth-fade-out 0.22s var(--auth-ease) both }
 .auth-pop-in { animation: auth-pop-in 0.45s var(--auth-ease) both }
@@ -85,14 +101,17 @@
    ring spins, then closes into a check. */
 @keyframes launch-pop { from { opacity: 0; transform: translateY(6px) scale(0.85) } 70% { opacity: 1; transform: scale(1.03) } to { opacity: 1; transform: none } }
 @keyframes launch-rise { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
-@keyframes launch-halo { from { opacity: 0.8; transform: scale(0.85) } to { opacity: 0; transform: scale(1.6) } }
+@keyframes launch-halo { from { opacity: 0.55; transform: scale(1) } to { opacity: 0; transform: scale(1.75) } }
+@keyframes launch-breathe { 50% { transform: scale(1.045) } }
 @keyframes launch-bar { from { width: 0 } to { width: 100% } }
 @keyframes launch-out { to { opacity: 0; transform: scale(1.03) } }
 @keyframes bye-spin { to { transform: rotate(360deg) } }
 @keyframes bye-draw { to { stroke-dashoffset: 0 } }
 .launch-pop { animation: launch-pop 0.75s var(--auth-ease) both }
 .launch-rise { animation: launch-rise 0.5s var(--auth-ease) both }
-.launch-halo { animation: launch-halo 1.6s ease-out 0.35s both }
+/* While loading: soft rings keep rippling out and the logo breathes. */
+.launch-halo { animation: launch-halo 2s ease-out 0.5s infinite both }
+.launch-breathe { animation: launch-breathe 2.4s ease-in-out 0.75s infinite }
 .launch-bar { animation: launch-bar 1.3s cubic-bezier(0.4, 0, 0.2, 1) 0.5s both }
 .launch-out { animation: launch-out 0.45s var(--auth-ease) both }
 .bye-spin { animation: bye-spin 1s linear infinite; transform-origin: 50% 50% }
@@ -111,11 +130,69 @@
 .launch-drift-b { animation: launch-drift-b 11s ease-in-out infinite alternate }
 .launch-sway { animation: launch-sway 7s ease-in-out infinite alternate }
 .launch-focus { animation: launch-focus 0.7s var(--auth-ease) 0.25s both }
-.launch-halo-2 { animation: launch-halo 1.6s ease-out 0.7s both }
+.launch-halo-2 { animation: launch-halo 2s ease-out 1.5s infinite both }
 .launch-shine { animation: launch-shine 1.2s linear infinite }
 .launch-lift { transform: translateY(-115%); transition: transform 0.85s var(--curtain-ease) }
 .launch-fade { opacity: 0; transition: opacity 0.5s ease }
 .launch-flyer { transition: left 0.8s var(--curtain-ease), top 0.8s var(--curtain-ease), width 0.8s var(--curtain-ease), height 0.8s var(--curtain-ease), background-color 0.6s, border-color 0.6s, box-shadow 0.6s, opacity 0.2s }
+
+/* The green moments — opening, "Welcome back", "You're logged out" — with
+   the mockup's own sizes and timings (phone-login-mockup, the Web window). */
+.mo-green { background: radial-gradient(130% 90% at 50% 20%, #12a87d 0%, #047857 50%, #053d2f 100%) }
+.mo-on { animation: mo-fade .35s ease backwards }
+@keyframes mo-fade { from { opacity: 0 } to { opacity: 1 } }
+.mo-dg { position: absolute; border-radius: 50%; filter: blur(26px); opacity: .55 }
+.mo-d1 { width: 70%; aspect-ratio: 1; left: -22%; top: -14%; background: radial-gradient(circle, rgba(110,231,183,.42), transparent 70%); animation: mo-drift1 9s ease-in-out infinite alternate }
+.mo-d2 { width: 60%; aspect-ratio: 1; right: -18%; bottom: -10%; background: radial-gradient(circle, rgba(16,185,129,.38), transparent 70%); animation: mo-drift2 11s ease-in-out infinite alternate }
+@keyframes mo-drift1 { to { transform: translate(18%, 12%) } }
+@keyframes mo-drift2 { to { transform: translate(-16%, -10%) } }
+.mo-lf { position: absolute; fill: #fff; opacity: .09; transform-origin: 20% 90%; animation: mo-sway 7s ease-in-out infinite alternate }
+.mo-f1 { width: 17%; left: -8%; bottom: 6%; rotate: -18deg }
+.mo-f2 { width: 15%; right: -9%; top: 10%; rotate: 160deg; animation-duration: 9s }
+.mo-f3 { width: 9%; right: 6%; bottom: -5%; rotate: -60deg; animation-duration: 8s }
+@keyframes mo-sway { from { transform: rotate(0deg) } to { transform: rotate(6deg) } }
+.mo-lip { position: absolute; left: -10%; right: -10%; top: 100%; height: 90px; margin-top: -45px; background: #053d2f; border-radius: 0 0 50% 50% / 0 0 100% 100% }
+.mo-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 30px }
+/* Each part starts by itself when the green shows (like the mockup's 60 ms "go"), so a busy page can't delay it. */
+.mo-disc { position: relative; width: 110px; aspect-ratio: 1; margin: 0 0 14px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.15); border: 1.5px solid rgba(255,255,255,.35); box-shadow: 0 12px 26px -12px rgba(0,0,0,.35); animation: mo-disc-fade .5s .06s both, mo-disc-grow .8s cubic-bezier(.2,.9,.25,1.2) .06s both }
+@keyframes mo-disc-fade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes mo-disc-grow { from { transform: scale(.7) } to { transform: none } }
+.mo-disc img { width: 80% }
+.mo-name { font-size: 28px; font-weight: 800; letter-spacing: -.02em; animation: mo-name-fade .6s .26s both, mo-name-focus .7s .26s both }
+@keyframes mo-name-fade { from { opacity: 0 } to { opacity: 1 } }
+@keyframes mo-name-focus { from { filter: blur(8px) } to { filter: none } }
+.mo-tag { margin-top: 4px; font-size: 13px; color: rgba(255,255,255,.82); animation: mo-name-fade .5s .46s both }
+.mo-bar { position: absolute; left: 50%; bottom: 48px; width: 170px; margin-left: -85px; height: 3px; border-radius: 3px; background: rgba(255,255,255,.22); overflow: hidden }
+.mo-bar i { display: block; height: 100%; background: #fff; animation: mo-bar-fill 1.4s cubic-bezier(.4,0,.2,1) .36s both }
+@keyframes mo-bar-fill { from { width: 0 } to { width: 100% } }
+/* The opening only: the logo pops in and breathes, soft rings ripple out. */
+.mo-open .mo-disc::before, .mo-open .mo-disc::after { content: ""; position: absolute; inset: -1.5px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,.55); opacity: 0; pointer-events: none }
+.mo-open .mo-disc img { animation: mo-pop .7s cubic-bezier(.2,.9,.25,1.3) .06s both, mo-breathe 2.4s ease-in-out .76s infinite }
+.mo-open .mo-disc::before { animation: mo-ripple 2s ease-out .56s infinite }
+.mo-open .mo-disc::after { animation: mo-ripple 2s ease-out 1.56s infinite }
+@keyframes mo-pop { 0% { transform: scale(.55); opacity: 0 } 60% { transform: scale(1.08); opacity: 1 } 100% { transform: scale(1) } }
+@keyframes mo-breathe { 0%, 100% { transform: scale(1) } 50% { transform: scale(1.045) } }
+@keyframes mo-ripple { 0% { transform: scale(1); opacity: .55 } 100% { transform: scale(1.75); opacity: 0 } }
+.mo-lift { transform: translateY(-118%); transition: transform .85s cubic-bezier(.76,0,.24,1) }
+.mo-fade { opacity: 0; transition: opacity .5s ease }
+.mo-spread { animation: mo-spread .7s cubic-bezier(.76,0,.24,1) both }
+@keyframes mo-spread { from { clip-path: circle(0% at var(--x, 50%) var(--y, 50%)) } to { clip-path: circle(150% at var(--x, 50%) var(--y, 50%)) } }
+/* On opening, the login card waits under the green, then rises as it lifts. */
+.mo-card-wait { opacity: 0; transform: translateY(26px) }
+.mo-card-rise { transition: opacity .55s ease .25s, transform .75s cubic-bezier(.2,.8,.2,1) .25s }
+/* Moving between login screens: both cards move at once. Forward, the new one
+   slides in from the right edge while the old one drifts 30% left and fades;
+   back, the other way. */
+@keyframes view-from-r { from { transform: translateX(100vw) } to { transform: none } }
+@keyframes view-to-l { from { transform: none } to { transform: translateX(-30vw) } }
+@keyframes view-from-l { from { transform: translateX(-30vw) } to { transform: none } }
+@keyframes view-to-r { from { transform: none } to { transform: translateX(100vw) } }
+@keyframes view-fade-in { from { opacity: 0 } to { opacity: 1 } }
+@keyframes view-fade-out { from { opacity: 1 } to { opacity: 0 } }
+.view-in-r { animation: view-from-r .45s cubic-bezier(.2,.8,.2,1) both }
+.view-out-l { animation: view-to-l .45s cubic-bezier(.2,.8,.2,1) both, view-fade-out .3s ease both }
+.view-in-l { animation: view-from-l .45s cubic-bezier(.2,.8,.2,1) both, view-fade-in .3s ease both }
+.view-out-r { animation: view-to-r .45s cubic-bezier(.2,.8,.2,1) both }
 .bye-spread { animation: bye-spread 0.75s var(--curtain-ease) both }
 @media (prefers-reduced-motion: reduce) {
   @keyframes launch-pop { from { opacity: 0 } to { opacity: 1 } }
@@ -124,13 +201,18 @@
   @keyframes launch-focus { from { opacity: 0 } to { opacity: 1 } }
   @keyframes bye-spread { from { opacity: 0 } to { opacity: 1 } }
   .launch-halo, .launch-halo-2 { animation: none; opacity: 0 }
-  .launch-drift-a, .launch-drift-b, .launch-sway, .launch-shine { animation: none }
+  .launch-drift-a, .launch-drift-b, .launch-sway, .launch-shine, .launch-breathe { animation: none }
   .launch-lift { transform: none; opacity: 0; transition: opacity 0.3s }
-  .launch-flyer { transition: opacity 0.2s }
   .bye-spin { animation-duration: 2.5s }
   @keyframes auth-bg-in { from { opacity: 0 } to { opacity: 1 } }
   @keyframes auth-card-in { from { opacity: 0 } to { opacity: 1 } }
   @keyframes auth-slide-in { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes auth-slide-back { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes auth-card-out { to { opacity: 0 } }
+  .ready-arc, .ready-check { animation-duration: 1ms; animation-delay: 0s }
+  .ready-dot { animation: none; opacity: 1 }
+  .ready-halo { animation: none }
+  @keyframes auth-card-out-back { to { opacity: 0 } }
   @keyframes auth-pop-in { from { opacity: 0 } to { opacity: 1 } }
   @keyframes auth-pop-out { to { opacity: 0 } }
   @keyframes auth-tab-in { from { opacity: 0 } to { opacity: 1 } }

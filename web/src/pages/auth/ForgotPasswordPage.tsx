@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { ArrowLeft, Mail, RotateCcw } from 'lucide-react'
+import { Mail, MailCheck, RotateCcw } from 'lucide-react'
 import { AuthShell } from '../../components/auth/AuthShell'
 import { LoginHelpBox } from '../../components/auth/LoginHelpBox'
 import { Button } from '../../components/ui/Button'
@@ -22,23 +22,24 @@ export function ForgotPasswordPage() {
   const { sendReset } = useAuth()
   const { t } = useLanguage()
   const navigate = useNavigate()
-  const [email, setEmail] = useState('')
+  // "Check your email" is its own step (so the cards slide to it, like the
+  // mockup): the address it went to comes along with it.
+  const sentTo = (useLocation().state as { sentTo?: string } | null)?.sentTo
+  const sent = !!sentTo
+  const [email, setEmail] = useState(sentTo ?? '')
   const [submitting, setSubmitting] = useState(false)
-  const [sent, setSent] = useState(false)
   const [resending, setResending] = useState(false)
-  const [cooldown, setCooldown] = useState(0)
+  const [cooldown, setCooldown] = useState(sentTo ? RESEND_COOLDOWN_SECONDS : 0)
   // Why no link was sent (not registered, a caretaker's, too many tries …).
   const [problem, setProblem] = useState<string | null>(null)
   const cooldownRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
-  useEffect(() => {
-    return () => {
-      if (cooldownRef.current) clearInterval(cooldownRef.current)
-    }
-  }, [])
-
   function startCooldown() {
     setCooldown(RESEND_COOLDOWN_SECONDS)
+    countDown()
+  }
+
+  function countDown() {
     if (cooldownRef.current) clearInterval(cooldownRef.current)
     cooldownRef.current = setInterval(() => {
       setCooldown((prev) => {
@@ -50,6 +51,16 @@ export function ForgotPasswordPage() {
       })
     }, 1000)
   }
+
+  // Arriving at "Check your email": the resend wait starts counting.
+  useEffect(() => {
+    if (sentTo) countDown()
+    return () => {
+      if (cooldownRef.current) clearInterval(cooldownRef.current)
+    }
+    // Only when this step opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
@@ -72,9 +83,8 @@ export function ForgotPasswordPage() {
         return
       }
       await sendReset(email.trim())
-      setSent(true)
       toast.success(t('authResetSent'))
-      startCooldown()
+      navigate('/forgot-password', { state: { sentTo: email.trim() } })
     } catch (error) {
       if (error instanceof ApiError && error.status === 429) setProblem(t('rcTooMany'))
       else toast.error(friendlyAuthError(error, t))
@@ -103,42 +113,56 @@ export function ForgotPasswordPage() {
     return (
       <AuthShell
         title={t('authCheckEmailTitle')}
-        subtitle={t('authResetSentTo', { email: email.trim() })}
+        subtitle={t('authResetSentShort')}
         cardClassName="text-center"
+        back={{ label: t('authSignIn'), to: '/login' }}
+        showLogo={false}
+        icon={<MailCheck aria-hidden="true" />}
+        showAboutNav={false}
       >
-        <p data-testid="reset-check-spam" className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          {t('authCheckSpam')}
+        {/* Where it went, what to do, then Back to Sign in; resend is a quiet link. */}
+        <span className="mb-0.5 mt-2 inline-block max-w-full truncate rounded-full bg-emerald-50 px-3 py-1.5 text-[12.5px] font-semibold text-emerald-700">
+          {email.trim()}
+        </span>
+        <p data-testid="reset-check-spam" className="mt-2 text-[12px] leading-normal text-neutral-600">
+          {t('authResetSentBody')}
         </p>
-        <Button fullWidth onClick={() => navigate('/login')}>
+        <Button fullWidth className="mt-3.5 h-[42px] !py-0" onClick={() => navigate('/login')}>
           {t('authBackToLogin')}
         </Button>
-        <button
-          type="button"
-          onClick={() => void handleResend()}
-          disabled={cooldown > 0 || resending}
-          className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-neutral-300 py-2.5 text-sm font-semibold text-neutral-700 transition-colors hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <RotateCcw className={`size-4 ${resending ? 'animate-spin' : ''}`} />
-          {resending
-            ? t('authSending')
-            : cooldown > 0
-              ? t('authResendIn', { seconds: cooldown })
-              : t('authResendLink')}
-        </button>
-        <LoginHelpBox />
+        <p className="mt-3 text-[12px] text-neutral-500">
+          {cooldown > 0 ? (
+            t('authResendLinkIn', { time: `0:${String(cooldown).padStart(2, '0')}` })
+          ) : (
+            <button
+              type="button"
+              onClick={() => void handleResend()}
+              disabled={resending}
+              className="inline-flex items-center gap-1.5 rounded-md px-1 py-0.5 font-semibold text-emerald-700 transition-colors hover:text-emerald-800 disabled:opacity-60"
+            >
+              <RotateCcw className={`size-3.5 ${resending ? 'animate-spin' : ''}`} aria-hidden="true" />
+              {resending ? t('authSending') : t('authResendLink')}
+            </button>
+          )}
+        </p>
       </AuthShell>
     )
   }
 
   return (
-    <AuthShell title={t('authResetPassword')} subtitle={t('authResetPasswordSubtitle')}>
-      <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+    <AuthShell
+      title={t('authResetPassword')}
+      subtitle={t('authResetPasswordSubtitle')}
+      back={{ label: t('authSignIn'), to: '/login' }}
+      showLogo={false}
+      icon={<Mail aria-hidden="true" />}
+    >
+      <form onSubmit={handleSubmit} className="space-y-3" noValidate>
         <TextField
           label={t('emailLabel')}
           type="email"
           name="email"
           autoComplete="email"
-          required
           value={email}
           onChange={(e) => {
             setEmail(e.target.value)
@@ -146,20 +170,13 @@ export function ForgotPasswordPage() {
           }}
           placeholder="you@farm.com"
           leadingIcon={<Mail />}
+          valid={isEmail(email)}
           error={problem ?? undefined}
         />
-        <Button type="submit" loading={submitting} fullWidth>
+        <Button type="submit" loading={submitting} spinnerOnly fullWidth className="h-[42px] !py-0">
           {t('authSendResetLink')}
         </Button>
       </form>
-
-      <Link
-        to="/login"
-        className="mx-auto mt-3 flex w-fit items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-neutral-700 transition-colors hover:text-neutral-900"
-      >
-        <ArrowLeft className="size-4" aria-hidden="true" />
-        {t('authBackToLogin')}
-      </Link>
 
       <LoginHelpBox />
     </AuthShell>

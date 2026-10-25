@@ -24,7 +24,10 @@ class _RiseInState extends State<RiseIn> with SingleTickerProviderStateMixin {
     vsync: this,
     duration: const Duration(milliseconds: 300),
   );
-  late final Animation<double> _t = CurvedAnimation(parent: _controller, curve: calmEase);
+  late final Animation<double> _t = CurvedAnimation(
+    parent: _controller,
+    curve: calmEase,
+  );
 
   Timer? _wait;
 

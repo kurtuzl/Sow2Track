@@ -23,7 +23,10 @@ class LoadingScreen extends StatelessWidget {
                 const SizedBox(height: 24),
                 const SizedBox.square(
                   dimension: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: Colors.white,
+                  ),
                 ),
               ],
             ),

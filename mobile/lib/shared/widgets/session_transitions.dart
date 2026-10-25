@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../../auth/login_help.dart';
 import '../../i18n/t.dart';
 import '../../state/auth_controller.dart';
+import 'phone_scale.dart';
 
 /// The brand green behind the launch and goodbye screens (same as Web's).
 const launchGreen = RadialGradient(
@@ -79,10 +80,67 @@ class _HeaderLogoAnchorState extends State<HeaderLogoAnchor> {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<bool>(
-        valueListenable: _hidden,
-        builder: (context, hidden, child) => Opacity(opacity: hidden ? 0 : 1, child: child),
-        child: widget.child,
-      );
+    valueListenable: _hidden,
+    builder: (context, hidden, child) =>
+        Opacity(opacity: hidden ? 0 : 1, child: child),
+    child: widget.child,
+  );
+}
+
+/// Marks Sign in's green header ([logo] false) and the logo circle in it
+/// ([logo] true): when the app opens logged out, the opening green settles
+/// into the header and its logo into the circle. The circle is hidden while
+/// the logo lands.
+class SettleAnchor extends StatefulWidget {
+  const SettleAnchor({super.key, required this.logo, required this.child});
+
+  final bool logo;
+  final Widget child;
+
+  /// Where the newest visible header (or logo circle) is on screen.
+  static Rect? find({required bool logo}) {
+    for (final anchor in _SettleAnchorState._all.reversed) {
+      if (anchor.widget.logo != logo) continue;
+      final box = anchor.context.findRenderObject();
+      if (box is RenderBox && box.attached && box.hasSize) {
+        return box.localToGlobal(Offset.zero) & box.size;
+      }
+    }
+    return null;
+  }
+
+  /// False while the opening plays; the login card rises when it turns true.
+  static final launchDone = ValueNotifier(true);
+
+  @override
+  State<SettleAnchor> createState() => _SettleAnchorState();
+}
+
+class _SettleAnchorState extends State<SettleAnchor> {
+  static final _all = <_SettleAnchorState>[];
+  static final _hidden = ValueNotifier(false);
+
+  @override
+  void initState() {
+    super.initState();
+    _all.add(this);
+  }
+
+  @override
+  void dispose() {
+    _all.remove(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => !widget.logo
+      ? widget.child
+      : ValueListenableBuilder<bool>(
+          valueListenable: _hidden,
+          builder: (context, hidden, child) =>
+              Opacity(opacity: hidden ? 0 : 1, child: child),
+          child: widget.child,
+        );
 }
 
 /// Sits above the whole app (every MaterialApp it swaps between): the green
@@ -90,7 +148,7 @@ class _HeaderLogoAnchorState extends State<HeaderLogoAnchor> {
 /// logs out.
 ///
 /// Opening: soft light drifts across the green and faint leaves sway at the
-/// edges; the pig logo grows in on a see-through circle with two soft rings,
+/// edges; the pig logo pops in on a see-through circle and breathes while soft rings ripple out,
 /// "Sow2Track" comes into focus, the tagline rises, a slim bar fills with a
 /// shine. Then — not logged in: the green lifts away with a curved edge to
 /// Login; logged in: "Welcome back, Juan!", then the green fades and the
@@ -104,29 +162,61 @@ class SessionTransitions extends StatefulWidget {
 
 enum _Phase { launch, logout, idle }
 
-class _SessionTransitionsState extends State<SessionTransitions> with TickerProviderStateMixin {
+class _SessionTransitionsState extends State<SessionTransitions>
+    with TickerProviderStateMixin {
   static _SessionTransitionsState? _current;
 
   _Phase _phase = _Phase.launch;
 
   /// The opening: logo, words and bar come in.
-  late final _intro = AnimationController(vsync: this, duration: const Duration(milliseconds: 2200));
+  late final _intro = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2200),
+  );
 
   /// The slow drift of the light and leaves, and the bar's shine.
-  late final _ambient = AnimationController(vsync: this, duration: const Duration(seconds: 9));
-  late final _shine = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
+  late final _ambient = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 9),
+  );
+  late final _shine = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  );
+
+  /// While loading: soft rings keep rippling out and the logo breathes.
+  late final _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2000),
+  );
+  Timer? _pulseStart;
 
   /// Leaving: the green lifts ([_lift]) or fades while the logo flies.
-  late final _exit = AnimationController(vsync: this, duration: const Duration(milliseconds: 850));
+  late final _exit = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 850),
+  );
   bool _lift = true;
+
+  /// Logged out: the green shrinks into Sign in's header (its bounds).
+  Rect? _settleTo;
   Rect? _flyFrom;
   Rect? _flyTo;
   final _discKey = GlobalKey();
 
   /// Goodbye: the green spreads from the tap, the ring spins, then closes.
-  late final _spread = AnimationController(vsync: this, duration: const Duration(milliseconds: 750));
-  late final _spin = AnimationController(vsync: this, duration: const Duration(milliseconds: 1000));
-  late final _close = AnimationController(vsync: this, duration: const Duration(milliseconds: 600));
+  late final _spread = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 750),
+  );
+  late final _spin = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1000),
+  );
+  late final _close = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 600),
+  );
   Offset? _spreadFrom;
 
   bool _greeting = false;
@@ -139,12 +229,19 @@ class _SessionTransitionsState extends State<SessionTransitions> with TickerProv
   void initState() {
     super.initState();
     _current = this;
+    SettleAnchor.launchDone.value = false;
     _ambient.repeat(reverse: true);
     _shine.repeat();
     _intro.forward().whenComplete(_maybeLeaveLaunch);
+    // The rings start once the logo has popped in.
+    _pulseStart = Timer(const Duration(milliseconds: 500), () {
+      if (mounted && !(MediaQuery.maybeOf(context)?.disableAnimations ?? false))
+        _pulse.repeat();
+    });
     // The flying logo crossfades into the header's own logo at the end.
     _exit.addListener(() {
-      if (_flyFrom != null && _exit.value >= 0.8) _HeaderLogoAnchorState._hidden.value = false;
+      if (_flyFrom != null && _exit.value >= 0.8)
+        _HeaderLogoAnchorState._hidden.value = false;
     });
     // Never hold the app longer than this, even if loading is stuck (the
     // app's own loading screen shows underneath).
@@ -166,15 +263,28 @@ class _SessionTransitionsState extends State<SessionTransitions> with TickerProv
   void dispose() {
     if (_current == this) _current = null;
     _HeaderLogoAnchorState._hidden.value = false;
+    _SettleAnchorState._hidden.value = false;
+    SettleAnchor.launchDone.value = true;
     _giveUp?.cancel();
-    for (final c in [_intro, _ambient, _shine, _exit, _spread, _spin, _close]) {
+    _pulseStart?.cancel();
+    for (final c in [
+      _intro,
+      _ambient,
+      _shine,
+      _pulse,
+      _exit,
+      _spread,
+      _spin,
+      _close,
+    ]) {
       c.dispose();
     }
     super.dispose();
   }
 
   bool _resolved(AuthController auth) =>
-      auth.status != AuthStatus.unknown && !(auth.status == AuthStatus.authenticated && auth.roleLoading);
+      auth.status != AuthStatus.unknown &&
+      !(auth.status == AuthStatus.authenticated && auth.roleLoading);
 
   String _firstName(AuthController auth) {
     final full = (auth.profile?.displayName ?? '').trim().isNotEmpty
@@ -185,7 +295,8 @@ class _SessionTransitionsState extends State<SessionTransitions> with TickerProv
 
   /// After the opening has played and we know who's here: leave the launch.
   Future<void> _maybeLeaveLaunch() async {
-    if (_phase != _Phase.launch || _leaving || !_intro.isCompleted || !mounted) return;
+    if (_phase != _Phase.launch || _leaving || !_intro.isCompleted || !mounted)
+      return;
     final auth = context.read<AuthController>();
     if (!_resolved(auth)) return;
     _leaving = true;
@@ -205,7 +316,17 @@ class _SessionTransitionsState extends State<SessionTransitions> with TickerProv
       }
       setState(() => _lift = false);
     } else {
-      setState(() => _lift = true);
+      // The green settles into Sign in's header, the logo into its circle.
+      final header = SettleAnchor.find(logo: false);
+      final logo = SettleAnchor.find(logo: true);
+      final disc = _discKey.currentContext?.findRenderObject();
+      if (header != null && logo != null && disc is RenderBox && disc.hasSize) {
+        _flyFrom = disc.localToGlobal(Offset.zero) & disc.size;
+        _flyTo = logo;
+        _settleTo = header;
+        _SettleAnchorState._hidden.value = true;
+      }
+      setState(() => _lift = _settleTo == null);
     }
     await _exit.forward();
     _finish();
@@ -213,7 +334,11 @@ class _SessionTransitionsState extends State<SessionTransitions> with TickerProv
 
   void _finish() {
     _giveUp?.cancel();
+    _pulseStart?.cancel();
+    _pulse.stop();
     _HeaderLogoAnchorState._hidden.value = false;
+    _SettleAnchorState._hidden.value = false;
+    SettleAnchor.launchDone.value = true;
     if (!mounted || _phase == _Phase.idle) return;
     setState(() => _phase = _Phase.idle);
   }
@@ -224,20 +349,25 @@ class _SessionTransitionsState extends State<SessionTransitions> with TickerProv
     _exit.value = 0;
     _close.value = 0;
     _lift = true;
+    _settleTo = null;
     _flyFrom = _flyTo = null;
     _spreadFrom = from;
     setState(() {
       _phase = _Phase.logout;
       _loggedOut = false;
     });
-    if (!_ambient.isAnimating && !(MediaQuery.maybeOf(context)?.disableAnimations ?? false)) {
+    if (!_ambient.isAnimating &&
+        !(MediaQuery.maybeOf(context)?.disableAnimations ?? false)) {
       _ambient.repeat(reverse: true);
     }
     _spread.forward(from: 0);
     _spin.repeat();
     try {
       // The app swaps to Login underneath while the green covers it.
-      await Future.wait([auth.signOut(), Future<void>.delayed(const Duration(milliseconds: 1500))]);
+      await Future.wait([
+        auth.signOut(),
+        Future<void>.delayed(const Duration(milliseconds: 1500)),
+      ]);
     } catch (_) {
       _spin.stop();
       _finish();
@@ -259,7 +389,9 @@ class _SessionTransitionsState extends State<SessionTransitions> with TickerProv
     if (_phase == _Phase.launch) {
       final auth = context.watch<AuthController>();
       if (_resolved(auth) && _intro.isCompleted && !_leaving) {
-        WidgetsBinding.instance.addPostFrameCallback((_) => _maybeLeaveLaunch());
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _maybeLeaveLaunch(),
+        );
       }
     }
     if (_phase == _Phase.idle) return const SizedBox.shrink();
@@ -269,25 +401,44 @@ class _SessionTransitionsState extends State<SessionTransitions> with TickerProv
     final green = Stack(
       clipBehavior: Clip.none,
       children: [
-        const Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(gradient: launchGreen))),
+        const Positioned.fill(
+          child: DecoratedBox(decoration: BoxDecoration(gradient: launchGreen)),
+        ),
         Positioned.fill(child: _Ambient(animation: _ambient)),
-        // The curtain's curved bottom edge, just below the screen.
+        // The curtain's curved bottom edge, just below the screen (seen only as it lifts).
         Positioned(
           left: -size.width * 0.1,
           right: -size.width * 0.1,
-          top: size.height - lip / 2,
+          top: size.height,
           height: lip,
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: _deepGreen,
-              borderRadius: BorderRadius.vertical(bottom: Radius.elliptical(size.width * 0.6, lip)),
+              borderRadius: BorderRadius.vertical(
+                bottom: Radius.elliptical(size.width * 0.6, lip),
+              ),
             ),
           ),
         ),
         Positioned.fill(
           child: DefaultTextStyle(
-            style: const TextStyle(color: Colors.white, decoration: TextDecoration.none),
-            child: _phase == _Phase.launch ? _launch(context) : _goodbye(context),
+            style: const TextStyle(
+              color: Colors.white,
+              decoration: TextDecoration.none,
+            ),
+            child: _phase == _Phase.launch
+                ? AnimatedBuilder(
+                    animation: _exit,
+                    // Settling: the name, tagline and bar fade as the green shrinks.
+                    builder: (context, child) => Opacity(
+                      opacity: _settleTo == null
+                          ? 1
+                          : (1 - _exit.value * 2.5).clamp(0.0, 1.0),
+                      child: child,
+                    ),
+                    child: _launch(context),
+                  )
+                : _goodbye(context),
           ),
         ),
       ],
@@ -311,13 +462,30 @@ class _SessionTransitionsState extends State<SessionTransitions> with TickerProv
                   child: out,
                 );
               }
-              if (_lift) {
-                return Transform.translate(
-                  offset: Offset(0, -(size.height + lip) * Curves.easeInOutCubic.transform(t)),
+              if (_settleTo != null) {
+                final e = Curves.easeInOutCubic.transform(t);
+                return ClipPath(
+                  clipper: _SettleClipper(
+                    ui.lerpDouble(size.height + lip, _settleTo!.bottom, e)!,
+                    26 * e,
+                  ),
                   child: out,
                 );
               }
-              return Opacity(opacity: 1 - Curves.easeOut.transform((t / 0.6).clamp(0.0, 1.0)), child: out);
+              if (_lift) {
+                return Transform.translate(
+                  offset: Offset(
+                    0,
+                    -(size.height + lip) * Curves.easeInOutCubic.transform(t),
+                  ),
+                  child: out,
+                );
+              }
+              return Opacity(
+                opacity:
+                    1 - Curves.easeOut.transform((t / 0.6).clamp(0.0, 1.0)),
+                child: out,
+              );
             },
             child: green,
           ),
@@ -329,59 +497,83 @@ class _SessionTransitionsState extends State<SessionTransitions> with TickerProv
 
   /// The logo on its way to the header: the circle melts away as it lands.
   Widget _flyer() => AnimatedBuilder(
-        animation: _exit,
-        builder: (context, _) {
-          final t = Curves.easeInOutCubic.transform(_exit.value);
-          final rect = Rect.lerp(_flyFrom, _flyTo, t)!;
-          final fade = _exit.value < 0.8 ? 1.0 : 1 - (_exit.value - 0.8) / 0.2;
-          return Positioned.fromRect(
-            rect: rect,
-            child: IgnorePointer(
-              child: Opacity(
-                opacity: fade.clamp(0.0, 1.0),
-                child: LogoDisc(size: rect.width, frosted: 1 - t),
-              ),
+    animation: _exit,
+    builder: (context, _) {
+      final t = Curves.easeInOutCubic.transform(_exit.value);
+      final rect = Rect.lerp(_flyFrom, _flyTo, t)!;
+      final fade = _exit.value < 0.8 ? 1.0 : 1 - (_exit.value - 0.8) / 0.2;
+      return Positioned.fromRect(
+        rect: rect,
+        child: IgnorePointer(
+          child: Opacity(
+            opacity: fade.clamp(0.0, 1.0),
+            child: LogoDisc(
+              size: rect.width,
+              frosted: _settleTo != null ? 1 : 1 - t,
             ),
-          );
-        },
+          ),
+        ),
       );
+    },
+  );
 
   /// 0 → 1 over [from]–[to] of the opening, with [curve].
-  Animation<double> _part(double from, double to, [Curve curve = Curves.easeOut]) =>
-      CurvedAnimation(parent: _intro, curve: Interval(from, to, curve: curve));
+  Animation<double> _part(
+    double from,
+    double to, [
+    Curve curve = Curves.easeOut,
+  ]) => CurvedAnimation(
+    parent: _intro,
+    curve: Interval(from, to, curve: curve),
+  );
 
-  Widget _rise(Animation<double> a, Widget child, {bool focus = false}) => AnimatedBuilder(
+  Widget _rise(Animation<double> a, Widget child, {bool focus = false}) =>
+      AnimatedBuilder(
         animation: a,
         builder: (context, child) {
-          Widget out = Transform.translate(offset: Offset(0, 8 * (1 - a.value)), child: child);
+          Widget out = Transform.translate(
+            offset: Offset(0, 8 * (1 - a.value)),
+            child: child,
+          );
           final blur = 7 * (1 - a.value);
           if (focus && blur > 0.05) {
-            out = ImageFiltered(imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur), child: out);
+            out = ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+              child: out,
+            );
           }
           return Opacity(opacity: a.value.clamp(0.0, 1.0), child: out);
         },
         child: child,
       );
 
-  Widget _halo(Animation<double> a) => AnimatedBuilder(
-        animation: a,
-        builder: (context, _) => Transform.scale(
-          scale: 1 + 0.75 * a.value,
-          child: Opacity(
-            opacity: a.value == 0 ? 0 : (0.8 * (1 - a.value)).clamp(0.0, 1.0),
-            child: Container(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.white.withValues(alpha: 0.45), width: 1.5),
+  /// A soft ring rippling out from the logo; [offset] starts it half a beat later.
+  Widget _halo(double offset) => AnimatedBuilder(
+    animation: _pulse,
+    builder: (context, _) {
+      final v = (_pulse.value + offset) % 1;
+      return Transform.scale(
+        scale: 1 + 0.75 * v,
+        child: Opacity(
+          opacity: _pulse.isAnimating ? (0.55 * (1 - v)).clamp(0.0, 1.0) : 0,
+          child: Container(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.55),
+                width: 1.5,
               ),
             ),
           ),
         ),
       );
+    },
+  );
 
   Widget _launch(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final disc = width * 0.36;
+    final k = PhoneScale.factorOf(context);
     final pop = _part(0, 0.36, Curves.easeOutBack);
     final show = _part(0, 0.25);
     final bar = _part(0.27, 0.95, Curves.easeInOut);
@@ -398,28 +590,41 @@ class _SessionTransitionsState extends State<SessionTransitions> with TickerProv
                   clipBehavior: Clip.none,
                   alignment: Alignment.center,
                   children: [
-                    // Two soft rings spread out once.
-                    Positioned.fill(child: _halo(_part(0.18, 0.95))),
-                    Positioned.fill(child: _halo(_part(0.34, 1))),
+                    // Two soft rings keep rippling out, half a beat apart.
+                    Positioned.fill(child: _halo(0)),
+                    Positioned.fill(child: _halo(0.5)),
                     AnimatedBuilder(
-                      animation: _intro,
-                      builder: (context, child) => Opacity(
-                        // Hidden while it flies (the flyer is drawn instead).
-                        opacity: _flyFrom != null ? 0 : show.value,
-                        child: Transform.scale(scale: 0.7 + 0.3 * pop.value, child: child),
-                      ),
+                      animation: Listenable.merge([_intro, _pulse]),
+                      builder: (context, child) {
+                        // Pops in, then breathes gently with the rings.
+                        final breathe =
+                            1 +
+                            0.0225 * (1 - math.cos(2 * math.pi * _pulse.value));
+                        return Opacity(
+                          // Hidden while it flies (the flyer is drawn instead).
+                          opacity: _flyFrom != null ? 0 : show.value,
+                          child: Transform.scale(
+                            scale: (0.7 + 0.3 * pop.value) * breathe,
+                            child: child,
+                          ),
+                        );
+                      },
                       child: LogoDisc(key: _discKey, size: disc),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 18),
+              SizedBox(height: 20 * k),
               _rise(
                 _part(0.12, 0.45),
                 focus: true,
-                const Text(
+                Text(
                   'Sow2Track',
-                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, letterSpacing: -0.5),
+                  style: TextStyle(
+                    fontSize: 24 * k,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.5,
+                  ),
                 ),
               ),
               const SizedBox(height: 4),
@@ -430,20 +635,31 @@ class _SessionTransitionsState extends State<SessionTransitions> with TickerProv
                   transitionBuilder: (child, a) => FadeTransition(
                     opacity: a,
                     child: SlideTransition(
-                      position: Tween(begin: const Offset(0, 0.45), end: Offset.zero).animate(a),
+                      position: Tween(
+                        begin: const Offset(0, 0.45),
+                        end: Offset.zero,
+                      ).animate(a),
                       child: child,
                     ),
                   ),
                   child: _greeting
                       ? Text(
-                          _name.isEmpty ? context.t('welcomeBack') : context.t('welcomeBackName', {'name': _name}),
+                          _name.isEmpty
+                              ? context.t('welcomeBack')
+                              : context.t('welcomeBackName', {'name': _name}),
                           key: const ValueKey('greet'),
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                            fontSize: 14 * k,
+                            fontWeight: FontWeight.w600,
+                          ),
                         )
                       : Text(
                           context.t('aboutSubtitle'),
                           key: const ValueKey('tag'),
-                          style: TextStyle(fontSize: 13.5, color: Colors.white.withValues(alpha: 0.78)),
+                          style: TextStyle(
+                            fontSize: 12 * k,
+                            color: Colors.white.withValues(alpha: 0.82),
+                          ),
                         ),
                 ),
               ),
@@ -469,7 +685,9 @@ class _SessionTransitionsState extends State<SessionTransitions> with TickerProv
                       borderRadius: BorderRadius.circular(3),
                       child: AnimatedBuilder(
                         animation: Listenable.merge([bar, _shine]),
-                        builder: (context, _) => CustomPaint(painter: _BarPainter(bar.value, _shine.value)),
+                        builder: (context, _) => CustomPaint(
+                          painter: _BarPainter(bar.value, _shine.value),
+                        ),
                       ),
                     ),
                   ),
@@ -478,10 +696,17 @@ class _SessionTransitionsState extends State<SessionTransitions> with TickerProv
                     TextSpan(
                       text: '${context.t('launchBy')} ',
                       children: const [
-                        TextSpan(text: madeBy, style: TextStyle(fontWeight: FontWeight.w600)),
+                        TextSpan(
+                          text: madeBy,
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
                       ],
                     ),
-                    style: TextStyle(fontSize: 11, letterSpacing: 0.4, color: Colors.white.withValues(alpha: 0.7)),
+                    style: TextStyle(
+                      fontSize: 11,
+                      letterSpacing: 0.4,
+                      color: Colors.white.withValues(alpha: 0.7),
+                    ),
                   ),
                 ],
               ),
@@ -496,79 +721,114 @@ class _SessionTransitionsState extends State<SessionTransitions> with TickerProv
     final words = _loggedOut
         ? (
             context.t('loggedOutTitle'),
-            _name.isEmpty ? context.t('seeYouNextTime') : context.t('seeYouNextTimeName', {'name': _name}),
+            _name.isEmpty
+                ? context.t('seeYouNextTime')
+                : context.t('seeYouNextTimeName', {'name': _name}),
           )
         : (context.t('loggingOut'), context.t('loggingOutSub'));
     // The ring and words come in once the green has spread.
-    final shown = CurvedAnimation(parent: _spread, curve: const Interval(0.45, 1, curve: Curves.easeOut));
+    final shown = CurvedAnimation(
+      parent: _spread,
+      curve: const Interval(0.45, 1, curve: Curves.easeOut),
+    );
     return FadeTransition(
       opacity: shown,
       child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SizedBox.square(
-              dimension: 116,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  AnimatedBuilder(
-                    animation: Listenable.merge([_spin, _close]),
-                    builder: (context, _) => CustomPaint(
-                      size: const Size.square(116),
-                      painter: _RingPainter(turn: _spin.value, closed: Curves.easeOut.transform(_close.value)),
+        // The mockup's numbers, scaled to this phone like the login screens.
+        child: PhoneScale(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox.square(
+                dimension: 100,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    AnimatedBuilder(
+                      animation: Listenable.merge([_spin, _close]),
+                      builder: (context, _) => CustomPaint(
+                        size: const Size.square(100),
+                        painter: _RingPainter(
+                          turn: _spin.value,
+                          closed: Curves.easeOut.transform(_close.value),
+                        ),
+                      ),
                     ),
-                  ),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 420),
-                    switchInCurve: Curves.easeOutBack,
-                    transitionBuilder: (child, a) => ScaleTransition(
-                      scale: Tween(begin: 0.55, end: 1.0).animate(a),
-                      child: FadeTransition(opacity: a, child: child),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 420),
+                      switchInCurve: Curves.easeOutBack,
+                      transitionBuilder: (child, a) => ScaleTransition(
+                        scale: Tween(begin: 0.55, end: 1.0).animate(a),
+                        child: FadeTransition(opacity: a, child: child),
+                      ),
+                      child: _loggedOut
+                          ? Container(
+                              key: const ValueKey('check'),
+                              width: 60,
+                              height: 60,
+                              decoration: const BoxDecoration(
+                                color: Colors.white,
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Color(0x40000000),
+                                    blurRadius: 24,
+                                    offset: Offset(0, 10),
+                                    spreadRadius: -10,
+                                  ),
+                                ],
+                              ),
+                              child: AnimatedBuilder(
+                                animation: _close,
+                                builder: (context, _) => CustomPaint(
+                                  painter: _CheckPainter(
+                                    Curves.easeOut.transform(_close.value),
+                                  ),
+                                ),
+                              ),
+                            )
+                          : const LogoDisc(key: ValueKey('logo'), size: 74),
                     ),
-                    child: _loggedOut
-                        ? Container(
-                            key: const ValueKey('check'),
-                            width: 80,
-                            height: 80,
-                            decoration: const BoxDecoration(
-                              color: Colors.white,
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(color: Color(0x40000000), blurRadius: 24, offset: Offset(0, 10), spreadRadius: -10),
-                              ],
-                            ),
-                            child: AnimatedBuilder(
-                              animation: _close,
-                              builder: (context, _) =>
-                                  CustomPaint(painter: _CheckPainter(Curves.easeOut.transform(_close.value))),
-                            ),
-                          )
-                        : const LogoDisc(key: ValueKey('logo'), size: 80),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 400),
-              transitionBuilder: (child, a) => FadeTransition(
-                opacity: a,
-                child: SlideTransition(
-                  position: Tween(begin: const Offset(0, 0.25), end: Offset.zero).animate(a),
-                  child: child,
+                  ],
                 ),
               ),
-              child: Column(
-                key: ValueKey(_loggedOut),
-                children: [
-                  Text(words.$1, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 4),
-                  Text(words.$2, style: TextStyle(fontSize: 13, color: Colors.white.withValues(alpha: 0.78))),
-                ],
+              const SizedBox(height: 18),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 400),
+                transitionBuilder: (child, a) => FadeTransition(
+                  opacity: a,
+                  child: SlideTransition(
+                    position: Tween(
+                      begin: const Offset(0, 0.25),
+                      end: Offset.zero,
+                    ).animate(a),
+                    child: child,
+                  ),
+                ),
+                child: Column(
+                  key: ValueKey(_loggedOut),
+                  children: [
+                    Text(
+                      words.$1,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      words.$2,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Colors.white.withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -585,24 +845,31 @@ class LogoDisc extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        width: size,
-        height: size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: Colors.white.withValues(alpha: 0.15 * frosted),
-          shape: BoxShape.circle,
-          border: Border.all(color: Colors.white.withValues(alpha: 0.35 * frosted), width: 1.5),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.25 * frosted),
-              blurRadius: 36,
-              offset: const Offset(0, 16),
-              spreadRadius: -16,
-            ),
-          ],
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: 0.15 * frosted),
+      shape: BoxShape.circle,
+      border: Border.all(
+        color: Colors.white.withValues(alpha: 0.35 * frosted),
+        width: 1.5,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: Colors.black.withValues(alpha: 0.25 * frosted),
+          blurRadius: 36,
+          offset: const Offset(0, 16),
+          spreadRadius: -16,
         ),
-        child: Image.asset('assets/pig_nobg.png', width: size * 0.8, height: size * 0.8),
-      );
+      ],
+    ),
+    child: Image.asset(
+      'assets/pig_nobg.png',
+      width: size * 0.8,
+      height: size * 0.8,
+    ),
+  );
 }
 
 /// Soft light drifting across the green and faint leaves swaying at the
@@ -614,13 +881,15 @@ class _Ambient extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IgnorePointer(
-        child: RepaintBoundary(
-          child: AnimatedBuilder(
-            animation: animation,
-            builder: (context, _) => CustomPaint(painter: _AmbientPainter(Curves.easeInOut.transform(animation.value))),
-          ),
+    child: RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: animation,
+        builder: (context, _) => CustomPaint(
+          painter: _AmbientPainter(Curves.easeInOut.transform(animation.value)),
         ),
-      );
+      ),
+    ),
+  );
 }
 
 class _AmbientPainter extends CustomPainter {
@@ -636,12 +905,21 @@ class _AmbientPainter extends CustomPainter {
         c,
         r,
         Paint()
-          ..shader = RadialGradient(colors: [color, color.withValues(alpha: 0)]).createShader(Rect.fromCircle(center: c, radius: r)),
+          ..shader = RadialGradient(colors: [color, color.withValues(alpha: 0)])
+              .createShader(Rect.fromCircle(center: c, radius: r)),
       );
     }
 
-    glow(Offset(w * (0.1 + 0.18 * t), h * (0.12 + 0.08 * t)), w * 0.55, const Color(0x3D6EE7B7));
-    glow(Offset(w * (0.95 - 0.16 * t), h * (0.88 - 0.07 * t)), w * 0.5, const Color(0x3310B981));
+    glow(
+      Offset(w * (0.1 + 0.18 * t), h * (0.12 + 0.08 * t)),
+      w * 0.55,
+      const Color(0x3D6EE7B7),
+    );
+    glow(
+      Offset(w * (0.95 - 0.16 * t), h * (0.88 - 0.07 * t)),
+      w * 0.5,
+      const Color(0x3310B981),
+    );
 
     final leaf = Paint()..color = Colors.white.withValues(alpha: 0.07);
     void drawLeaf(Offset at, double scale, double angle) {
@@ -678,7 +956,10 @@ class _BarPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = Colors.white.withValues(alpha: 0.2));
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = Colors.white.withValues(alpha: 0.2),
+    );
     final fill = Rect.fromLTWH(0, 0, size.width * value, size.height);
     canvas.drawRect(fill, Paint()..color = Colors.white);
     final sw = size.width * 0.4;
@@ -688,14 +969,16 @@ class _BarPainter extends CustomPainter {
     canvas.drawRect(
       Rect.fromLTWH(x, 0, sw, size.height),
       Paint()
-        ..shader = const LinearGradient(colors: [Color(0x0010A37A), Color(0x8C10A37A), Color(0x0010A37A)])
-            .createShader(Rect.fromLTWH(x, 0, sw, size.height)),
+        ..shader = const LinearGradient(
+          colors: [Color(0x0010A37A), Color(0x8C10A37A), Color(0x0010A37A)],
+        ).createShader(Rect.fromLTWH(x, 0, sw, size.height)),
     );
     canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_BarPainter old) => old.value != value || old.shine != shine;
+  bool shouldRepaint(_BarPainter old) =>
+      old.value != value || old.shine != shine;
 }
 
 /// The green spreading out from the tap ([t] 0 → 1 covers the screen).
@@ -707,9 +990,12 @@ class _SpreadClipper extends CustomClipper<Path> {
 
   @override
   Path getClip(Size size) {
-    final far = [Offset.zero, Offset(size.width, 0), Offset(0, size.height), Offset(size.width, size.height)]
-        .map((c) => (c - center).distance)
-        .reduce(math.max);
+    final far = [
+      Offset.zero,
+      Offset(size.width, 0),
+      Offset(0, size.height),
+      Offset(size.width, size.height),
+    ].map((c) => (c - center).distance).reduce(math.max);
     return Path()..addOval(Rect.fromCircle(center: center, radius: far * t));
   }
 
@@ -754,7 +1040,8 @@ class _RingPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RingPainter old) => old.turn != turn || old.closed != closed;
+  bool shouldRepaint(_RingPainter old) =>
+      old.turn != turn || old.closed != closed;
 }
 
 /// A green check drawn in as [progress] goes 0 → 1.
@@ -784,4 +1071,30 @@ class _CheckPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_CheckPainter old) => old.progress != progress;
+}
+
+/// The opening green while it settles into Sign in's header: everything
+/// above [bottom], with the header's curved edge (depth [curve]).
+class _SettleClipper extends CustomClipper<Path> {
+  _SettleClipper(this.bottom, this.curve);
+
+  final double bottom;
+  final double curve;
+
+  @override
+  Path getClip(Size size) => Path()
+    ..addRRect(
+      RRect.fromLTRBAndCorners(
+        0,
+        -size.height,
+        size.width,
+        bottom,
+        bottomLeft: Radius.elliptical(size.width / 2, curve),
+        bottomRight: Radius.elliptical(size.width / 2, curve),
+      ),
+    );
+
+  @override
+  bool shouldReclip(_SettleClipper old) =>
+      old.bottom != bottom || old.curve != curve;
 }

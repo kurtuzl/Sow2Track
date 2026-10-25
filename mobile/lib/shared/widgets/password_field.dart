@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_colors.dart';
 import 'lucide_icons.dart';
+import 'phone_scale.dart';
 
 /// Password input matching the Figma auth screens: a bordered `rounded-xl`
 /// field with a trailing show/hide eye toggle, and an optional trailing widget
@@ -18,7 +19,15 @@ class PasswordField extends StatefulWidget {
     this.labelTrailing,
     this.autofillHints,
     this.prefixIcon,
+    this.errorText,
+    this.hintText = '••••••••',
   });
+
+  /// The grey text while empty (Create account: "At least 6 characters").
+  final String hintText;
+
+  /// Shown under the field in red, with a red border (e.g. a wrong password).
+  final String? errorText;
 
   /// Icon inside the field, on the left (Sign in's lock icon).
   final LucideGlyph? prefixIcon;
@@ -41,10 +50,14 @@ class _PasswordFieldState extends State<PasswordField> {
 
   @override
   Widget build(BuildContext context) {
-    final labelStyle = Theme.of(context)
-        .textTheme
-        .bodyMedium
-        ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500);
+    // On the login screens: the mockup's 12 semibold label, 15 icons.
+    final auth = AuthSizing.of(context);
+    final labelStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
+      fontSize: auth ? 12 : 14,
+      height: auth ? 1.25 : null,
+      fontWeight: auth ? FontWeight.w600 : FontWeight.w500,
+      color: auth ? AppColors.neutral700 : null,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -55,33 +68,47 @@ class _PasswordFieldState extends State<PasswordField> {
             if (widget.labelTrailing != null) widget.labelTrailing!,
           ],
         ),
-        const SizedBox(height: 6),
+        SizedBox(height: auth ? 5 : 6),
         TextFormField(
           controller: widget.controller,
           obscureText: _obscured,
           enabled: widget.enabled,
           textInputAction: widget.textInputAction,
           validator: widget.validator,
+          forceErrorText: widget.errorText,
           onFieldSubmitted: widget.onFieldSubmitted,
           autofillHints: widget.autofillHints,
           decoration: InputDecoration(
-            hintText: '••••••••',
+            hintText: widget.hintText,
             prefixIcon: widget.prefixIcon == null
                 ? null
                 : Padding(
-                    padding: const EdgeInsets.only(left: 14, right: 10),
-                    child: LucideIcon(widget.prefixIcon!, size: 18, color: AppColors.neutral400),
+                    padding: EdgeInsets.only(
+                      left: auth ? 12 : 14,
+                      right: auth ? 9 : 10,
+                    ),
+                    child: LucideIcon(widget.prefixIcon!, size: auth ? 15 : 18),
                   ),
-            prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+            prefixIconConstraints: const BoxConstraints(
+              minWidth: 0,
+              minHeight: 0,
+            ),
+            // The icon turns green while typing, red on an error (like Web).
+            prefixIconColor: WidgetStateColor.resolveWith(
+              (states) => states.contains(WidgetState.error)
+                  ? AppColors.red600
+                  : states.contains(WidgetState.focused)
+                  ? AppColors.emerald600
+                  : AppColors.neutral400,
+            ),
             suffixIcon: IconButton(
               onPressed: () => setState(() => _obscured = !_obscured),
               icon: LucideIcon(
-                _obscured
-                    ? Lucide.eye
-                    : Lucide.eyeOff,
-                size: 20,
+                _obscured ? Lucide.eye : Lucide.eyeOff,
+                size: auth ? 15 : 20,
                 color: AppColors.neutral500,
               ),
+              visualDensity: auth ? VisualDensity.compact : null,
               tooltip: _obscured ? 'Show password' : 'Hide password',
             ),
           ),

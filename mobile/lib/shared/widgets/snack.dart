@@ -92,8 +92,10 @@ class _Toast extends StatefulWidget {
 }
 
 class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
-  late final AnimationController _in =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 200))..forward();
+  late final AnimationController _in = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 200),
+  )..forward();
   Timer? _timer;
 
   @override
@@ -102,7 +104,11 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
     // Errors stay a little longer — there's more to read.
     // A button stays a little longer too — time to tap it.
     _timer = Timer(
-      Duration(seconds: widget.tone == SnackTone.error || widget.onAction != null ? 6 : 4),
+      Duration(
+        seconds: widget.tone == SnackTone.error || widget.onAction != null
+            ? 6
+            : 4,
+      ),
       widget.onClose,
     );
   }
@@ -116,23 +122,41 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final (Color bg, Color border, Color fg, Color iconColor, LucideGlyph icon) = switch (widget.tone) {
+    final (
+      Color bg,
+      Color border,
+      Color fg,
+      Color iconColor,
+      LucideGlyph icon,
+    ) = switch (widget.tone) {
       SnackTone.success => (
-          AppColors.emerald50,
-          AppColors.emerald200,
-          AppColors.emerald800,
-          AppColors.emerald600,
-          Lucide.circleCheck,
-        ),
-      SnackTone.error => (AppColors.red50, AppColors.red200, AppColors.red700, AppColors.red600, Lucide.circleAlert),
-      SnackTone.info => (AppColors.blue50, AppColors.blue200, AppColors.blue800, AppColors.blue600, Lucide.info),
+        AppColors.emerald50,
+        AppColors.emerald200,
+        AppColors.emerald800,
+        AppColors.emerald600,
+        Lucide.circleCheck,
+      ),
+      SnackTone.error => (
+        AppColors.red50,
+        AppColors.red200,
+        AppColors.red700,
+        AppColors.red600,
+        Lucide.circleAlert,
+      ),
+      SnackTone.info => (
+        AppColors.blue50,
+        AppColors.blue200,
+        AppColors.blue800,
+        AppColors.blue600,
+        Lucide.info,
+      ),
       SnackTone.warning => (
-          AppColors.amber50,
-          AppColors.amber200,
-          AppColors.amber900,
-          AppColors.amber600,
-          Lucide.triangleAlert,
-        ),
+        AppColors.amber50,
+        AppColors.amber200,
+        AppColors.amber900,
+        AppColors.amber600,
+        Lucide.triangleAlert,
+      ),
     };
     final top = MediaQuery.paddingOf(context).top + kToolbarHeight + 8;
     return Positioned(
@@ -144,7 +168,10 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
         child: FadeTransition(
           opacity: _in,
           child: SlideTransition(
-            position: Tween(begin: const Offset(0, -0.3), end: Offset.zero).animate(_in),
+            position: Tween(
+              begin: const Offset(0, -0.3),
+              end: Offset.zero,
+            ).animate(_in),
             child: Dismissible(
               key: const Key('appToast'),
               direction: DismissDirection.up,
@@ -173,7 +200,12 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
                           padding: const EdgeInsets.only(top: 2),
                           child: Text(
                             widget.message,
-                            style: TextStyle(fontSize: 14, height: 1.35, fontWeight: FontWeight.w500, color: fg),
+                            style: TextStyle(
+                              fontSize: 14,
+                              height: 1.35,
+                              fontWeight: FontWeight.w500,
+                              color: fg,
+                            ),
                           ),
                         ),
                       ),
@@ -188,7 +220,10 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
                             foregroundColor: fg,
                             minimumSize: const Size(0, 28),
                             padding: const EdgeInsets.symmetric(horizontal: 8),
-                            textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                            textStyle: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                           child: Text(widget.actionLabel!),
                         ),
@@ -199,9 +234,13 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
                           key: const Key('appToastClose'),
                           padding: EdgeInsets.zero,
                           iconSize: 16,
-                          tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                          tooltip: MaterialLocalizations.of(context)
+                              .closeButtonTooltip,
                           onPressed: widget.onClose,
-                          icon: LucideIcon(Lucide.x, color: fg.withValues(alpha: 0.7)),
+                          icon: LucideIcon(
+                            Lucide.x,
+                            color: fg.withValues(alpha: 0.7),
+                          ),
                         ),
                       ),
                     ],

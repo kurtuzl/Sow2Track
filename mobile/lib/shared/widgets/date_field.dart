@@ -61,37 +61,38 @@ class DateField extends StatelessWidget {
       children: [
         Text(
           label,
-          style: Theme.of(context)
-              .textTheme
-              .bodyMedium
+          style: Theme.of(context).textTheme.bodyMedium
               ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 6),
         ProblemSpot(
           on: errorText != null,
           child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: enabled ? () => _pick(context) : null,
-          child: InputDecorator(
-            decoration: InputDecoration(errorText: errorText),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    value.isEmpty ? 'Select a date' : formatDate(value),
-                    style: TextStyle(
-                      color: value.isEmpty
-                          ? AppColors.neutral400
-                          : AppColors.neutral900,
+            borderRadius: BorderRadius.circular(12),
+            onTap: enabled ? () => _pick(context) : null,
+            child: InputDecorator(
+              decoration: InputDecoration(errorText: errorText),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      value.isEmpty ? 'Select a date' : formatDate(value),
+                      style: TextStyle(
+                        color: value.isEmpty
+                            ? AppColors.neutral400
+                            : AppColors.neutral900,
+                      ),
                     ),
                   ),
-                ),
-                const LucideIcon(Lucide.calendar,
-                    size: 18, color: AppColors.neutral500),
-              ],
+                  const LucideIcon(
+                    Lucide.calendar,
+                    size: 18,
+                    color: AppColors.neutral500,
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
         ),
       ],
     );

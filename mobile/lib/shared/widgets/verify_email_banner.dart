@@ -46,17 +46,22 @@ Future<({String key, bool ok})> _checkVerified(BuildContext context) async {
     await user.reload();
     final verified = FirebaseAuth.instance.currentUser?.emailVerified == true;
     if (verified) _verifiedNow.value = true;
-    return (key: verified ? 'verifyEmailThanks' : 'verifyEmailNotYet', ok: verified);
+    return (
+      key: verified ? 'verifyEmailThanks' : 'verifyEmailNotYet',
+      ok: verified,
+    );
   } catch (_) {
     return (key: 'verifyEmailNotYet', ok: false);
   }
 }
 
 /// The Verify email screen's "Resend link" — whether it went.
-Future<bool> sendVerificationLink(BuildContext context) async => (await _sendVerification(context)).ok;
+Future<bool> sendVerificationLink(BuildContext context) async =>
+    (await _sendVerification(context)).ok;
 
 /// The Verify email screen's "I've verified" — whether it's verified now.
-Future<bool> confirmEmailVerified(BuildContext context) async => (await _checkVerified(context)).ok;
+Future<bool> confirmEmailVerified(BuildContext context) async =>
+    (await _checkVerified(context)).ok;
 
 /// Settings' "Send link again" — its message as a pop-up.
 Future<void> resendVerificationEmail(BuildContext context) async {
@@ -68,7 +73,11 @@ Future<void> resendVerificationEmail(BuildContext context) async {
 Future<void> checkEmailVerified(BuildContext context) async {
   final r = await _checkVerified(context);
   if (context.mounted) {
-    showSnack(context, context.tRead(r.key), tone: r.ok ? SnackTone.success : SnackTone.info);
+    showSnack(
+      context,
+      context.tRead(r.key),
+      tone: r.ok ? SnackTone.success : SnackTone.info,
+    );
   }
 }
 
@@ -87,7 +96,8 @@ class VerifyEmailGate extends StatefulWidget {
   State<VerifyEmailGate> createState() => _VerifyEmailGateState();
 }
 
-class _VerifyEmailGateState extends State<VerifyEmailGate> with WidgetsBindingObserver {
+class _VerifyEmailGateState extends State<VerifyEmailGate>
+    with WidgetsBindingObserver {
   static const _hiddenKey = 'verifyEmailHiddenOn';
   bool _busy = false;
 
@@ -103,9 +113,12 @@ class _VerifyEmailGateState extends State<VerifyEmailGate> with WidgetsBindingOb
     super.initState();
     _verifiedNow.addListener(_changed);
     WidgetsBinding.instance.addObserver(this);
-    SharedPreferences.getInstance().then((prefs) {
-      if (mounted && prefs.getString(_hiddenKey) == todayString()) setState(() => _hiddenToday = true);
-    }).catchError((_) {});
+    SharedPreferences.getInstance()
+        .then((prefs) {
+          if (mounted && prefs.getString(_hiddenKey) == todayString())
+            setState(() => _hiddenToday = true);
+        })
+        .catchError((_) {});
   }
 
   @override
@@ -125,19 +138,28 @@ class _VerifyEmailGateState extends State<VerifyEmailGate> with WidgetsBindingOb
     if (state != AppLifecycleState.resumed || _verifiedNow.value) return;
     final user = context.read<AuthController?>()?.user;
     if (user == null || user.emailVerified) return;
-    user.reload().then((_) {
-      if (FirebaseAuth.instance.currentUser?.emailVerified == true) _verifiedNow.value = true;
-    }).catchError((_) {});
+    user
+        .reload()
+        .then((_) {
+          if (FirebaseAuth.instance.currentUser?.emailVerified == true)
+            _verifiedNow.value = true;
+        })
+        .catchError((_) {});
   }
 
   Future<void> _hideToday() async {
     setState(() => _hiddenToday = true);
     try {
-      (await SharedPreferences.getInstance()).setString(_hiddenKey, todayString());
+      (await SharedPreferences.getInstance()).setString(
+        _hiddenKey,
+        todayString(),
+      );
     } catch (_) {}
   }
 
-  Future<void> _run(Future<({String key, bool ok})> Function(BuildContext) action) async {
+  Future<void> _run(
+    Future<({String key, bool ok})> Function(BuildContext) action,
+  ) async {
     setState(() => _busy = true);
     final r = await action(context);
     if (!mounted) return;
@@ -154,7 +176,8 @@ class _VerifyEmailGateState extends State<VerifyEmailGate> with WidgetsBindingOb
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthController?>()?.user;
-    if (_hiddenToday || emailIsVerified(context) || user == null) return widget.child;
+    if (_hiddenToday || emailIsVerified(context) || user == null)
+      return widget.child;
     final padding = MediaQuery.paddingOf(context);
     final message = _message;
     return Column(
@@ -163,7 +186,9 @@ class _VerifyEmailGateState extends State<VerifyEmailGate> with WidgetsBindingOb
           key: const Key('verifyEmailBanner'),
           color: AppColors.amber50,
           child: Container(
-            decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: AppColors.amber200))),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: AppColors.amber200)),
+            ),
             padding: EdgeInsets.fromLTRB(16, padding.top + 10, 6, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -173,7 +198,11 @@ class _VerifyEmailGateState extends State<VerifyEmailGate> with WidgetsBindingOb
                   children: [
                     const Padding(
                       padding: EdgeInsets.only(top: 1),
-                      child: LucideIcon(Lucide.mail, size: 18, color: AppColors.amber700),
+                      child: LucideIcon(
+                        Lucide.mail,
+                        size: 18,
+                        color: AppColors.amber700,
+                      ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -182,7 +211,11 @@ class _VerifyEmailGateState extends State<VerifyEmailGate> with WidgetsBindingOb
                         children: [
                           Text(
                             context.t('emailNotVerifiedStatus'),
-                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.amber900),
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.amber900,
+                            ),
                           ),
                           const SizedBox(height: 2),
                           Text(
@@ -192,7 +225,9 @@ class _VerifyEmailGateState extends State<VerifyEmailGate> with WidgetsBindingOb
                             key: const Key('verifyEmailBannerText'),
                             style: TextStyle(
                               fontSize: 13,
-                              fontWeight: message != null ? FontWeight.w600 : FontWeight.w400,
+                              fontWeight: message != null
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
                               color: message == null
                                   ? AppColors.amber800
                                   : message.ok
@@ -213,7 +248,11 @@ class _VerifyEmailGateState extends State<VerifyEmailGate> with WidgetsBindingOb
                         radius: 20,
                         child: const Padding(
                           padding: EdgeInsets.all(8),
-                          child: LucideIcon(Lucide.x, size: 18, color: AppColors.amber800),
+                          child: LucideIcon(
+                            Lucide.x,
+                            size: 18,
+                            color: AppColors.amber800,
+                          ),
                         ),
                       ),
                     ),
@@ -234,7 +273,11 @@ class _VerifyEmailGateState extends State<VerifyEmailGate> with WidgetsBindingOb
         ),
         // The screens below no longer need room for the status bar.
         Expanded(
-          child: MediaQuery.removePadding(context: context, removeTop: true, child: widget.child),
+          child: MediaQuery.removePadding(
+            context: context,
+            removeTop: true,
+            child: widget.child,
+          ),
         ),
       ],
     );
@@ -249,7 +292,8 @@ class EmailVerificationStatus extends StatefulWidget {
   const EmailVerificationStatus({super.key});
 
   @override
-  State<EmailVerificationStatus> createState() => _EmailVerificationStatusState();
+  State<EmailVerificationStatus> createState() =>
+      _EmailVerificationStatusState();
 }
 
 class _EmailVerificationStatusState extends State<EmailVerificationStatus> {
@@ -279,14 +323,14 @@ class _EmailVerificationStatusState extends State<EmailVerificationStatus> {
   Widget build(BuildContext context) {
     if (emailIsVerified(context)) return const SizedBox.shrink();
     ButtonStyle style(Color fg, Color border) => OutlinedButton.styleFrom(
-          foregroundColor: fg,
-          backgroundColor: AppColors.white,
-          side: BorderSide(color: border),
-          minimumSize: const Size(0, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        );
+      foregroundColor: fg,
+      backgroundColor: AppColors.white,
+      side: BorderSide(color: border),
+      minimumSize: const Size(0, 44),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    );
     return Container(
       key: const Key('emailVerificationStatus'),
       padding: const EdgeInsets.all(14),
@@ -303,7 +347,11 @@ class _EmailVerificationStatusState extends State<EmailVerificationStatus> {
             children: [
               const Padding(
                 padding: EdgeInsets.only(top: 1),
-                child: LucideIcon(Lucide.mail, size: 18, color: AppColors.amber700),
+                child: LucideIcon(
+                  Lucide.mail,
+                  size: 18,
+                  color: AppColors.amber700,
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -312,12 +360,19 @@ class _EmailVerificationStatusState extends State<EmailVerificationStatus> {
                   children: [
                     Text(
                       context.t('emailNotVerifiedStatus'),
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.amber900),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.amber900,
+                      ),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       context.t('verifyEmailWhy'),
-                      style: const TextStyle(fontSize: 13, color: AppColors.amber800),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.amber800,
+                      ),
                     ),
                   ],
                 ),
@@ -372,11 +427,19 @@ class EmailVerifiedTag extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const LucideIcon(Lucide.check, size: 12, color: AppColors.emerald700),
+              const LucideIcon(
+                Lucide.check,
+                size: 12,
+                color: AppColors.emerald700,
+              ),
               const SizedBox(width: 4),
               Text(
                 context.t('emailVerifiedStatus'),
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.emerald700),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.emerald700,
+                ),
               ),
             ],
           ),
@@ -386,9 +449,12 @@ class EmailVerifiedTag extends StatelessWidget {
   }
 }
 
-
 class _VerifyButtons extends StatelessWidget {
-  const _VerifyButtons({required this.busy, required this.onResend, required this.onDone});
+  const _VerifyButtons({
+    required this.busy,
+    required this.onResend,
+    required this.onDone,
+  });
 
   final bool busy;
   final VoidCallback onResend;
@@ -397,14 +463,14 @@ class _VerifyButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     ButtonStyle style(Color fg, Color border) => OutlinedButton.styleFrom(
-          foregroundColor: fg,
-          backgroundColor: AppColors.white,
-          side: BorderSide(color: border),
-          minimumSize: const Size(0, 40),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        );
+      foregroundColor: fg,
+      backgroundColor: AppColors.white,
+      side: BorderSide(color: border),
+      minimumSize: const Size(0, 40),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    );
     return Row(
       children: [
         Expanded(

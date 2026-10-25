@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
+import 'motion.dart';
+
 import '../auth/forgot_password_screen.dart';
 import '../auth/login_screen.dart';
 import '../auth/signup_screen.dart';
@@ -49,11 +51,12 @@ GoRouter createRouter(AuthController auth) {
       return atAuthRoute ? '/' : null;
     },
     routes: [
-      GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
-      GoRoute(path: '/signup', builder: (_, _) => const SignUpScreen()),
+      // The login screens slide sideways between each other.
+      GoRoute(path: '/login', pageBuilder: (_, state) => _authPage(state, const LoginScreen())),
+      GoRoute(path: '/signup', pageBuilder: (_, state) => _authPage(state, const SignUpScreen())),
       GoRoute(
         path: '/forgot-password',
-        builder: (_, _) => const ForgotPasswordScreen(),
+        pageBuilder: (_, state) => _authPage(state, const ForgotPasswordScreen()),
       ),
       GoRoute(
         path: '/',
@@ -161,3 +164,11 @@ GoRouter createRouter(AuthController auth) {
     ],
   );
 }
+
+CustomTransitionPage<void> _authPage(GoRouterState state, Widget child) => CustomTransitionPage<void>(
+      key: state.pageKey,
+      transitionDuration: motionSlow,
+      reverseTransitionDuration: motionSlow,
+      transitionsBuilder: authSlideTransition,
+      child: child,
+    );

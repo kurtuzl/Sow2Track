@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
+import '../../core/date_utils.dart';
 import '../../home/widgets/gestation_lists.dart';
 import '../../i18n/t.dart';
 import '../../models/caretaker.dart';
@@ -136,6 +137,8 @@ class NotJoinedCard extends StatelessWidget {
   }
 }
 
+/// "New invitation" (a pulsing dot), the farm and who invited, View
+/// Invitation, and when it was sent — the mockup's invitation card.
 class _InvitedCard extends StatelessWidget {
   const _InvitedCard({required this.record});
 
@@ -145,24 +148,47 @@ class _InvitedCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final farm = (record.farmName ?? '').trim().isNotEmpty ? record.farmName! : context.t('unknownFarmFallback');
     final owner = (record.ownerName ?? '').trim().isNotEmpty ? record.ownerName! : context.t('invitedByFallback');
+    final sent = record.invitedAt ?? record.createdAt;
+    final now = DateTime.now();
+    final today = sent != null && sent.year == now.year && sent.month == now.month && sent.day == now.day;
     return Container(
       key: const Key('notJoinedInvitedCard'),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       decoration: BoxDecoration(
-        color: AppColors.emerald50,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.emerald200, width: 2),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [AppColors.emerald50, AppColors.white],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.emerald200),
+        boxShadow: const [BoxShadow(color: Color(0x40047857), blurRadius: 24, offset: Offset(0, 10), spreadRadius: -16)],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
+              const _PulseDot(),
+              const SizedBox(width: 6),
+              Text(
+                context.t('njNewInvite').toUpperCase(),
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.emerald700),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
               Container(
                 width: 44,
                 height: 44,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: AppColors.white, borderRadius: BorderRadius.circular(12)),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: const [BoxShadow(color: Color(0x14000000), blurRadius: 3, offset: Offset(0, 1))],
+                ),
                 child: const LucideIcon(farmGlyph, size: 22, color: AppColors.emerald600),
               ),
               const SizedBox(width: 12),
@@ -171,10 +197,10 @@ class _InvitedCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(context.t('njInviteTitle', {'farm': farm}),
-                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.emerald800)),
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.neutral900)),
                     const SizedBox(height: 2),
                     Text(context.t('njInviteFrom', {'name': owner}),
-                        style: const TextStyle(fontSize: 13, color: AppColors.emerald700)),
+                        style: const TextStyle(fontSize: 13, height: 1.35, color: AppColors.neutral600)),
                   ],
                 ),
               ),
@@ -184,13 +210,68 @@ class _InvitedCard extends StatelessWidget {
           ElevatedButton(
             key: const Key('notJoinedViewInvitation'),
             onPressed: () => showFarmInvitationSheet(context, caretakerId: record.id),
-            style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(46)),
             child: Text(context.t('viewInvitationButton')),
           ),
+          if (sent != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              today ? context.t('njSentToday') : context.t('njSentOn', {'date': formatDate(sent.toIso8601String())}),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+            ),
+          ],
         ],
       ),
     );
   }
+}
+
+/// A small green dot that softly pulses (something new is waiting).
+class _PulseDot extends StatefulWidget {
+  const _PulseDot();
+
+  @override
+  State<_PulseDot> createState() => _PulseDotState();
+}
+
+class _PulseDotState extends State<_PulseDot> with SingleTickerProviderStateMixin {
+  late final _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.maybeOf(context)?.disableAnimations ?? false) {
+      _pulse.stop();
+    } else if (!_pulse.isAnimating) {
+      _pulse.repeat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _pulse,
+        builder: (context, _) {
+          final t = _pulse.value;
+          return Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: AppColors.emerald600,
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(color: AppColors.emerald500.withValues(alpha: 0.45 * (1 - t)), spreadRadius: 5 * t),
+              ],
+            ),
+          );
+        },
+      );
 }
 
 class _WaitingCard extends StatelessWidget {

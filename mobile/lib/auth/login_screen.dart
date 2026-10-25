@@ -15,6 +15,7 @@ import '../shared/widgets/password_field.dart';
 import '../shared/widgets/primary_button.dart';
 import '../shared/widgets/lucide_icons.dart';
 import '../shared/widgets/role_selector.dart';
+import '../shared/widgets/shake.dart';
 
 /// Sign-in screen — Figma `auth/Login.tsx` (`screen === "login"`).
 ///
@@ -34,7 +35,19 @@ class _LoginScreenState extends State<LoginScreen> {
 
   SignUpRole _role = SignUpRole.owner;
   bool _loading = false;
+
+  /// Why sign-in failed (e.g. wrong password): shown in red under the password.
   String? _error;
+  int _shakes = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Typing again clears the red.
+    _password.addListener(() {
+      if (_error != null) setState(() => _error = null);
+    });
+  }
 
   @override
   void dispose() {
@@ -45,7 +58,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      setState(() => _shakes++);
+      return;
+    }
 
     final auth = context.read<AuthController>();
     auth.clearRoleError();
@@ -67,7 +83,13 @@ class _LoginScreenState extends State<LoginScreen> {
       // The router + `pendingRoleCheck` keep this screen visible until then.
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = authErrorMessage(error, context.read<AuthController>().language));
+      setState(() {
+        _error = authErrorMessage(
+          error,
+          context.read<AuthController>().language,
+        );
+        _shakes++;
+      });
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -88,20 +110,18 @@ class _LoginScreenState extends State<LoginScreen> {
     // Busy while our own sign-in call runs OR while AuthController is still
     // resolving/validating the account role.
     final busy = _loading || auth.pendingRoleCheck;
-    final bannerMessage = _error ?? auth.roleError;
+    // A wrong-role account (e.g. a caretaker signing in as Owner) still gets the banner.
+    final bannerMessage = auth.roleError;
 
     return AuthScaffold(
+      title: context.t('authWelcomeBack'),
+      subtitle: context.t('authSignInSubtitle'),
       aboutRole: _role,
       child: Form(
         key: _formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AuthHeader(
-              title: context.t('authWelcomeBack'),
-              subtitle: context.t('authSignInSubtitle'),
-            ),
-            const SizedBox(height: 24),
             if (bannerMessage != null) ...[
               AuthErrorBanner(message: bannerMessage),
               const SizedBox(height: 16),
@@ -120,7 +140,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 });
               },
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             AppTextField(
               label: context.t('emailLabel'),
               controller: _email,
@@ -129,31 +149,47 @@ class _LoginScreenState extends State<LoginScreen> {
               textInputAction: TextInputAction.next,
               autofillHints: const [AutofillHints.email],
               prefixIcon: Lucide.mail,
+              looksRight: (text) => text.contains('@') && text.contains('.'),
               enabled: !busy,
               validator: _validateEmail,
             ),
-            const SizedBox(height: 16),
-            PasswordField(
-              controller: _password,
-              enabled: !busy,
-              textInputAction: TextInputAction.done,
-              autofillHints: const [AutofillHints.password],
-              prefixIcon: Lucide.lock,
-              onFieldSubmitted: (_) => _submit(),
-              validator: (value) => (value == null || value.isEmpty)
-                  ? context.tRead('enterYourPassword')
-                  : null,
-              labelTrailing: _ForgotPasswordLink(
-                onTap: busy
-                    ? null
-                    : () {
-                        context.read<AuthController>().clearRoleError();
-                        setState(() => _error = null);
-                        context.push('/forgot-password');
-                      },
+            if (_role == SignUpRole.caretaker) ...[
+              const SizedBox(height: 5),
+              Text(
+                context.t('authCaretakerLoginHint'),
+                key: const Key('loginCaretakerEmailHint'),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: AppColors.emerald700,
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Shake(
+              trigger: _shakes,
+              child: PasswordField(
+                errorText: _error,
+                controller: _password,
+                enabled: !busy,
+                textInputAction: TextInputAction.done,
+                autofillHints: const [AutofillHints.password],
+                prefixIcon: Lucide.lock,
+                onFieldSubmitted: (_) => _submit(),
+                validator: (value) => (value == null || value.isEmpty)
+                    ? context.tRead('enterYourPassword')
+                    : null,
+                labelTrailing: _ForgotPasswordLink(
+                  onTap: busy
+                      ? null
+                      : () {
+                          context.read<AuthController>().clearRoleError();
+                          setState(() => _error = null);
+                          context.push('/forgot-password');
+                        },
+                ),
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
             PrimaryButton(
               label: context.t('authSignIn'),
               loading: busy,
@@ -184,8 +220,8 @@ class _ForgotPasswordLink extends StatelessWidget {
       child: Text(
         context.t('authForgotPassword'),
         style: const TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w500,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
           color: AppColors.emerald700,
         ),
       ),

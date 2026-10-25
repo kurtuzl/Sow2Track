@@ -1,16 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../i18n/t.dart';
-import '../shared/widgets/app_logo.dart';
 import '../shared/widgets/auth_scaffold.dart';
 import '../shared/widgets/farm_icon.dart';
+import '../shared/widgets/green_header.dart';
 import '../shared/widgets/health_icon.dart';
 import '../shared/widgets/lucide_icons.dart';
-import '../shared/widgets/pig_icons.dart';
 import '../shared/widgets/role_selector.dart';
 import '../shared/widgets/snack.dart';
 import '../shared/widgets/verify_email_banner.dart';
@@ -30,7 +30,11 @@ String welcomeFirstName(BuildContext context) {
 /// farm is ready". [onDone] gets where to go next ('/sow' for "Add my
 /// first sow"), or null for Home.
 class FirstRunScreen extends StatefulWidget {
-  const FirstRunScreen({super.key, required this.isOwner, required this.onDone});
+  const FirstRunScreen({
+    super.key,
+    required this.isOwner,
+    required this.onDone,
+  });
 
   final bool isOwner;
   final void Function(String? route) onDone;
@@ -75,17 +79,19 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) => widget.onDone(null));
       return const Scaffold(backgroundColor: AppColors.white);
     }
-    return OwnerWelcomeScreen(
-      onAddSow: () => widget.onDone('/sow'),
-      onLater: () => widget.onDone(null),
-    );
+    // Continue goes Home for now; the tour after sign-up comes later.
+    return OwnerWelcomeScreen(onContinue: () => widget.onDone(null));
   }
 }
 
 /// "Check your inbox" — the link was sent at sign-up. Same card as Web's
 /// "Check your email".
 class VerifyEmailScreen extends StatefulWidget {
-  const VerifyEmailScreen({super.key, required this.role, required this.onContinue});
+  const VerifyEmailScreen({
+    super.key,
+    required this.role,
+    required this.onContinue,
+  });
 
   final SignUpRole role;
   final VoidCallback onContinue;
@@ -131,7 +137,11 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
     if (ok) {
       widget.onContinue();
     } else {
-      showSnack(context, context.tRead('verifyEmailNotYet'), tone: SnackTone.info);
+      showSnack(
+        context,
+        context.tRead('verifyEmailNotYet'),
+        tone: SnackTone.info,
+      );
     }
   }
 
@@ -144,34 +154,30 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
       if (ok) _wait = _cooldown;
     });
     if (ok) _tick();
-    showSnack(context, context.tRead(ok ? 'verifyEmailSent' : 'verifyEmailTooSoon'), isError: !ok);
+    showSnack(
+      context,
+      context.tRead(ok ? 'verifyEmailSent' : 'verifyEmailTooSoon'),
+      isError: !ok,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final email = context.watch<AuthController>().user?.email ?? '';
     return AuthScaffold(
+      title: context.t('verifyTitle'),
+      subtitle: context.t('verifySentTo', {'email': email}),
+      icon: Lucide.mail,
       aboutRole: widget.role,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Center(child: AppLogo(size: 56, borderRadius: 16)),
-          const SizedBox(height: 14),
-          Text(
-            context.t('verifyTitle'),
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: AppColors.neutral900),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            context.t('verifySentTo', {'email': email}),
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 14, height: 1.4, color: AppColors.neutral600),
-          ),
-          const SizedBox(height: 20),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(color: AppColors.amber50, borderRadius: BorderRadius.circular(8)),
+            decoration: BoxDecoration(
+              color: AppColors.amber50,
+              borderRadius: BorderRadius.circular(8),
+            ),
             child: Text(
               context.t('verifySpam'),
               textAlign: TextAlign.center,
@@ -189,7 +195,11 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
             key: const Key('verifyResend'),
             onPressed: _busy || _wait > 0 ? null : _resend,
             icon: const LucideIcon(Lucide.rotateCcw, size: 16),
-            label: Text(_wait > 0 ? context.t('verifyResendIn', {'seconds': _wait}) : context.t('verifyEmailResend')),
+            label: Text(
+              _wait > 0
+                  ? context.t('verifyResendIn', {'seconds': _wait})
+                  : context.t('verifyEmailResend'),
+            ),
           ),
           const SizedBox(height: 8),
           TextButton(
@@ -209,123 +219,283 @@ class _VerifyEmailScreenState extends State<VerifyEmailScreen> {
   }
 }
 
-// ---- The green welcome screens ----
+// ---- The green welcome screens (same as the mockup) ----
 
-/// Emerald page with a faint pattern of the app's own icons (sow, farm shed,
-/// leaf, clipboard, syringe) at 12%, content centred.
-class _WelcomeBackdrop extends StatelessWidget {
-  const _WelcomeBackdrop({required this.children});
+/// The brand green with soft light and swaying leaves; the content rises in,
+/// one part after another, centred and fitting one screen.
+class _WelcomePage extends StatefulWidget {
+  const _WelcomePage({required this.children});
 
   final List<Widget> children;
 
-  // x, y (0–1 of the screen), size, tilt (degrees), which icon.
-  static const _pattern = <(double, double, double, double, int)>[
-    (0.05, 0.05, 40, -8, 0),
-    (0.77, 0.04, 30, 20, 2),
-    (0.85, 0.14, 36, 6, 1),
-    (0.09, 0.18, 28, -12, 3),
-    (0.64, 0.23, 24, -30, 2),
-    (0.02, 0.36, 30, 14, 4),
-    (0.86, 0.39, 34, 10, 0),
-    (0.03, 0.52, 26, 40, 2),
-    (0.87, 0.56, 30, -10, 1),
-    (0.03, 0.66, 30, 8, 3),
-    (0.86, 0.71, 38, -6, 0),
-    (0.10, 0.82, 30, -18, 2),
-    (0.51, 0.85, 26, -24, 4),
-    (0.28, 0.91, 32, 4, 1),
-    (0.77, 0.91, 28, 26, 2),
-    (0.05, 0.94, 30, 6, 0),
-  ];
+  @override
+  State<_WelcomePage> createState() => _WelcomePageState();
+}
+
+class _WelcomePageState extends State<_WelcomePage>
+    with SingleTickerProviderStateMixin {
+  late final _in = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1400),
+  )..forward();
+
+  @override
+  void dispose() {
+    _in.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final glyphs = [pigGlyph(PigIconKind.sow), farmGlyph, Lucide.leaf, Lucide.clipboardCheck, Lucide.syringe];
-    return Scaffold(
-      backgroundColor: AppColors.emerald700,
-      body: LayoutBuilder(
-        builder: (context, box) => Stack(
-          children: [
-            for (final p in _pattern)
-              Positioned(
-                left: p.$1 * box.maxWidth,
-                top: p.$2 * box.maxHeight,
-                child: Transform.rotate(
-                  angle: p.$4 * 3.14159265 / 180,
-                  child: LucideIcon(
-                    glyphs[p.$5],
-                    size: p.$3,
-                    strokeWidth: 1.5,
-                    color: AppColors.white.withValues(alpha: 0.12),
-                  ),
-                ),
-              ),
-            SafeArea(
-              child: CustomScrollView(
-                slivers: [
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 420),
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: children,
+    final count = widget.children.length;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: AppColors.emerald700,
+        body: DecoratedBox(
+          decoration: const BoxDecoration(gradient: authHeaderGreen),
+          child: Stack(
+            children: [
+              const Positioned.fill(child: GreenHeaderLeaves()),
+              SafeArea(
+                child: CustomScrollView(
+                  slivers: [
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 420),
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (var i = 0; i < count; i++)
+                                  _RiseFrom(
+                                    animation: CurvedAnimation(
+                                      parent: _in,
+                                      curve: Interval(
+                                        0.25 + 0.5 * i / count,
+                                        (0.65 + 0.5 * i / count).clamp(0, 1),
+                                        curve: const Cubic(0.2, 0.8, 0.2, 1),
+                                      ),
+                                    ),
+                                    // The check ring plays its own entrance.
+                                    still: i == 0,
+                                    child: widget.children[i],
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// White check inside one soft green circle, title, subtitle.
-class _WelcomeTitle extends StatelessWidget {
+class _RiseFrom extends StatelessWidget {
+  const _RiseFrom({
+    required this.animation,
+    required this.child,
+    this.still = false,
+  });
+
+  final Animation<double> animation;
+  final Widget child;
+  final bool still;
+
+  @override
+  Widget build(BuildContext context) => still
+      ? child
+      : AnimatedBuilder(
+          animation: animation,
+          builder: (context, child) => Opacity(
+            opacity: animation.value,
+            child: Transform.translate(
+              offset: Offset(0, 14 * (1 - animation.value)),
+              child: child,
+            ),
+          ),
+          child: child,
+        );
+}
+
+/// The ring draws itself, a white dot pops in with a check, then two soft
+/// rings ripple out; title and the line under it.
+class _WelcomeTitle extends StatefulWidget {
   const _WelcomeTitle({required this.title, required this.subtitle});
 
   final String title;
   final String subtitle;
 
   @override
-  Widget build(BuildContext context) => Column(
-        children: [
-          Container(
-            width: 92,
-            height: 92,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(color: AppColors.emerald600, shape: BoxShape.circle),
-            child: Container(
-              width: 60,
-              height: 60,
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(
-                color: AppColors.white,
-                shape: BoxShape.circle,
-                boxShadow: [BoxShadow(color: Color(0x40022C22), blurRadius: 18, offset: Offset(0, 6))],
+  State<_WelcomeTitle> createState() => _WelcomeTitleState();
+}
+
+class _WelcomeTitleState extends State<_WelcomeTitle>
+    with SingleTickerProviderStateMixin {
+  late final _play = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 2200),
+  )..forward();
+
+  @override
+  void dispose() {
+    _play.dispose();
+    super.dispose();
+  }
+
+  Animation<double> _part(
+    double from,
+    double to, [
+    Curve curve = Curves.easeOut,
+  ]) => CurvedAnimation(
+    parent: _play,
+    curve: Interval(from, to, curve: curve),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final arc = _part(0.05, 0.4, const Cubic(0.2, 0.8, 0.2, 1));
+    final dot = _part(0.25, 0.45, Curves.easeOutBack);
+    final halo1 = _part(0.45, 1);
+    final halo2 = _part(0.6, 1);
+    final words = _part(0.15, 0.45);
+    Widget halo(Animation<double> a) => AnimatedBuilder(
+      animation: a,
+      builder: (context, _) => Transform.scale(
+        scale: 1 + 0.8 * a.value,
+        child: Container(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: AppColors.white.withValues(
+                alpha: a.value == 0 ? 0 : 0.8 * (1 - a.value),
               ),
-              child: const LucideIcon(Lucide.check, size: 28, color: AppColors.emerald600, strokeWidth: 3),
+              width: 1.5,
             ),
           ),
-          const SizedBox(height: 14),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -0.3, color: AppColors.white),
+        ),
+      ),
+    );
+    return Column(
+      children: [
+        SizedBox.square(
+          dimension: 72,
+          child: Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              Positioned.fill(child: halo(halo1)),
+              Positioned.fill(child: halo(halo2)),
+              Positioned.fill(
+                child: AnimatedBuilder(
+                  animation: arc,
+                  builder: (context, _) =>
+                      CustomPaint(painter: _RingArcPainter(arc.value)),
+                ),
+              ),
+              AnimatedBuilder(
+                animation: dot,
+                builder: (context, child) => Opacity(
+                  opacity: dot.value.clamp(0.0, 1.0),
+                  child: Transform.scale(
+                    scale: 0.4 + 0.6 * dot.value,
+                    child: child,
+                  ),
+                ),
+                child: Container(
+                  width: 52,
+                  height: 52,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    color: AppColors.white,
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Color(0x40022C22),
+                        blurRadius: 18,
+                        offset: Offset(0, 6),
+                      ),
+                    ],
+                  ),
+                  child: const LucideIcon(
+                    Lucide.check,
+                    size: 26,
+                    color: AppColors.emerald700,
+                    strokeWidth: 3,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 6),
-          Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, color: AppColors.emerald100)),
-        ],
-      );
+        ),
+        const SizedBox(height: 12),
+        FadeTransition(
+          opacity: words,
+          child: Column(
+            children: [
+              Text(
+                widget.title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.3,
+                  color: AppColors.white,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                widget.subtitle,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.35,
+                  color: AppColors.white.withValues(alpha: 0.85),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RingArcPainter extends CustomPainter {
+  _RingArcPainter(this.t);
+
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final track = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..color = AppColors.white.withValues(alpha: 0.2);
+    canvas.drawArc(rect.deflate(1.5), 0, 6.2832, false, track);
+    if (t <= 0) return;
+    final arc = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round
+      ..color = AppColors.white;
+    canvas.drawArc(rect.deflate(1.5), -1.5708, 6.2832 * t, false, arc);
+  }
+
+  @override
+  bool shouldRepaint(_RingArcPainter old) => old.t != t;
 }
 
 /// See-through farm card: shed, farm name, one line, role chip.
@@ -338,145 +508,301 @@ class _FarmCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: AppColors.white.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.white.withValues(alpha: 0.22)),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(color: AppColors.white, borderRadius: BorderRadius.circular(11)),
-              child: const LucideIcon(farmGlyph, size: 22, color: AppColors.emerald600),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(farm,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.white)),
-                  Text(line, style: const TextStyle(fontSize: 12.5, color: AppColors.emerald100)),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(color: AppColors.white, borderRadius: BorderRadius.circular(999)),
-              child: Text(role, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.emerald700)),
-            ),
-          ],
-        ),
-      );
-}
-
-/// White card with grouped rows (a heading per group).
-class _ListCard extends StatelessWidget {
-  const _ListCard({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: const [BoxShadow(color: Color(0x66022C22), blurRadius: 28, offset: Offset(0, 12), spreadRadius: -14)],
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
-      );
-}
-
-class _ListHead extends StatelessWidget {
-  const _ListHead(this.text, {this.green = false, this.first = false});
-
-  final String text;
-  final bool green;
-  final bool first;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        decoration: BoxDecoration(
-          color: AppColors.neutral50,
-          border: first ? null : const Border(top: BorderSide(color: AppColors.neutral100)),
-        ),
-        padding: const EdgeInsets.fromLTRB(14, 9, 14, 7),
-        child: Text(
-          text.toUpperCase(),
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.6,
-            color: green ? AppColors.emerald700 : AppColors.neutral600,
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    decoration: BoxDecoration(
+      color: AppColors.white.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: AppColors.white.withValues(alpha: 0.22)),
+    ),
+    child: Row(
+      children: [
+        Container(
+          width: 36,
+          height: 36,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: const LucideIcon(
+            farmGlyph,
+            size: 20,
+            color: AppColors.emerald600,
           ),
         ),
-      );
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                farm,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.white,
+                ),
+              ),
+              Text(
+                line,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.emerald100,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            role,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.emerald700,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
-class _ListRow extends StatelessWidget {
-  const _ListRow({required this.icon, required this.title, required this.text, this.muted = false, this.trailing});
+/// One welcome tile: icon, name (always two lines' room, so a row lines up), one short line.
+class WelcomeTile {
+  const WelcomeTile(this.icon, this.name, this.line);
 
   final LucideGlyph icon;
-  final String title;
-  final String text;
-  final bool muted;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.neutral100))),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        child: Row(
-          children: [
-            Container(
-              width: 30,
-              height: 30,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: muted ? AppColors.neutral100 : AppColors.emerald50,
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: LucideIcon(icon, size: 16, color: muted ? AppColors.neutral600 : AppColors.emerald600),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral900)),
-                  Text(text, style: const TextStyle(fontSize: 12, color: AppColors.neutral600)),
-                ],
-              ),
-            ),
-            if (trailing != null) ...[const SizedBox(width: 8), trailing!],
-          ],
-        ),
-      );
+  final String name;
+  final String line;
 }
 
-class _StepNumber extends StatelessWidget {
-  const _StepNumber(this.n);
+/// The light mint card: two groups of three white tiles (green, then blue),
+/// and a green bell strip at the bottom.
+class WelcomeTileCard extends StatelessWidget {
+  const WelcomeTileCard({
+    super.key,
+    required this.green,
+    required this.greenTiles,
+    required this.blue,
+    required this.blueTiles,
+    this.bell,
+    this.flat = false,
+  });
 
-  final int n;
+  final String green;
+  final List<WelcomeTile> greenTiles;
+  final String blue;
+  final List<WelcomeTile> blueTiles;
+
+  /// The green bell strip at the bottom (none when null).
+  final String? bell;
+
+  /// Inside a sheet: no card edge or shadow, just the mint area.
+  final bool flat;
+
+  Widget _group(String title, List<WelcomeTile> tiles, bool isBlue) {
+    final ink = isBlue ? AppColors.blue700 : AppColors.emerald700;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 2, bottom: 7),
+          child: Row(
+            children: [
+              Container(
+                width: 13,
+                height: 13,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: isBlue ? AppColors.blue100 : AppColors.emerald100,
+                  shape: BoxShape.circle,
+                ),
+                child: Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: isBlue ? AppColors.blue500 : AppColors.emerald500,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  title.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.5,
+                    color: ink,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (var i = 0; i < tiles.length; i++) ...[
+                if (i > 0) const SizedBox(width: 7),
+                Expanded(child: _tile(tiles[i], isBlue)),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _tile(WelcomeTile tile, bool isBlue) => Container(
+    padding: const EdgeInsets.fromLTRB(5, 10, 5, 9),
+    decoration: BoxDecoration(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(
+        color: isBlue ? AppColors.blue200 : AppColors.emerald200,
+      ),
+      boxShadow: [
+        BoxShadow(
+          color: (isBlue ? AppColors.blue600 : AppColors.emerald700).withValues(
+            alpha: 0.12,
+          ),
+          blurRadius: 6,
+          offset: const Offset(0, 2),
+          spreadRadius: -3,
+        ),
+      ],
+    ),
+    child: Column(
+      children: [
+        Container(
+          width: 30,
+          height: 30,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: isBlue ? AppColors.blue50 : AppColors.emerald50,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: LucideIcon(
+            tile.icon,
+            size: 16,
+            color: isBlue ? AppColors.blue600 : AppColors.emerald600,
+          ),
+        ),
+        const SizedBox(height: 5),
+        SizedBox(
+          height: 30,
+          child: Center(
+            child: Text(
+              tile.name,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11.5,
+                height: 1.2,
+                fontWeight: FontWeight.w700,
+                color: AppColors.neutral900,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          tile.line,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 10,
+            height: 1.3,
+            color: AppColors.neutral600,
+          ),
+        ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => Container(
-        width: 22,
-        height: 22,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: AppColors.emerald200, width: 1.5),
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      color: const Color(0xFFF1FAF5),
+      borderRadius: flat ? null : BorderRadius.circular(18),
+      boxShadow: flat
+          ? null
+          : const [
+              BoxShadow(
+                color: Color(0x66022C22),
+                blurRadius: 28,
+                offset: Offset(0, 12),
+                spreadRadius: -14,
+              ),
+            ],
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _group(green, greenTiles, false),
+              const SizedBox(height: 12),
+              _group(blue, blueTiles, true),
+            ],
+          ),
         ),
-        child: Text('$n', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.emerald700)),
-      );
+        if (bell != null)
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+            decoration: const BoxDecoration(
+              color: AppColors.emerald50,
+              border: Border(top: BorderSide(color: AppColors.emerald100)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 22,
+                  height: 22,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    color: AppColors.emerald600,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const LucideIcon(
+                    Lucide.bell,
+                    size: 12,
+                    color: AppColors.white,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    bell!,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      height: 1.35,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.emerald800,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
 }
 
 /// White button with green text (on the green page).
@@ -488,91 +814,96 @@ class _WhiteButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ElevatedButton(
-        onPressed: onPressed,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.white,
-          foregroundColor: AppColors.emerald700,
-          minimumSize: const Size.fromHeight(50),
-          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+    onPressed: onPressed,
+    style: ElevatedButton.styleFrom(
+      backgroundColor: AppColors.white,
+      foregroundColor: AppColors.emerald700,
+      minimumSize: const Size.fromHeight(50),
+      textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label),
+        const SizedBox(width: 8),
+        const LucideIcon(
+          Lucide.arrowRight,
+          size: 18,
+          color: AppColors.emerald700,
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(label),
-            const SizedBox(width: 8),
-            const LucideIcon(Lucide.arrowRight, size: 18, color: AppColors.emerald700),
-          ],
-        ),
-      );
+      ],
+    ),
+  );
 }
 
-/// Owner, right after sign-up: "Your farm is ready".
+/// Owner, right after sign-up: "Your farm is ready" — what an owner can do
+/// in the app (the tour, coming later, teaches the steps).
 class OwnerWelcomeScreen extends StatelessWidget {
-  const OwnerWelcomeScreen({super.key, required this.onAddSow, required this.onLater});
+  const OwnerWelcomeScreen({super.key, required this.onContinue});
 
-  final VoidCallback onAddSow;
-  final VoidCallback onLater;
+  final VoidCallback onContinue;
 
   @override
   Widget build(BuildContext context) {
     final farm = context.watch<FarmController?>()?.currentFarm?.name;
     final first = welcomeFirstName(context);
-    return _WelcomeBackdrop(
+    return _WelcomePage(
       children: [
         _WelcomeTitle(
           title: context.t('owTitle', {'name': first}).replaceAll(', !', '!'),
-          subtitle: context.t('owSub'),
+          subtitle: context.t('wcNextTour'),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
         _FarmCard(
           farm: (farm == null || farm.trim().isEmpty) ? 'Main Farm' : farm,
           line: context.t('owCreatedToday'),
           role: context.t('authRoleOwner'),
         ),
-        const SizedBox(height: 14),
-        _ListCard(
-          children: [
-            _ListHead(context.t('owStartHere'), green: true, first: true),
-            _ListRow(
-                icon: Lucide.piggyBank,
-                title: context.t('owStep1'),
-                text: context.t('owStep1Desc'),
-                trailing: const _StepNumber(1)),
-            _ListRow(
-                icon: Lucide.house, title: context.t('owStep2'), text: context.t('owStep2Desc'), trailing: const _StepNumber(2)),
-            _ListRow(
-                icon: Lucide.syringe,
-                title: context.t('owStep3'),
-                text: context.t('owStep3Desc'),
-                trailing: const _StepNumber(3)),
-            _ListRow(
-              icon: Lucide.users,
-              title: context.t('owInvite'),
-              text: context.t('owInviteDesc'),
-              trailing: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(color: AppColors.neutral100, borderRadius: BorderRadius.circular(999)),
-                child: Text(context.t('owOptional'),
-                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.neutral600)),
-              ),
+        const SizedBox(height: 10),
+        WelcomeTileCard(
+          green: context.t('wcOwnerGroupSows'),
+          greenTiles: [
+            WelcomeTile(
+              Lucide.piggyBank,
+              context.t('navSowBoarManagement'),
+              context.t('navDescSowsBoars'),
             ),
-            _ListHead(context.t('owRest')),
-            _ListRow(icon: Lucide.clipboardCheck, title: context.t('owAuto1'), text: context.t('owAuto1Desc'), muted: true),
-            _ListRow(icon: Lucide.calendar, title: context.t('owAuto2'), text: context.t('owAuto2Desc'), muted: true),
-            _ListRow(
-                icon: pigGlyph(PigIconKind.sowWithPiglet),
-                title: context.t('owAuto3'),
-                text: context.t('owAuto3Desc'),
-                muted: true),
+            WelcomeTile(
+              farmGlyph,
+              context.t('navHome'),
+              context.t('navDescBreeding'),
+            ),
+            WelcomeTile(
+              healthGlyph,
+              context.t('healthPageTitle'),
+              context.t('navDescHealth'),
+            ),
           ],
+          blue: context.t('wcOwnerGroupWork'),
+          blueTiles: [
+            WelcomeTile(
+              Lucide.syringe,
+              context.t('navCare'),
+              context.t('navDescCare'),
+            ),
+            WelcomeTile(
+              Lucide.squareCheckBig,
+              context.t('navTasks'),
+              context.t('navDescTasks'),
+            ),
+            WelcomeTile(
+              Lucide.users,
+              context.t('navCaretaker'),
+              context.t('navDescCaretaker'),
+            ),
+          ],
+          bell: context.t('wcOwnerBell'),
         ),
-        const SizedBox(height: 18),
-        _WhiteButton(key: const Key('ownerWelcomeAddSow'), label: context.t('owAddFirstSow'), onPressed: onAddSow),
-        TextButton(
-          key: const Key('ownerWelcomeLater'),
-          onPressed: onLater,
-          style: TextButton.styleFrom(foregroundColor: AppColors.emerald100),
-          child: Text(context.t('owLater')),
+        const SizedBox(height: 14),
+        _WhiteButton(
+          key: const Key('ownerWelcomeContinue'),
+          label: context.t('wcContinue'),
+          onPressed: onContinue,
         ),
       ],
     );
@@ -581,7 +912,11 @@ class OwnerWelcomeScreen extends StatelessWidget {
 
 /// Caretaker, right after accepting an invite: "Welcome to the team".
 class CaretakerJoinedScreen extends StatelessWidget {
-  const CaretakerJoinedScreen({super.key, required this.farmName, required this.ownerName});
+  const CaretakerJoinedScreen({
+    super.key,
+    required this.farmName,
+    required this.ownerName,
+  });
 
   final String farmName;
   final String ownerName;
@@ -589,40 +924,66 @@ class CaretakerJoinedScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final first = welcomeFirstName(context);
-    return _WelcomeBackdrop(
+    final owner = ownerName.trim().split(RegExp(r'\s+')).first;
+    return _WelcomePage(
       children: [
         _WelcomeTitle(
-          title: context.t('joinedTitle', {'name': first}).replaceAll(', !', '!'),
-          subtitle: context.t('joinedSub', {'farm': farmName}),
+          title: context
+              .t('joinedTitle', {'name': first})
+              .replaceAll(', !', '!'),
+          subtitle:
+              '${context.t('joinedSub', {'farm': farmName})} ${context.t('wcNextTour')}',
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 14),
         _FarmCard(
           farm: farmName,
           line: context.t('joinedOwnerLine', {'name': ownerName}),
           role: context.t('authRoleCaretaker'),
         ),
-        const SizedBox(height: 14),
-        _ListCard(
-          children: [
-            _ListHead(context.t('joinedCanNow'), green: true, first: true),
-            _ListRow(icon: Lucide.clipboardCheck, title: context.t('joinedHeat'), text: context.t('joinedAnySow')),
-            _ListRow(icon: healthGlyph, title: context.t('healthPageTitle'), text: context.t('joinedAnySow')),
-            _ListRow(icon: Lucide.piggyBank, title: context.t('navSowManagement'), text: context.t('navDescFarmSows')),
-            _ListHead(context.t('joinedWhenGiven')),
-            _ListRow(icon: Lucide.syringe, title: context.t('navCare'), text: context.t('joinedCareDesc'), muted: true),
-            _ListRow(
-                icon: pigGlyph(PigIconKind.sowWithPiglet),
-                title: context.t('joinedFarrow'),
-                text: context.t('aboutCtFarrowDo'),
-                muted: true),
-            _ListRow(
-                icon: Lucide.squareCheckBig, title: context.t('navTasks'), text: context.t('aboutCtTaskDo'), muted: true),
+        const SizedBox(height: 10),
+        WelcomeTileCard(
+          green: context.t('wcCtAnytime'),
+          greenTiles: [
+            WelcomeTile(
+              Lucide.clipboardCheck,
+              context.t('joinedHeat'),
+              context.t('wcCtHeat'),
+            ),
+            WelcomeTile(
+              healthGlyph,
+              context.t('healthPageTitle'),
+              context.t('wcCtHealth'),
+            ),
+            WelcomeTile(
+              Lucide.piggyBank,
+              context.t('wcCtSowsTitle'),
+              context.t('wcCtSows'),
+            ),
           ],
+          blue: context.t('wcCtGiven', {'name': owner}),
+          blueTiles: [
+            WelcomeTile(
+              Lucide.syringe,
+              context.t('navCare'),
+              context.t('wcCtCare'),
+            ),
+            WelcomeTile(
+              farmGlyph,
+              context.t('joinedFarrow'),
+              context.t('wcCtFarrow'),
+            ),
+            WelcomeTile(
+              Lucide.squareCheckBig,
+              context.t('navTasks'),
+              context.t('wcCtTasks'),
+            ),
+          ],
+          bell: context.t('wcCtBell', {'name': owner}),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 14),
         _WhiteButton(
           key: const Key('caretakerJoinedHome'),
-          label: context.t('joinedGoHome'),
+          label: context.t('wcContinue'),
           onPressed: () => Navigator.of(context).maybePop(),
         ),
       ],

@@ -74,11 +74,13 @@ void main() {
     await _pump(tester, const SignUpScreen());
     expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('roleCard-owner')), findsOneWidget);
-    expect(find.text('Features'), findsOneWidget);
+    expect(find.byKey(const Key('aboutLink')), findsOneWidget);
     expect(find.byKey(const Key('signupAddPhone')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('roleCard-caretaker')));
-    await tester.pump();
+    // Farm name and Add a phone slide away.
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.byKey(const Key('signupCaretakerEmailHint')), findsOneWidget);
     expect(find.byKey(const Key('signupAddPhone')), findsNothing);
     expect(tester.takeException(), isNull);
@@ -105,7 +107,7 @@ void main() {
     await tester.tap(find.byKey(const Key('aboutRole-owner')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('aboutFeaturesOwner')), findsOneWidget);
-    expect(find.text('Dashboard and Sow Analytics are on the website.'), findsOneWidget);
+    expect(find.text('The website also has a Dashboard (farm summary) and Sow Analytics (charts and reports).'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('aboutTab-2')));
     await tester.pumpAndSettle();
@@ -129,9 +131,9 @@ void main() {
     expect(find.byKey(const Key('verifyResend')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await _pump(tester, OwnerWelcomeScreen(onAddSow: () {}, onLater: () {}));
-    expect(find.text('Start here'.toUpperCase()), findsOneWidget);
-    expect(find.byKey(const Key('ownerWelcomeAddSow')), findsOneWidget);
+    await _pump(tester, OwnerWelcomeScreen(onContinue: () {}));
+    expect(find.text('Keep track of your sows'.toUpperCase()), findsOneWidget);
+    expect(find.byKey(const Key('ownerWelcomeContinue')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await _pump(tester, const CaretakerJoinedScreen(farmName: 'Demo Farm', ownerName: 'Ramon Dela Cruz'));

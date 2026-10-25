@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../core/motion.dart';
 
 import '../../core/app_colors.dart';
@@ -22,6 +23,7 @@ Future<DeleteChoice> showDeleteWithCodeDialog(
   List<String> notes = const [],
   required String hint,
   bool canArchiveInstead = false,
+
   /// Another "instead" (e.g. "Pregnancy lost instead") — same amber button.
   String? insteadLabel,
   LucideGlyph insteadIcon = Lucide.archive,
@@ -140,7 +142,8 @@ class _DeleteWithCodeDialogState extends State<_DeleteWithCodeDialog> {
                                 color: AppColors.neutral900,
                               ),
                             ),
-                            if (widget.summary.isNotEmpty) DeleteSummary(lines: widget.summary),
+                            if (widget.summary.isNotEmpty)
+                              DeleteSummary(lines: widget.summary),
                             if (widget.intro != null) ...[
                               const SizedBox(height: 4),
                               Text(
@@ -173,7 +176,11 @@ class _DeleteWithCodeDialogState extends State<_DeleteWithCodeDialog> {
                     const SizedBox(height: 12),
                     Container(
                       // One key per note (two notes with one key crashed the list).
-                      key: Key(note == widget.notes.first ? 'deleteNote' : 'deleteNote-${widget.notes.indexOf(note)}'),
+                      key: Key(
+                        note == widget.notes.first
+                            ? 'deleteNote'
+                            : 'deleteNote-${widget.notes.indexOf(note)}',
+                      ),
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: AppColors.amber50,
@@ -319,7 +326,9 @@ class _DeleteWithCodeDialogState extends State<_DeleteWithCodeDialog> {
                       side: const BorderSide(color: AppColors.amber200),
                     ),
                     icon: LucideIcon(widget.insteadIcon, size: 16),
-                    label: Text(widget.insteadLabel ?? context.t('archiveInstead')),
+                    label: Text(
+                      widget.insteadLabel ?? context.t('archiveInstead'),
+                    ),
                   ),
                 ],
               ],

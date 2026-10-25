@@ -10,7 +10,6 @@ import '../core/auth_error_messages.dart';
 import '../i18n/t.dart';
 import '../services/user_api.dart';
 import '../state/auth_controller.dart';
-import '../shared/widgets/auth_common.dart';
 import '../shared/widgets/auth_error_banner.dart';
 import '../shared/widgets/auth_scaffold.dart';
 import '../shared/widgets/app_text_field.dart';
@@ -50,7 +49,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     super.dispose();
   }
 
-  void _backToSignIn() => context.go('/login');
+  void _backToSignIn() =>
+      context.canPop() ? context.pop() : context.go('/login');
 
   void _startCooldown() {
     _cooldownTimer?.cancel();
@@ -81,17 +81,21 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     final language = context.read<AuthController>().language;
     try {
       // Only a registered email gets a link: an unknown one is told so.
-      final status = await context.read<UserApi>().checkResetEmail(_email.text.trim());
+      final status = await context.read<UserApi>().checkResetEmail(
+        _email.text.trim(),
+      );
       if (!mounted) return;
       if (status == 'not-registered' || status == 'disabled') {
-        setState(() => _error = status == 'disabled'
-            ? context.tRead('aeDisabled', {'email': supportEmail})
-            : context.tRead('rcNotRegistered'));
+        setState(
+          () => _error = status == 'disabled'
+              ? context.tRead('aeDisabled', {'email': supportEmail})
+              : context.tRead('rcNotRegistered'),
+        );
         return;
       }
-      await context
-          .read<AuthController>()
-          .sendPasswordResetEmail(_email.text.trim());
+      await context.read<AuthController>().sendPasswordResetEmail(
+        _email.text.trim(),
+      );
       if (!mounted) return;
       setState(() => _sent = true);
       _startCooldown();
@@ -111,15 +115,19 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     setState(() => _resending = true);
     final language = context.read<AuthController>().language;
     try {
-      await context
-          .read<AuthController>()
-          .sendPasswordResetEmail(_email.text.trim());
+      await context.read<AuthController>().sendPasswordResetEmail(
+        _email.text.trim(),
+      );
       if (!mounted) return;
       showSnack(context, context.tRead('resetLinkResentMessage'));
       _startCooldown();
     } catch (error) {
       if (!mounted) return;
-      showSnack(context, resetPasswordErrorMessage(error, language), isError: true);
+      showSnack(
+        context,
+        resetPasswordErrorMessage(error, language),
+        isError: true,
+      );
     } finally {
       if (mounted) setState(() => _resending = false);
     }
@@ -147,17 +155,17 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
     }
 
     return AuthScaffold(
+      title: context.t('authResetPassword'),
+      subtitle: context.t('resetPasswordSub'),
+      icon: Lucide.mail,
+      backLabel: context.t('authSignIn'),
+      onBack: _loading ? null : _backToSignIn,
+      bottom: const LoginHelpLink(),
       child: Form(
         key: _formKey,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            AuthHeader(
-              title: context.t('authResetPassword'),
-              subtitle: context.t('resetPasswordEmailInstructions'),
-              leading: const _MailBadge(size: 68, iconSize: 30, circle: false),
-            ),
-            const SizedBox(height: 24),
             if (_error != null) ...[
               AuthErrorBanner(message: _error!),
               const SizedBox(height: 16),
@@ -170,20 +178,17 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
               textInputAction: TextInputAction.done,
               autofillHints: const [AutofillHints.email],
               prefixIcon: Lucide.mail,
+              looksRight: (text) => text.contains('@') && text.contains('.'),
               enabled: !_loading,
               onFieldSubmitted: (_) => _submit(),
               validator: _validateEmail,
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 16),
             PrimaryButton(
               label: context.t('authSendResetLink'),
               loading: _loading,
               onPressed: _submit,
             ),
-            const SizedBox(height: 12),
-            BackToSignInLink(onTap: _loading ? null : _backToSignIn),
-            const SizedBox(height: 16),
-            const LoginHelpBox(),
           ],
         ),
       ),
@@ -212,92 +217,100 @@ class _SentView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final resendEnabled = !resending && cooldown == 0;
     final resendLabel = resending
         ? context.t('sendingEllipsis')
         : cooldown > 0
-            ? context.t('resendAvailableIn', {'seconds': '$cooldown'})
-            : context.t('resendResetLinkButton');
+        ? context.t('resendAvailableIn', {'seconds': '$cooldown'})
+        : context.t('resendResetLinkButton');
 
     return AuthScaffold(
+      title: context.t('checkYourEmailTitle'),
+      subtitle: context.t('resetSentShort'),
+      icon: Lucide.mail,
+      backLabel: context.t('authSignIn'),
+      onBack: onBack,
+      bottom: const LoginHelpLink(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          AuthHeader(
-            title: context.t('checkYourEmailTitle'),
-            subtitle: context.t('resetLinkSentTo', {'email': email}),
-            leading: const _MailBadge(size: 76, iconSize: 34, circle: true),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            key: const Key('resetCheckSpam'),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(color: AppColors.amber50, borderRadius: BorderRadius.circular(10)),
-            child: Text(
-              context.t('authCheckSpam'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, color: AppColors.amber800),
+          // Where it went, what to do, then Back to Sign in; resend is a quiet link.
+          const SizedBox(height: 8),
+          Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.emerald50,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                email,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.emerald700,
+                ),
+              ),
             ),
           ),
-          const SizedBox(height: 20),
-          OutlinedButton.icon(
-            onPressed: resendEnabled ? onResend : null,
-            icon: resending
-                ? const SizedBox(
-                    width: 16,
-                    height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const LucideIcon(Lucide.rotateCcw, size: 18),
-            label: Text(resendLabel),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.neutral700,
-              disabledForegroundColor: AppColors.neutral400,
-              side: BorderSide(
-                color: resendEnabled ? AppColors.neutral300 : AppColors.neutral200,
-              ),
-              minimumSize: const Size.fromHeight(48),
+          const SizedBox(height: 10),
+          Text(
+            context.t('resetSentBody'),
+            key: const Key('resetCheckSpam'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12,
+              height: 1.5,
+              color: AppColors.neutral600,
             ),
           ),
           const SizedBox(height: 16),
           PrimaryButton(label: context.t('backToSignIn'), onPressed: onBack),
-          const SizedBox(height: 20),
-          const LoginHelpBox(),
+          const SizedBox(height: 6),
+          Center(
+            child: cooldown > 0 || resending
+                ? Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      resendLabel,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.neutral500,
+                      ),
+                    ),
+                  )
+                : InkWell(
+                    onTap: onResend,
+                    borderRadius: BorderRadius.circular(6),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const LucideIcon(
+                            Lucide.rotateCcw,
+                            size: 14,
+                            color: AppColors.emerald700,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            resendLabel,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.emerald700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+          ),
         ],
-      ),
-    );
-  }
-}
-
-/// Emerald-100 badge with a Mail glyph — square (`rounded-2xl`) on the form
-/// screen, circular on the confirmation screen.
-class _MailBadge extends StatelessWidget {
-  const _MailBadge({
-    required this.size,
-    required this.iconSize,
-    required this.circle,
-  });
-
-  final double size;
-  final double iconSize;
-  final bool circle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          color: AppColors.emerald100,
-          shape: circle ? BoxShape.circle : BoxShape.rectangle,
-          borderRadius: circle ? null : BorderRadius.circular(16),
-        ),
-        child: LucideIcon(
-          Lucide.mail,
-          size: iconSize,
-          color: AppColors.emerald600,
-        ),
       ),
     );
   }

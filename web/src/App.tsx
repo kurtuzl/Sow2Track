@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, type RouteObject } from 'react-router-dom'
 import { AppLayout } from './components/layout/AppLayout'
 import { ProtectedRoute } from './components/ProtectedRoute'
 import { PublicOnlyRoute } from './components/PublicOnlyRoute'
@@ -10,6 +10,8 @@ import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage'
 import { AccountRulesPage } from './pages/auth/AccountRulesPage'
 import { LoginPage } from './pages/auth/LoginPage'
 import { SignUpPage } from './pages/auth/SignUpPage'
+import { FarmReadyPage } from './pages/auth/FarmReadyPage'
+import { AuthStage } from './components/auth/AuthStage'
 import { DashboardPage } from './pages/dashboard/DashboardPage'
 import { SowAnalyticsPage } from './pages/analytics/SowAnalyticsPage'
 import { GestationPage } from './pages/gestation/GestationPage'
@@ -23,27 +25,44 @@ import { CarePage } from './pages/care/CarePage'
 import { CaretakersPage } from './pages/caretakers/CaretakersPage'
 import { SettingsPage } from './pages/settings/SettingsPage'
 
+// The login screens: AuthStage slides their cards from one to the next.
+const AUTH_ROUTES: RouteObject[] = [
+  {
+    path: '/login',
+    element: (
+      <PublicOnlyRoute>
+        <LoginPage />
+      </PublicOnlyRoute>
+    ),
+  },
+  {
+    path: '/signup',
+    element: (
+      <PublicOnlyRoute>
+        <SignUpPage />
+      </PublicOnlyRoute>
+    ),
+  },
+  { path: '/forgot-password', element: <ForgotPasswordPage /> },
+  { path: '/account-rules', element: <AccountRulesPage /> },
+]
+
 export default function App() {
   return (
     <Routes>
+      <Route element={<AuthStage routes={AUTH_ROUTES} />}>
+        {AUTH_ROUTES.map((route) => (
+          <Route key={route.path} path={route.path} element={null} />
+        ))}
+      </Route>
       <Route
-        path="/login"
+        path="/welcome"
         element={
-          <PublicOnlyRoute>
-            <LoginPage />
-          </PublicOnlyRoute>
+          <ProtectedRoute>
+            <FarmReadyPage />
+          </ProtectedRoute>
         }
       />
-      <Route
-        path="/signup"
-        element={
-          <PublicOnlyRoute>
-            <SignUpPage />
-          </PublicOnlyRoute>
-        }
-      />
-      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-      <Route path="/account-rules" element={<AccountRulesPage />} />
 
       <Route
         element={

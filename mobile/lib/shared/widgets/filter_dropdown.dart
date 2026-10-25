@@ -33,8 +33,11 @@ class FilterDropdown<T> extends StatelessWidget {
           value: value,
           isExpanded: true,
           borderRadius: BorderRadius.circular(12),
-          icon: const LucideIcon(Lucide.chevronDown,
-              size: 20, color: AppColors.neutral400),
+          icon: const LucideIcon(
+            Lucide.chevronDown,
+            size: 20,
+            color: AppColors.neutral400,
+          ),
           padding: const EdgeInsets.symmetric(vertical: 12),
           style: const TextStyle(
             fontSize: 14,

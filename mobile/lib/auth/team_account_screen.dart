@@ -25,7 +25,10 @@ class TeamAccountScreen extends StatelessWidget {
                 Text(
                   context.t('teamAccountTitle'),
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Text(

@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_colors.dart';
+import '../core/motion.dart';
 import '../i18n/t.dart';
+import '../shared/widgets/auth_scaffold.dart';
 import '../shared/widgets/lucide_icons.dart';
+import '../shared/widgets/phone_scale.dart';
 
 /// Where people reach the Sow2Track team when they can't get back in on
 /// their own. The team answers from this inbox and fixes accounts on the
@@ -26,93 +29,406 @@ bool isPhoneNumber(String value) {
   return digits >= 7 && digits <= 15;
 }
 
-/// "Still can't get in?" — who helps whom: the Owner helps their caretaker;
-/// the Sow2Track team helps an Owner (after calling their saved phone).
-class LoginHelpBox extends StatelessWidget {
-  const LoginHelpBox({super.key});
+/// "Can't get in? Get help" — under the Reset screens; opens the help sheet.
+class LoginHelpLink extends StatelessWidget {
+  const LoginHelpLink({super.key});
+
+  @override
+  Widget build(BuildContext context) => Center(
+    child: AuthBottomLink(
+      key: const Key('loginHelp'),
+      icon: Lucide.lifeBuoy,
+      label: context.t('loginHelpLink'),
+      onTap: () => showLoginHelpSheet(context),
+    ),
+  );
+}
+
+/// The help sheet: what happened → what a caretaker or the owner does, the
+/// team's email and phone (with Copy), and the account rules. Same as Web's.
+Future<void> showLoginHelpSheet(BuildContext context) {
+  return showModalBottomSheet<void>(
+    context: context,
+    sheetAnimationStyle: sheetAnimation,
+    isScrollControlled: true,
+    backgroundColor: AppColors.white,
+    barrierColor: Colors.black.withValues(alpha: 0.4),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (sheetContext) => ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(sheetContext).size.height * 0.9,
+      ),
+      // Same size as the mockup's sheet, like the login screens.
+      child: const PhoneScale(child: _LoginHelpSheet()),
+    ),
+  );
+}
+
+class _LoginHelpSheet extends StatelessWidget {
+  const _LoginHelpSheet();
 
   @override
   Widget build(BuildContext context) {
-    const body = TextStyle(fontSize: 13, height: 1.4, color: AppColors.neutral700);
-    return Container(
-      key: const Key('loginHelp'),
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-      decoration: BoxDecoration(
-        color: AppColors.neutral50,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.neutral200),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const LucideIcon(Lucide.lifeBuoy, size: 16, color: AppColors.emerald600),
-              const SizedBox(width: 6),
-              Text(
-                context.t('loginHelpTitle'),
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral900),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          _Bullet(child: Text(context.t('loginHelpCaretaker'), style: body)),
-          const SizedBox(height: 6),
-          _Bullet(child: Text(context.t('loginHelpOwner', {'email': supportEmail}), style: body)),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              key: const Key('copySupportEmail'),
-              onPressed: () {
-                Clipboard.setData(const ClipboardData(text: supportEmail));
-                ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                  SnackBar(content: Text(context.tRead('loginHelpEmailCopied'))),
-                );
-              },
-              icon: const LucideIcon(Lucide.copy, size: 14, color: AppColors.emerald700),
-              label: const Text(
-                supportEmail,
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.emerald700),
-              ),
-              style: TextButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                minimumSize: const Size(0, 32),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.neutral200,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            context.t('loginHelpLimit'),
-            style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.neutral500),
-          ),
-          const SizedBox(height: 2),
-          const AccountRulesLink(),
-        ],
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.emerald50,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const LucideIcon(
+                    Lucide.lifeBuoy,
+                    size: 20,
+                    color: AppColors.emerald600,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        context.t('loginHelpTitle'),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.neutral900,
+                        ),
+                      ),
+                      Text(
+                        context.t('loginHelpSub'),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.neutral500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Material(
+                  color: AppColors.neutral100,
+                  borderRadius: BorderRadius.circular(10),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => Navigator.of(context).maybePop(),
+                    child: const SizedBox(
+                      width: 34,
+                      height: 34,
+                      child: Center(
+                        child: LucideIcon(
+                          Lucide.x,
+                          size: 17,
+                          color: AppColors.neutral600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.neutral100),
+              ),
+              child: Column(
+                children: [
+                  _Situation(
+                    icon: Lucide.mail,
+                    title: context.t('loginHelpNoEmailTitle'),
+                    children: [_HelpText(context.t('loginHelpNoEmail'))],
+                  ),
+                  const Divider(height: 1, color: AppColors.neutral100),
+                  _Situation(
+                    icon: Lucide.circleQuestionMark,
+                    title: context.t('loginHelpForgotEmailTitle'),
+                    children: [
+                      _ForRole(
+                        owner: false,
+                        text: context.t('loginHelpForgotEmailCaretaker'),
+                      ),
+                      _ForRole(
+                        owner: true,
+                        text: context.t('loginHelpForgotEmailOwner'),
+                      ),
+                    ],
+                  ),
+                  const Divider(height: 1, color: AppColors.neutral100),
+                  _Situation(
+                    icon: Lucide.lock,
+                    title: context.t('loginHelpLostEmailTitle'),
+                    children: [
+                      _ForRole(
+                        owner: false,
+                        text: context.t('loginHelpLostEmailCaretaker'),
+                      ),
+                      _ForRole(
+                        owner: true,
+                        text: context.t('loginHelpLostEmailOwner'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.only(left: 2, bottom: 6),
+              child: Text(
+                context.t('loginHelpTeam').toUpperCase(),
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.6,
+                  color: AppColors.neutral500,
+                ),
+              ),
+            ),
+            const _ContactChip(
+              key: Key('copySupportEmail'),
+              icon: Lucide.mail,
+              value: supportEmail,
+            ),
+            const SizedBox(height: 6),
+            const _ContactChip(
+              key: Key('copySupportPhone'),
+              icon: Lucide.phone,
+              value: supportPhone,
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 5,
+              children: [
+                const LucideIcon(
+                  Lucide.shieldCheck,
+                  size: 14,
+                  color: AppColors.emerald600,
+                ),
+                Text(
+                  context.t('loginHelpNeverPassword'),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.neutral500,
+                  ),
+                ),
+                const AccountRulesLink(),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
-class _Bullet extends StatelessWidget {
-  const _Bullet({required this.child});
+/// One thing that went wrong, and what to do about it.
+class _Situation extends StatelessWidget {
+  const _Situation({
+    required this.icon,
+    required this.title,
+    required this.children,
+  });
 
-  final Widget child;
+  final LucideGlyph icon;
+  final String title;
+  final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) {
-    return Row(
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+    child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
-          padding: EdgeInsets.only(top: 7, right: 8),
-          child: CircleAvatar(radius: 2, backgroundColor: AppColors.neutral500),
+        Container(
+          width: 32,
+          height: 32,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: AppColors.emerald50,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: LucideIcon(icon, size: 15, color: AppColors.emerald600),
         ),
-        Expanded(child: child),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.neutral900,
+                ),
+              ),
+              ...children,
+            ],
+          ),
+        ),
       ],
-    );
+    ),
+  );
+}
+
+class _HelpText extends StatelessWidget {
+  const _HelpText(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 3),
+    child: Text(
+      text,
+      style: const TextStyle(
+        fontSize: 12,
+        height: 1.5,
+        color: AppColors.neutral600,
+      ),
+    ),
+  );
+}
+
+/// "CARETAKER  Ask your farm owner…" — the role in a column, then what to do.
+class _ForRole extends StatelessWidget {
+  const _ForRole({required this.owner, required this.text});
+
+  final bool owner;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 6),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 74,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              context
+                  .t(owner ? 'roleOwnerWord' : 'roleCaretakerWord')
+                  .toUpperCase(),
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.5,
+                color: owner ? AppColors.emerald700 : const Color(0xFF1D4ED8),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(
+              fontSize: 12,
+              height: 1.5,
+              color: AppColors.neutral600,
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// The team's email or phone with a Copy button.
+class _ContactChip extends StatefulWidget {
+  const _ContactChip({super.key, required this.icon, required this.value});
+
+  final LucideGlyph icon;
+  final String value;
+
+  @override
+  State<_ContactChip> createState() => _ContactChipState();
+}
+
+class _ContactChipState extends State<_ContactChip> {
+  bool _copied = false;
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.value));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    await Future<void>.delayed(const Duration(milliseconds: 1600));
+    if (mounted) setState(() => _copied = false);
   }
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+    decoration: BoxDecoration(
+      color: AppColors.emerald50,
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Row(
+      children: [
+        LucideIcon(widget.icon, size: 15, color: AppColors.emerald700),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            widget.value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.emerald800,
+            ),
+          ),
+        ),
+        Material(
+          color: AppColors.white,
+          borderRadius: BorderRadius.circular(8),
+          elevation: 0.5,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            onTap: _copy,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+              child: Text(
+                context.t(_copied ? 'loginHelpCopied' : 'loginHelpCopy'),
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.emerald700,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 /// "Account rules" — opens the rules screen.
@@ -123,18 +439,21 @@ class AccountRulesLink extends StatelessWidget {
   Widget build(BuildContext context) {
     return TextButton(
       key: const Key('accountRulesLink'),
-      onPressed: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const AccountRulesScreen()),
-      ),
+      onPressed: () => Navigator.of(
+        context,
+      ).push(AuthSlideRoute<void>(builder: (_) => const AccountRulesScreen())),
       style: TextButton.styleFrom(
-        padding: EdgeInsets.zero,
+        padding: const EdgeInsets.symmetric(horizontal: 2),
         minimumSize: const Size(0, 32),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        alignment: Alignment.centerLeft,
       ),
       child: Text(
         context.t('accountRulesLink'),
-        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.emerald700),
+        style: const TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+          color: AppColors.emerald700,
+        ),
       ),
     );
   }
@@ -153,67 +472,60 @@ class AccountRulesScreen extends StatelessWidget {
     'accountRule4',
     'accountRule5',
     'accountRule6',
+    'accountRule7',
+    'accountRule8',
   ];
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(context.t('accountRulesTitle'))),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-          children: [
-            Center(
-              child: Container(
-                width: 60,
-                height: 60,
-                decoration: BoxDecoration(
-                  color: AppColors.emerald50,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: const Center(
-                  child: LucideIcon(Lucide.shieldCheck, size: 28, color: AppColors.emerald600),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              context.t('accountRulesIntro'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 14, height: 1.4, color: AppColors.neutral600),
-            ),
-            const SizedBox(height: 18),
-            for (var i = 0; i < _rules.length; i++)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 24,
-                      height: 24,
-                      decoration: const BoxDecoration(color: AppColors.emerald50, shape: BoxShape.circle),
-                      alignment: Alignment.center,
-                      child: Text(
-                        '${i + 1}',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.emerald700),
+    return AuthScaffold(
+      title: context.t('accountRulesTitle'),
+      subtitle: context.t('accountRulesSub'),
+      icon: Lucide.shieldCheck,
+      backLabel: context.t('back'),
+      onBack: () => Navigator.of(context).maybePop(),
+      bottom: const SizedBox.shrink(),
+      child: Column(
+        children: [
+          for (var i = 0; i < _rules.length; i++)
+            Padding(
+              padding: EdgeInsets.only(bottom: i == _rules.length - 1 ? 0 : 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 22,
+                    height: 22,
+                    margin: const EdgeInsets.only(top: 1),
+                    decoration: const BoxDecoration(
+                      color: AppColors.emerald600,
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      '${i + 1}',
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.white,
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: Text(
-                          context.t(_rules[i]),
-                          style: const TextStyle(fontSize: 14, height: 1.4, color: AppColors.neutral700),
-                        ),
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Text(
+                      context.t(_rules[i]),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        height: 1.5,
+                        color: AppColors.neutral700,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

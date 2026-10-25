@@ -55,9 +55,7 @@ class TimeField extends StatelessWidget {
       children: [
         Text(
           label,
-          style: Theme.of(context)
-              .textTheme
-              .bodyMedium
+          style: Theme.of(context).textTheme.bodyMedium
               ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 6),
@@ -78,8 +76,11 @@ class TimeField extends StatelessWidget {
                     ),
                   ),
                 ),
-                const LucideIcon(Lucide.clock,
-                    size: 18, color: AppColors.neutral500),
+                const LucideIcon(
+                  Lucide.clock,
+                  size: 18,
+                  color: AppColors.neutral500,
+                ),
               ],
             ),
           ),

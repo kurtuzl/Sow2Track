@@ -24,7 +24,11 @@ class AuthErrorBanner extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const LucideIcon(Lucide.circleAlert, size: 18, color: AppColors.red700),
+          const LucideIcon(
+            Lucide.circleAlert,
+            size: 18,
+            color: AppColors.red700,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

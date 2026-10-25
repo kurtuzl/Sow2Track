@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../core/motion.dart';
 
 import '../core/app_colors.dart';
@@ -12,53 +13,6 @@ import '../shared/widgets/role_selector.dart';
 
 /// The About sheet's three tabs.
 enum AboutTab { features, roles, howTo }
-
-/// Features · Roles · How to use — the bar at the bottom of every auth
-/// screen. Each opens "About Sow2Track" on that tab, for [role] (the role
-/// card picked on the screen). Same as Web's `AuthShell` footer.
-class AboutBar extends StatelessWidget {
-  const AboutBar({super.key, this.role = SignUpRole.owner});
-
-  final SignUpRole role;
-
-  @override
-  Widget build(BuildContext context) {
-    Widget item(AboutTab tab, LucideGlyph icon, String label) => InkWell(
-          key: Key('aboutBar-${tab.name}'),
-          onTap: () => showAboutSow2TrackSheet(context, tab: tab, role: role),
-          borderRadius: BorderRadius.circular(8),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                LucideIcon(icon, size: 15, color: AppColors.emerald600),
-                const SizedBox(width: 6),
-                Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.neutral700)),
-              ],
-            ),
-          ),
-        );
-
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: AppColors.neutral50,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.neutral100),
-      ),
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        spacing: 2,
-        children: [
-          item(AboutTab.features, Lucide.layoutGrid, context.t('aboutTabFeatures')),
-          item(AboutTab.roles, Lucide.users, context.t('aboutTabRoles')),
-          item(AboutTab.howTo, Lucide.bookOpen, context.t('aboutTabHowTo')),
-        ],
-      ),
-    );
-  }
-}
 
 Future<void> showAboutSow2TrackSheet(
   BuildContext context, {
@@ -75,7 +29,9 @@ Future<void> showAboutSow2TrackSheet(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
     builder: (sheetContext) => ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.of(sheetContext).size.height * 0.9),
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(sheetContext).size.height * 0.9,
+      ),
       child: _AboutSheet(tab: tab, role: role),
     ),
   );
@@ -100,15 +56,17 @@ class _AboutSheetState extends State<_AboutSheet> {
   Widget build(BuildContext context) {
     final owner = _role == SignUpRole.owner;
     final Widget body = switch (_tab) {
-      AboutTab.features => owner ? const _OwnerFeatures() : const _CaretakerFeatures(),
+      AboutTab.features =>
+        owner ? const _OwnerFeatures() : const _CaretakerFeatures(),
       AboutTab.roles => const _RolesTable(),
-      AboutTab.howTo => owner
-          ? _OwnerHowTo(
-              step: _step,
-              onStep: (s) => setState(() => _step = s),
-              onDone: () => Navigator.of(context).maybePop(),
-            )
-          : const _CaretakerHowTo(),
+      AboutTab.howTo =>
+        owner
+            ? _OwnerHowTo(
+                step: _step,
+                onStep: (s) => setState(() => _step = s),
+                onDone: () => Navigator.of(context).maybePop(),
+              )
+            : const _CaretakerHowTo(),
     };
 
     return Column(
@@ -118,7 +76,10 @@ class _AboutSheetState extends State<_AboutSheet> {
           margin: const EdgeInsets.only(top: 8),
           width: 40,
           height: 4,
-          decoration: BoxDecoration(color: AppColors.neutral300, borderRadius: BorderRadius.circular(999)),
+          decoration: BoxDecoration(
+            color: AppColors.neutral300,
+            borderRadius: BorderRadius.circular(999),
+          ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
@@ -130,9 +91,21 @@ class _AboutSheetState extends State<_AboutSheet> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(context.t('aboutAppTitle'),
-                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: AppColors.neutral900)),
-                    Text(context.t('aboutSubtitle'), style: const TextStyle(fontSize: 13, color: AppColors.neutral600)),
+                    Text(
+                      context.t('aboutAppTitle'),
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.neutral900,
+                      ),
+                    ),
+                    Text(
+                      context.t('aboutSubtitle'),
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.neutral600,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -146,8 +119,13 @@ class _AboutSheetState extends State<_AboutSheet> {
                     width: 38,
                     height: 38,
                     child: Center(
-                      child: LucideIcon(Lucide.x, size: 18, color: AppColors.neutral600,
-                          semanticLabel: MaterialLocalizations.of(context).closeButtonLabel),
+                      child: LucideIcon(
+                        Lucide.x,
+                        size: 18,
+                        color: AppColors.neutral600,
+                        semanticLabel: MaterialLocalizations.of(context)
+                            .closeButtonLabel,
+                      ),
                     ),
                   ),
                 ),
@@ -158,7 +136,11 @@ class _AboutSheetState extends State<_AboutSheet> {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
           child: _Segmented(
-            labels: [context.t('aboutTabFeatures'), context.t('aboutTabRoles'), context.t('aboutTabHowTo')],
+            labels: [
+              context.t('aboutTabFeatures'),
+              context.t('aboutTabRoles'),
+              context.t('aboutTabHowTo'),
+            ],
             index: _tab.index,
             onTap: (i) => setState(() => _tab = AboutTab.values[i]),
           ),
@@ -169,10 +151,18 @@ class _AboutSheetState extends State<_AboutSheet> {
             child: Row(
               children: [
                 Expanded(
-                  child: Text(context.t('aboutShowingFor'),
-                      style: const TextStyle(fontSize: 13, color: AppColors.neutral600)),
+                  child: Text(
+                    context.t('aboutShowingFor'),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.neutral600,
+                    ),
+                  ),
                 ),
-                _RolePill(role: _role, onChanged: (r) => setState(() => _role = r)),
+                _RolePill(
+                  role: _role,
+                  onChanged: (r) => setState(() => _role = r),
+                ),
               ],
             ),
           ),
@@ -184,13 +174,21 @@ class _AboutSheetState extends State<_AboutSheet> {
         ),
         Container(
           width: double.infinity,
-          padding: EdgeInsets.fromLTRB(20, 12, 20, 12 + MediaQuery.of(context).padding.bottom),
+          padding: EdgeInsets.fromLTRB(
+            20,
+            12,
+            20,
+            12 + MediaQuery.of(context).padding.bottom,
+          ),
           decoration: const BoxDecoration(
             color: AppColors.neutral50,
             border: Border(top: BorderSide(color: AppColors.neutral100)),
           ),
-          child: Text(context.t('aboutFooter'),
-              textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: AppColors.neutral600)),
+          child: Text(
+            context.t('aboutFooter'),
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
+          ),
         ),
       ],
     );
@@ -199,7 +197,11 @@ class _AboutSheetState extends State<_AboutSheet> {
 
 /// Grey track with a white pill on the picked item (the About tabs).
 class _Segmented extends StatelessWidget {
-  const _Segmented({required this.labels, required this.index, required this.onTap});
+  const _Segmented({
+    required this.labels,
+    required this.index,
+    required this.onTap,
+  });
 
   final List<String> labels;
   final int index;
@@ -209,7 +211,10 @@ class _Segmented extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: AppColors.neutral100, borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(
+        color: AppColors.neutral100,
+        borderRadius: BorderRadius.circular(12),
+      ),
       child: Row(
         children: [
           for (var i = 0; i < labels.length; i++)
@@ -226,7 +231,13 @@ class _Segmented extends StatelessWidget {
                     color: i == index ? AppColors.white : Colors.transparent,
                     borderRadius: BorderRadius.circular(9),
                     boxShadow: i == index
-                        ? const [BoxShadow(color: Color(0x14000000), blurRadius: 2, offset: Offset(0, 1))]
+                        ? const [
+                            BoxShadow(
+                              color: Color(0x14000000),
+                              blurRadius: 2,
+                              offset: Offset(0, 1),
+                            ),
+                          ]
                         : null,
                   ),
                   child: Text(
@@ -236,7 +247,9 @@ class _Segmented extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
-                      color: i == index ? AppColors.neutral900 : AppColors.neutral600,
+                      color: i == index
+                          ? AppColors.neutral900
+                          : AppColors.neutral600,
                     ),
                   ),
                 ),
@@ -270,15 +283,24 @@ class _RolePill extends StatelessWidget {
             color: on ? AppColors.emerald600 : Colors.transparent,
             borderRadius: BorderRadius.circular(999),
           ),
-          child: Text(label,
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: on ? AppColors.white : AppColors.neutral600)),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: on ? AppColors.white : AppColors.neutral600,
+            ),
+          ),
         ),
       );
     }
 
     return Container(
       padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: AppColors.neutral100, borderRadius: BorderRadius.circular(999)),
+      decoration: BoxDecoration(
+        color: AppColors.neutral100,
+        borderRadius: BorderRadius.circular(999),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -299,52 +321,76 @@ class _GroupTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 4),
-        child: Row(
-          children: [
-            Container(
-              width: 6,
-              height: 6,
-              decoration: const BoxDecoration(color: AppColors.emerald600, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 8),
-            Text(text.toUpperCase(),
-                style: const TextStyle(
-                    fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.neutral600)),
-          ],
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Row(
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: const BoxDecoration(
+            color: AppColors.emerald600,
+            shape: BoxShape.circle,
+          ),
         ),
-      );
+        const SizedBox(width: 8),
+        Text(
+          text.toUpperCase(),
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.6,
+            color: AppColors.neutral600,
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
-/// Icon tile + title + one line, with an optional tag on the right.
+/// Icon tile + title + one line.
 class _FeatureRow extends StatelessWidget {
-  const _FeatureRow({required this.icon, required this.title, required this.text, this.trailing});
+  const _FeatureRow({
+    required this.icon,
+    required this.title,
+    required this.text,
+  });
 
   final Widget icon;
   final String title;
   final String text;
-  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          children: [
-            _IconTile(child: icon),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral900)),
-                  Text(text, style: const TextStyle(fontSize: 12.5, color: AppColors.neutral600)),
-                ],
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(
+      children: [
+        _IconTile(child: icon),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.neutral900,
+                ),
               ),
-            ),
-            if (trailing != null) ...[const SizedBox(width: 8), trailing!],
-          ],
+              Text(
+                text,
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  color: AppColors.neutral600,
+                ),
+              ),
+            ],
+          ),
         ),
-      );
+      ],
+    ),
+  );
 }
 
 class _IconTile extends StatelessWidget {
@@ -354,21 +400,24 @@ class _IconTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        width: 32,
-        height: 32,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: AppColors.emerald50,
-          borderRadius: BorderRadius.circular(9),
-        ),
-        child: IconTheme(
-          data: const IconThemeData(color: AppColors.emerald600, size: 17),
-          child: child,
-        ),
-      );
+    width: 32,
+    height: 32,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: AppColors.emerald50,
+      borderRadius: BorderRadius.circular(9),
+    ),
+    child: IconTheme(
+      data: const IconThemeData(color: AppColors.emerald600, size: 17),
+      child: child,
+    ),
+  );
 }
 
-Widget _icon(LucideGlyph g) => Builder(builder: (context) => LucideIcon(g, size: 17, color: IconTheme.of(context).color));
+Widget _icon(LucideGlyph g) => Builder(
+  builder: (context) =>
+      LucideIcon(g, size: 17, color: IconTheme.of(context).color),
+);
 
 class _Note extends StatelessWidget {
   const _Note(this.text);
@@ -377,35 +426,52 @@ class _Note extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(color: AppColors.neutral50, borderRadius: BorderRadius.circular(10)),
-        child: Text(text, style: const TextStyle(fontSize: 12, height: 1.45, color: AppColors.neutral600)),
-      );
+    width: double.infinity,
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    decoration: BoxDecoration(
+      color: AppColors.neutral50,
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Text(
+      text,
+      style: const TextStyle(
+        fontSize: 12,
+        height: 1.45,
+        color: AppColors.neutral600,
+      ),
+    ),
+  );
 }
 
 /// "Always" (green) / "If given" (blue) — matches the Roles table.
 class AccessTag extends StatelessWidget {
-  const AccessTag({super.key, required this.always});
+  const AccessTag({super.key, required this.always, this.who = false});
 
   final bool always;
 
+  /// The caretaker's guide: "Anyone" / "Only you" instead.
+  final bool who;
+
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-        decoration: BoxDecoration(
-          color: always ? AppColors.emerald100 : AppColors.blue100,
-          borderRadius: BorderRadius.circular(999),
-        ),
-        child: Text(
-          context.t(always ? 'aboutAlways' : 'aboutIfGiven'),
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: always ? AppColors.emerald800 : AppColors.blue700,
-          ),
-        ),
-      );
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+    decoration: BoxDecoration(
+      color: always ? AppColors.emerald100 : AppColors.blue100,
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Text(
+      context.t(
+        who
+            ? (always ? 'aboutAnyone' : 'aboutOnlyYou')
+            : (always ? 'aboutAlways' : 'aboutIfGiven'),
+      ),
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+        color: always ? AppColors.emerald800 : AppColors.blue700,
+      ),
+    ),
+  );
 }
 
 /// The Owner's phone menu (no Dashboard / Sow Analytics — those are Web).
@@ -418,21 +484,48 @@ class _OwnerFeatures extends StatelessWidget {
       key: const Key('aboutFeaturesOwner'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _GroupTitle(context.t('aboutGroupCycle')),
-        _FeatureRow(icon: _icon(farmGlyph), title: context.t('navHome'), text: context.t('navDescBreeding')),
+        _GroupTitle(context.t('aboutGroupSows')),
         _FeatureRow(
-            icon: _icon(Lucide.piggyBank), title: context.t('navSowBoarManagement'), text: context.t('navDescSowsBoars')),
+          icon: _icon(farmGlyph),
+          title: context.t('navHome'),
+          text: context.t('aboutFeatBreeding'),
+        ),
+        _FeatureRow(
+          icon: _icon(Lucide.piggyBank),
+          title: context.t('navSowBoarManagement'),
+          text: context.t('aboutFeatSowsBoars'),
+        ),
         const SizedBox(height: 10),
         _GroupTitle(context.t('aboutGroupHealth')),
-        _FeatureRow(icon: _icon(healthGlyph), title: context.t('healthPageTitle'), text: context.t('navDescHealth')),
-        _FeatureRow(icon: _icon(Lucide.syringe), title: context.t('navCare'), text: context.t('navDescCare')),
+        _FeatureRow(
+          icon: _icon(healthGlyph),
+          title: context.t('healthPageTitle'),
+          text: context.t('aboutFeatHealth'),
+        ),
+        _FeatureRow(
+          icon: _icon(Lucide.syringe),
+          title: context.t('navCare'),
+          text: context.t('aboutFeatCare'),
+        ),
         const SizedBox(height: 10),
         _GroupTitle(context.t('aboutGroupDaily')),
-        _FeatureRow(icon: _icon(Lucide.calendar), title: context.t('navCalendar'), text: context.t('navDescCalendar')),
-        _FeatureRow(icon: _icon(Lucide.squareCheckBig), title: context.t('navTasks'), text: context.t('navDescTasks')),
-        _FeatureRow(icon: _icon(Lucide.users), title: context.t('navCaretaker'), text: context.t('navDescCaretaker')),
+        _FeatureRow(
+          icon: _icon(Lucide.calendar),
+          title: context.t('navCalendar'),
+          text: context.t('aboutFeatCalendar'),
+        ),
+        _FeatureRow(
+          icon: _icon(Lucide.squareCheckBig),
+          title: context.t('navTasks'),
+          text: context.t('aboutFeatTasks'),
+        ),
+        _FeatureRow(
+          icon: _icon(Lucide.users),
+          title: context.t('navCaretaker'),
+          text: context.t('aboutFeatTeam'),
+        ),
         const SizedBox(height: 10),
-        _Note(context.t('aboutWebOnlyNote')),
+        _Note(context.t('aboutWebNote')),
       ],
     );
   }
@@ -449,23 +542,40 @@ class _CaretakerFeatures extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _GroupTitle(context.t('aboutGroupSows')),
-        _FeatureRow(icon: _icon(farmGlyph), title: context.t('navHome'), text: context.t('navDescBreedingCaretaker')),
-        _FeatureRow(icon: _icon(Lucide.piggyBank), title: context.t('navSowManagement'), text: context.t('navDescFarmSows')),
+        _FeatureRow(
+          icon: _icon(farmGlyph),
+          title: context.t('navHome'),
+          text: context.t('aboutFeatCtBreeding'),
+        ),
+        _FeatureRow(
+          icon: _icon(Lucide.piggyBank),
+          title: context.t('aboutFeatCtSowsTitle'),
+          text: context.t('aboutFeatCtSows'),
+        ),
         const SizedBox(height: 10),
         _GroupTitle(context.t('aboutGroupHealth')),
-        _FeatureRow(icon: _icon(healthGlyph), title: context.t('healthPageTitle'), text: context.t('navDescHealth')),
+        _FeatureRow(
+          icon: _icon(healthGlyph),
+          title: context.t('healthPageTitle'),
+          text: context.t('aboutFeatHealth'),
+        ),
         _FeatureRow(
           icon: _icon(Lucide.syringe),
           title: context.t('navCare'),
-          text: context.t('navDescCareCaretaker'),
-          trailing: const AccessTag(always: false),
+          text: context.t('aboutFeatCtCare'),
         ),
         const SizedBox(height: 10),
         _GroupTitle(context.t('aboutGroupDailyCt')),
-        _FeatureRow(icon: _icon(Lucide.calendar), title: context.t('navCalendar'), text: context.t('navDescCalendar')),
-        _FeatureRow(icon: _icon(Lucide.squareCheckBig), title: context.t('navTasks'), text: context.t('navDescTasksCaretaker')),
-        const SizedBox(height: 10),
-        _Note(context.t('aboutCtPermsNote')),
+        _FeatureRow(
+          icon: _icon(Lucide.calendar),
+          title: context.t('navCalendar'),
+          text: context.t('aboutFeatCalendar'),
+        ),
+        _FeatureRow(
+          icon: _icon(Lucide.squareCheckBig),
+          title: context.t('navTasks'),
+          text: context.t('aboutFeatCtTasks'),
+        ),
       ],
     );
   }
@@ -481,36 +591,58 @@ class _RolesTable extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget head(String text, Color dot) => Container(
-          color: AppColors.neutral50,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Row(
-            children: [
-              Container(width: 6, height: 6, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(text.toUpperCase(),
-                    style: const TextStyle(
-                        fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.5, color: AppColors.neutral600)),
+      color: AppColors.neutral50,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      child: Row(
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              text.toUpperCase(),
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.5,
+                color: AppColors.neutral600,
               ),
-            ],
+            ),
           ),
-        );
+        ],
+      ),
+    );
     Widget mark(_Can can) => switch (can) {
-          _Can.yes => const LucideIcon(Lucide.check, size: 16, color: AppColors.emerald600, strokeWidth: 2.5),
-          _Can.given => const AccessTag(always: false),
-          _Can.no => const Text('—', style: TextStyle(color: AppColors.neutral400)),
-        };
+      _Can.yes => const LucideIcon(
+        Lucide.check,
+        size: 16,
+        color: AppColors.emerald600,
+        strokeWidth: 2.5,
+      ),
+      _Can.given => const AccessTag(always: false),
+      _Can.no => const Text('—', style: TextStyle(color: AppColors.neutral400)),
+    };
     Widget row(String what, _Can caretaker) => Container(
-          decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.neutral100))),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          child: Row(
-            children: [
-              Expanded(child: Text(what, style: const TextStyle(fontSize: 13, color: AppColors.neutral800))),
-              SizedBox(width: 60, child: Center(child: mark(_Can.yes))),
-              SizedBox(width: 76, child: Center(child: mark(caretaker))),
-            ],
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.neutral100)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              what,
+              style: const TextStyle(fontSize: 13, color: AppColors.neutral800),
+            ),
           ),
-        );
+          SizedBox(width: 60, child: Center(child: mark(_Can.yes))),
+          SizedBox(width: 76, child: Center(child: mark(caretaker))),
+        ],
+      ),
+    );
 
     return Container(
       key: const Key('aboutRolesTable'),
@@ -528,15 +660,29 @@ class _RolesTable extends StatelessWidget {
               children: [
                 const Expanded(child: SizedBox.shrink()),
                 SizedBox(
-                    width: 60,
-                    child: Text(context.t('authRoleOwner'),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.neutral700))),
+                  width: 60,
+                  child: Text(
+                    context.t('authRoleOwner'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.neutral700,
+                    ),
+                  ),
+                ),
                 SizedBox(
-                    width: 76,
-                    child: Text(context.t('authRoleCaretaker'),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.neutral700))),
+                  width: 76,
+                  child: Text(
+                    context.t('authRoleCaretaker'),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.neutral700,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -564,7 +710,11 @@ class _RolesTable extends StatelessWidget {
 const _stageColors = <String, (Color, Color, Color)>{
   'open': (AppColors.blue100, AppColors.blue800, AppColors.blue600),
   'awaiting': (AppColors.amber100, AppColors.amber800, AppColors.amber500),
-  'gestation': (AppColors.emerald100, AppColors.emerald800, AppColors.emerald600),
+  'gestation': (
+    AppColors.emerald100,
+    AppColors.emerald800,
+    AppColors.emerald600,
+  ),
   'after': (AppColors.pink100, AppColors.pink700, AppColors.pink500),
 };
 const _stageLabels = {
@@ -582,7 +732,11 @@ const _ownerSteps = <List<String>>[
 ];
 
 class _OwnerHowTo extends StatelessWidget {
-  const _OwnerHowTo({required this.step, required this.onStep, required this.onDone});
+  const _OwnerHowTo({
+    required this.step,
+    required this.onStep,
+    required this.onDone,
+  });
 
   final int step;
   final ValueChanged<int> onStep;
@@ -600,34 +754,53 @@ class _OwnerHowTo extends StatelessWidget {
       final c = _stageColors[stage]!;
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-        decoration: BoxDecoration(color: c.$1, borderRadius: BorderRadius.circular(999)),
+        decoration: BoxDecoration(
+          color: c.$1,
+          borderRadius: BorderRadius.circular(999),
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(width: 7, height: 7, decoration: BoxDecoration(color: c.$3, shape: BoxShape.circle)),
+            Container(
+              width: 7,
+              height: 7,
+              decoration: BoxDecoration(color: c.$3, shape: BoxShape.circle),
+            ),
             const SizedBox(width: 6),
-            Text(context.t(_stageLabels[stage]!), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.$2)),
+            Text(
+              context.t(_stageLabels[stage]!),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: c.$2,
+              ),
+            ),
           ],
         ),
       );
     }
 
     Widget bullets(List<String> items, Color color) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final item in items)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 3),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('•  ', style: TextStyle(fontSize: 13, color: color)),
-                    Expanded(child: Text(item, style: TextStyle(fontSize: 13, height: 1.35, color: color))),
-                  ],
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final item in items)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 3),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('•  ', style: TextStyle(fontSize: 13, color: color)),
+                Expanded(
+                  child: Text(
+                    item,
+                    style: TextStyle(fontSize: 13, height: 1.35, color: color),
+                  ),
                 ),
-              ),
-          ],
-        );
+              ],
+            ),
+          ),
+      ],
+    );
 
     return Column(
       key: const Key('aboutHowToOwner'),
@@ -652,20 +825,29 @@ class _OwnerHowTo extends StatelessWidget {
                           color: i == step
                               ? AppColors.emerald600
                               : i < step
-                                  ? AppColors.emerald100
-                                  : AppColors.neutral100,
-                          boxShadow: i == step ? const [BoxShadow(color: Color(0x2E10B981), spreadRadius: 4)] : null,
+                              ? AppColors.emerald100
+                              : AppColors.neutral100,
+                          boxShadow: i == step
+                              ? const [
+                                  BoxShadow(
+                                    color: Color(0x2E10B981),
+                                    spreadRadius: 4,
+                                  ),
+                                ]
+                              : null,
                         ),
-                        child: Text('${i + 1}',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: i == step
-                                  ? AppColors.white
-                                  : i < step
-                                      ? AppColors.emerald700
-                                      : AppColors.neutral600,
-                            )),
+                        child: Text(
+                          '${i + 1}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: i == step
+                                ? AppColors.white
+                                : i < step
+                                ? AppColors.emerald700
+                                : AppColors.neutral600,
+                          ),
+                        ),
                       ),
                       const SizedBox(height: 6),
                       Text(
@@ -674,8 +856,12 @@ class _OwnerHowTo extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11,
                           height: 1.2,
-                          fontWeight: i == step ? FontWeight.w700 : FontWeight.w500,
-                          color: i == step ? AppColors.neutral900 : AppColors.neutral600,
+                          fontWeight: i == step
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          color: i == step
+                              ? AppColors.neutral900
+                              : AppColors.neutral600,
                         ),
                       ),
                     ],
@@ -698,24 +884,54 @@ class _OwnerHowTo extends StatelessWidget {
                 spacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text(context.t('aboutStep${n}Title'),
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.neutral900)),
+                  Text(
+                    context.t('aboutStep${n}Title'),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.neutral900,
+                    ),
+                  ),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                    decoration: BoxDecoration(color: first.$1, borderRadius: BorderRadius.circular(999)),
-                    child: Text(context.t('aboutStep${n}When'),
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: first.$2)),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: first.$1,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      context.t('aboutStep${n}When'),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: first.$2,
+                      ),
+                    ),
                   ),
                 ],
               ),
               const SizedBox(height: 10),
               Row(
                 children: [
-                  const LucideIcon(Lucide.user, size: 13, color: AppColors.neutral600),
+                  const LucideIcon(
+                    Lucide.user,
+                    size: 13,
+                    color: AppColors.neutral600,
+                  ),
                   const SizedBox(width: 6),
-                  Text(context.t('aboutYouDo').toUpperCase(),
+                  Flexible(
+                    child: Text(
+                      context.t('aboutYouDo').toUpperCase(),
                       style: const TextStyle(
-                          fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.neutral600)),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.6,
+                        color: AppColors.neutral600,
+                      ),
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 6),
@@ -724,17 +940,32 @@ class _OwnerHowTo extends StatelessWidget {
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-                decoration: BoxDecoration(color: AppColors.emerald50, borderRadius: BorderRadius.circular(10)),
+                decoration: BoxDecoration(
+                  color: AppColors.emerald50,
+                  borderRadius: BorderRadius.circular(10),
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        const LucideIcon(Lucide.zap, size: 13, color: AppColors.emerald700),
+                        const LucideIcon(
+                          Lucide.zap,
+                          size: 13,
+                          color: AppColors.emerald700,
+                        ),
                         const SizedBox(width: 6),
-                        Text(context.t('aboutAutomatic').toUpperCase(),
+                        Flexible(
+                          child: Text(
+                            context.t('aboutAutomatic').toUpperCase(),
                             style: const TextStyle(
-                                fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.emerald700)),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.6,
+                              color: AppColors.emerald700,
+                            ),
+                          ),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 6),
@@ -750,9 +981,19 @@ class _OwnerHowTo extends StatelessWidget {
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text(context.t('aboutSowIn'), style: const TextStyle(fontSize: 12, color: AppColors.neutral600)),
+                  Text(
+                    context.t('aboutSowIn'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.neutral600,
+                    ),
+                  ),
                   for (var i = 0; i < stages.length; i++) ...[
-                    if (i > 0) const Text('→', style: TextStyle(color: AppColors.neutral400)),
+                    if (i > 0)
+                      const Text(
+                        '→',
+                        style: TextStyle(color: AppColors.neutral400),
+                      ),
                     pill(stages[i]),
                   ],
                 ],
@@ -761,9 +1002,17 @@ class _OwnerHowTo extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        _Strip(icon: healthGlyph, title: context.t('aboutStripHealthTitle'), text: context.t('aboutStripHealth')),
+        _Strip(
+          icon: healthGlyph,
+          title: context.t('aboutStripHealthTitle'),
+          text: context.t('aboutStripHealth'),
+        ),
         const SizedBox(height: 4),
-        _Strip(icon: Lucide.syringe, title: context.t('aboutStripCareTitle'), text: context.t('aboutStripCare')),
+        _Strip(
+          icon: Lucide.syringe,
+          title: context.t('aboutStripCareTitle'),
+          text: context.t('aboutStripCare'),
+        ),
         const SizedBox(height: 14),
         Row(
           children: [
@@ -772,13 +1021,21 @@ class _OwnerHowTo extends StatelessWidget {
               style: TextButton.styleFrom(
                 backgroundColor: AppColors.neutral100,
                 foregroundColor: AppColors.neutral800,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
               child: Text('← ${context.t('aboutBack')}'),
             ),
             Expanded(
-              child: Text(context.t('aboutStepOf', {'n': n, 'total': _ownerSteps.length}),
-                  textAlign: TextAlign.center, style: const TextStyle(fontSize: 12, color: AppColors.neutral600)),
+              child: Text(
+                context.t('aboutStepOf', {'n': n, 'total': _ownerSteps.length}),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.neutral600,
+                ),
+              ),
             ),
             TextButton(
               key: const Key('aboutHowToNext'),
@@ -786,9 +1043,13 @@ class _OwnerHowTo extends StatelessWidget {
               style: TextButton.styleFrom(
                 backgroundColor: AppColors.emerald600,
                 foregroundColor: AppColors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
-              child: Text('${context.t(last ? 'aboutGetStarted' : 'aboutNext')} →'),
+              child: Text(
+                '${context.t(last ? 'aboutGetStarted' : 'aboutNext')} →',
+              ),
             ),
           ],
         ),
@@ -806,21 +1067,29 @@ class _Strip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          LucideIcon(icon, size: 14, color: AppColors.emerald600),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text.rich(
-              TextSpan(children: [
-                TextSpan(text: '$title ', style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.neutral800)),
-                TextSpan(text: text),
-              ]),
-              style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
-            ),
+    mainAxisAlignment: MainAxisAlignment.center,
+    children: [
+      LucideIcon(icon, size: 14, color: AppColors.emerald600),
+      const SizedBox(width: 6),
+      Flexible(
+        child: Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: '$title ',
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.neutral800,
+                ),
+              ),
+              TextSpan(text: text),
+            ],
           ),
-        ],
-      );
+          style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
+        ),
+      ),
+    ],
+  );
 }
 
 /// Caretakers react to what comes up — no ordered steps: "First: join",
@@ -830,8 +1099,11 @@ class _CaretakerHowTo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget row(Widget icon, String when, String doThis, bool always) => Container(
-          decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.neutral100))),
+    Widget row(Widget icon, String when, String doThis, bool always) =>
+        Container(
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: AppColors.neutral100)),
+          ),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           child: Row(
             children: [
@@ -841,13 +1113,26 @@ class _CaretakerHowTo extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(when, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral900)),
-                    Text(doThis, style: const TextStyle(fontSize: 12.5, color: AppColors.neutral600)),
+                    Text(
+                      when,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.neutral900,
+                      ),
+                    ),
+                    Text(
+                      doThis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.neutral600,
+                      ),
+                    ),
                   ],
                 ),
               ),
               const SizedBox(width: 8),
-              AccessTag(always: always),
+              AccessTag(always: always, who: true),
             ],
           ),
         );
@@ -869,17 +1154,36 @@ class _CaretakerHowTo extends StatelessWidget {
                 width: 32,
                 height: 32,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: AppColors.white, borderRadius: BorderRadius.circular(9)),
-                child: const LucideIcon(Lucide.userCheck, size: 17, color: AppColors.emerald600),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: const LucideIcon(
+                  Lucide.userCheck,
+                  size: 17,
+                  color: AppColors.emerald600,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(context.t('aboutCtJoinTitle'),
-                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.emerald800)),
-                    Text(context.t('aboutCtJoinDesc'), style: const TextStyle(fontSize: 12.5, color: AppColors.emerald700)),
+                    Text(
+                      context.t('aboutCtJoinTitle'),
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.emerald800,
+                      ),
+                    ),
+                    Text(
+                      context.t('aboutCtJoinDesc'),
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.emerald700,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -898,17 +1202,50 @@ class _CaretakerHowTo extends StatelessWidget {
             children: [
               Container(
                 color: AppColors.neutral50,
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                child: Text(context.t('aboutCtWhenHeader').toUpperCase(),
-                    style: const TextStyle(
-                        fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.6, color: AppColors.neutral600)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
+                ),
+                child: Text(
+                  context.t('aboutCtWhenHeader').toUpperCase(),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
+                    color: AppColors.neutral600,
+                  ),
+                ),
               ),
-              row(_icon(Lucide.clipboardCheck), context.t('aboutCtHeatWhen'), context.t('aboutCtHeatDo'), true),
-              row(_icon(healthGlyph), context.t('aboutCtHealthWhen'), context.t('aboutCtHealthDo'), true),
-              row(_icon(Lucide.syringe), context.t('aboutCtCareWhen'), context.t('aboutCtCareDo'), false),
-              row(_icon(pigGlyph(PigIconKind.sowWithPiglet)), context.t('aboutCtFarrowWhen'), context.t('aboutCtFarrowDo'),
-                  false),
-              row(_icon(Lucide.squareCheckBig), context.t('aboutCtTaskWhen'), context.t('aboutCtTaskDo'), false),
+              row(
+                _icon(Lucide.clipboardCheck),
+                context.t('aboutCtHeatWhen'),
+                context.t('aboutCtHeatDo'),
+                true,
+              ),
+              row(
+                _icon(healthGlyph),
+                context.t('aboutCtHealthWhen'),
+                context.t('aboutCtHealthDo'),
+                true,
+              ),
+              row(
+                _icon(Lucide.syringe),
+                context.t('aboutCtCareWhen'),
+                context.t('aboutCtCareDo'),
+                false,
+              ),
+              row(
+                _icon(pigGlyph(PigIconKind.sowWithPiglet)),
+                context.t('aboutCtFarrowWhen'),
+                context.t('aboutCtFarrowDo'),
+                false,
+              ),
+              row(
+                _icon(Lucide.squareCheckBig),
+                context.t('aboutCtTaskWhen'),
+                context.t('aboutCtTaskDo'),
+                false,
+              ),
             ],
           ),
         ),
@@ -916,10 +1253,20 @@ class _CaretakerHowTo extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const LucideIcon(Lucide.bell, size: 14, color: AppColors.emerald600),
+            const LucideIcon(
+              Lucide.bell,
+              size: 14,
+              color: AppColors.emerald600,
+            ),
             const SizedBox(width: 6),
             Flexible(
-              child: Text(context.t('aboutCtBell'), style: const TextStyle(fontSize: 12, color: AppColors.neutral600)),
+              child: Text(
+                context.t('aboutCtBell'),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.neutral600,
+                ),
+              ),
             ),
           ],
         ),

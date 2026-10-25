@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../core/motion.dart';
 
 import '../../core/app_colors.dart';
@@ -66,10 +67,7 @@ Future<bool> showConfirmDialog(
                           color: AppColors.neutral500,
                         ),
                       ),
-                      if (extra != null) ...[
-                        const SizedBox(height: 12),
-                        extra,
-                      ],
+                      if (extra != null) ...[const SizedBox(height: 12), extra],
                     ],
                   ),
                 ),

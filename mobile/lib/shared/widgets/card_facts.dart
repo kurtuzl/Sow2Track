@@ -24,7 +24,13 @@ class CardFacts extends StatelessWidget {
               LucideIcon(icon, size: 14, color: AppColors.neutral400),
               const SizedBox(width: 6),
               Flexible(
-                child: Text(text, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+                child: Text(
+                  text,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.neutral500,
+                  ),
+                ),
               ),
             ],
           ),

@@ -9,9 +9,8 @@ import 'lucide_icons.dart';
 /// vocabulary (`Owner` / `Caretaker`) sent to `POST /api/users/profile`.
 enum SignUpRole { owner, caretaker }
 
-/// "Sign in as" / "I am a" — two role cards side by side (farm shed for
-/// Owner, person for Caretaker). The picked card turns light green with a
-/// green border and a check; the other stays white with an empty circle.
+/// "Sign in as" / "I am a" — Owner | Caretaker on a soft grey track; a white
+/// pill slides to the picked one (farm shed for Owner, person for Caretaker).
 class RoleSelector extends StatelessWidget {
   const RoleSelector({
     super.key,
@@ -25,49 +24,90 @@ class RoleSelector extends StatelessWidget {
   final ValueChanged<SignUpRole> onChanged;
   final bool enabled;
 
-  /// The line above the cards ('authSignInAs' on Sign in).
+  /// The line above the switch ('authSignInAs' on Sign in).
   final String labelKey;
 
   @override
   Widget build(BuildContext context) {
+    final owner = value == SignUpRole.owner;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // The mockup's first label sits 12 below the card's top padding.
+        const SizedBox(height: 12),
         Text(
           context.t(labelKey),
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: AppColors.neutral700),
+          style: const TextStyle(
+            fontSize: 12,
+            height: 1.25,
+            fontWeight: FontWeight.w600,
+            color: AppColors.neutral700,
+          ),
         ),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            Expanded(
-              child: _RoleCard(
-                key: const Key('roleCard-owner'),
-                icon: farmGlyph,
-                label: context.t('authRoleOwner'),
-                selected: value == SignUpRole.owner,
-                onTap: enabled ? () => onChanged(SignUpRole.owner) : null,
+        const SizedBox(height: 5),
+        Container(
+          height: 44,
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            color: AppColors.neutral100,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Stack(
+            children: [
+              AnimatedAlign(
+                duration: const Duration(milliseconds: 300),
+                curve: const Cubic(0.2, 0.8, 0.2, 1),
+                alignment: owner ? Alignment.centerLeft : Alignment.centerRight,
+                child: FractionallySizedBox(
+                  widthFactor: 0.5,
+                  heightFactor: 1,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: AppColors.white,
+                      borderRadius: BorderRadius.circular(10),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x1A000000),
+                          blurRadius: 3,
+                          offset: Offset(0, 1),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: _RoleCard(
-                key: const Key('roleCard-caretaker'),
-                icon: Lucide.user,
-                label: context.t('authRoleCaretaker'),
-                selected: value == SignUpRole.caretaker,
-                onTap: enabled ? () => onChanged(SignUpRole.caretaker) : null,
+              Positioned.fill(
+                child: Row(
+                  children: [
+                    _Option(
+                      key: const Key('roleCard-owner'),
+                      icon: farmGlyph,
+                      label: context.t('authRoleOwner'),
+                      selected: owner,
+                      onTap: enabled ? () => onChanged(SignUpRole.owner) : null,
+                    ),
+                    _Option(
+                      key: const Key('roleCard-caretaker'),
+                      icon: Lucide.user,
+                      label: context.t('authRoleCaretaker'),
+                      selected: !owner,
+                      onTap: enabled
+                          ? () => onChanged(SignUpRole.caretaker)
+                          : null,
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );
   }
 }
 
-class _RoleCard extends StatelessWidget {
-  const _RoleCard({
+class _Option extends StatelessWidget {
+  const _Option({
     super.key,
     required this.icon,
     required this.label,
@@ -82,70 +122,36 @@ class _RoleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      inMutuallyExclusiveGroup: true,
-      checked: selected,
-      button: true,
-      child: Material(
-        color: selected ? AppColors.emerald50 : AppColors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
-            color: selected ? AppColors.emerald600 : AppColors.neutral200,
-            width: selected ? 1.5 : 1,
-          ),
-        ),
-        clipBehavior: Clip.antiAlias,
+    final color = selected ? AppColors.emerald700 : AppColors.neutral500;
+    return Expanded(
+      child: Semantics(
+        inMutuallyExclusiveGroup: true,
+        checked: selected,
+        button: true,
         child: InkWell(
           onTap: onTap,
-          child: SizedBox(
-            height: 52,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Container(
-                    width: 30,
-                    height: 30,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: selected ? AppColors.white : AppColors.neutral100,
-                      borderRadius: BorderRadius.circular(9),
-                    ),
-                    child: LucideIcon(icon, size: 18, color: selected ? AppColors.emerald600 : AppColors.neutral600),
+          borderRadius: BorderRadius.circular(10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              LucideIcon(icon, size: 15, color: color),
+              const SizedBox(width: 6),
+              Flexible(
+                child: AnimatedDefaultTextStyle(
+                  duration: const Duration(milliseconds: 200),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: color,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      label,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: selected ? AppColors.neutral900 : AppColors.neutral700,
-                      ),
-                    ),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  if (selected)
-                    Container(
-                      width: 18,
-                      height: 18,
-                      alignment: Alignment.center,
-                      decoration: const BoxDecoration(color: AppColors.emerald600, shape: BoxShape.circle),
-                      child: const LucideIcon(Lucide.check, size: 11, color: AppColors.white, strokeWidth: 3.5),
-                    )
-                  else
-                    Container(
-                      width: 18,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.neutral300, width: 1.5),
-                      ),
-                    ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),

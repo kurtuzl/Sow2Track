@@ -15,6 +15,7 @@ import 'empty_gestations.dart';
 import 'gestation_card.dart';
 import '../../models/notification.dart';
 import '../../shared/widgets/highlight_frame.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
 enum GestationView { gestation, awaiting, rebreed, after }
 
@@ -63,7 +64,7 @@ class _GestationListsState extends State<GestationLists> {
   GestationView _ownView = GestationView.gestation;
   DueFilter _ownDue = DueFilter.all;
 
-  /// Sows in Gestation: 'all' / 'caretaker' (a caretaker records it) / 'owner'.
+  /// Sows in Gestation: 'all' / 'owner' (you farrow her) / a caretaker's id.
   String _farrowFilter = 'all';
 
   GestationView get _view => widget.view ?? _ownView;
@@ -93,7 +94,13 @@ class _GestationListsState extends State<GestationLists> {
     final afterFarrowing = [for (final a in c.afterFarrowing) if (hers(a.sow.id)) a];
     final shown = [
       for (final b in widget.confirmed)
-        if (focus != null ? b.sowId == focus : (_farrowFilter == 'all' || (_farrowFilter == 'caretaker') == (b.farrowingCaretakerId != null)) &&
+        if (focus != null
+            ? b.sowId == focus
+            : switch (_farrowFilter) {
+                  'all' => true,
+                  'owner' => b.farrowingCaretakerId == null,
+                  final id => b.farrowingCaretakerId == id,
+                } &&
             switch (_due) {
               DueFilter.all => true,
               DueFilter.near => c.daysRemaining(b) >= 0 && c.daysRemaining(b) <= 7,
@@ -101,10 +108,16 @@ class _GestationListsState extends State<GestationLists> {
             })
           b,
     ];
-    final hasCaretaker =
-        (context.watch<CaretakerController?>()?.caretakers.any((x) => x.status == CaretakerStatus.active) ??
-                false) ||
-            widget.confirmed.any((b) => b.farrowingCaretakerId != null);
+    final caretakers = context.watch<CaretakerController?>()?.caretakers ?? const <Caretaker>[];
+    // One chip each: every active caretaker (even at 0), plus anyone still
+    // given a farrowing — same as Web.
+    final farrowerIds = {
+      for (final x in caretakers)
+        if (x.status == CaretakerStatus.active) x.id,
+      for (final b in widget.confirmed)
+        if (b.farrowingCaretakerId != null) b.farrowingCaretakerId!,
+    };
+    final hasCaretaker = farrowerIds.isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -182,68 +195,32 @@ class _GestationListsState extends State<GestationLists> {
         else if (widget.confirmed.isEmpty)
           EmptyGestations(onCreate: () => openCreateBreedingSheet(context))
         else RiseIn(key: const ValueKey('gestation'), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          // Who farrows — only when the farm has a caretaker. Same chips as
-          // the Calendar's.
+          // Who farrows — only when the farm has a caretaker: you, then one
+          // chip per caretaker, in a row that scrolls sideways.
           if (hasCaretaker && focus == null) ...[
-            Column(
+            WhoFarrowsChipRow(
               key: const Key('farrowFilter'),
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  context.t('whoFarrowsLabel').toUpperCase(),
-                  style: const TextStyle(
-                      fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.5, color: AppColors.neutral400),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(color: AppColors.neutral100, borderRadius: BorderRadius.circular(10)),
-                  child: Row(
-                    children: [
-                      for (final (key, label) in [
-                        ('all', '${context.t('filterAll')} (${widget.confirmed.length})'),
-                        (
-                          'caretaker',
-                          context.t('farrowFilterCaretaker',
-                              {'n': widget.confirmed.where((b) => b.farrowingCaretakerId != null).length})
-                        ),
-                        (
-                          'owner',
-                          context.t('farrowFilterMe',
-                              {'n': widget.confirmed.where((b) => b.farrowingCaretakerId == null).length})
-                        ),
-                      ])
-                        Expanded(
-                          child: GestureDetector(
-                            key: Key('farrowFilter-$key'),
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => setState(() => _farrowFilter = key),
-                            child: Container(
-                              alignment: Alignment.center,
-                              padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
-                              decoration: BoxDecoration(
-                                color: _farrowFilter == key ? AppColors.white : Colors.transparent,
-                                borderRadius: BorderRadius.circular(8),
-                                boxShadow: _farrowFilter == key
-                                    ? const [BoxShadow(color: Color(0x14000000), blurRadius: 2, offset: Offset(0, 1))]
-                                    : null,
-                              ),
-                              child: Text(
-                                label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: _farrowFilter == key ? AppColors.emerald700 : AppColors.neutral500,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
+              chips: [
+                for (final (key, label) in [
+                  ('all', '${context.t('filterAll')} (${widget.confirmed.length})'),
+                  (
+                    'owner',
+                    context.t('youRecordGroup',
+                        {'n': widget.confirmed.where((b) => b.farrowingCaretakerId == null).length})
                   ),
-                ),
+                  for (final id in farrowerIds)
+                    (
+                      id,
+                      '${caretakers.where((x) => x.id == id).firstOrNull?.name ?? context.t('dashColCaretaker')}'
+                          ' (${widget.confirmed.where((b) => b.farrowingCaretakerId == id).length})'
+                    ),
+                ])
+                  SoftFilterChip(
+                    key: Key('farrowFilter-$key'),
+                    label: label,
+                    active: _farrowFilter == key,
+                    onTap: () => setState(() => _farrowFilter = key),
+                  ),
               ],
             ),
             const SizedBox(height: 12),
@@ -378,6 +355,137 @@ class GestationViewTab extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// "Who farrows" and its chips in one row that scrolls sideways. Each side
+/// with chips hidden past it fades out and gets a small round button
+/// (‹ / ›) that scrolls that way. Same on Owner and Caretaker Home.
+class WhoFarrowsChipRow extends StatefulWidget {
+  const WhoFarrowsChipRow({super.key, required this.chips});
+
+  final List<Widget> chips;
+
+  @override
+  State<WhoFarrowsChipRow> createState() => _WhoFarrowsChipRowState();
+}
+
+class _WhoFarrowsChipRowState extends State<WhoFarrowsChipRow> {
+  final _scroll = ScrollController();
+  bool _atStart = true;
+  bool _atEnd = true;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  bool _onMetrics(ScrollMetrics m) {
+    final atStart = m.pixels <= m.minScrollExtent + 1;
+    final atEnd = m.pixels >= m.maxScrollExtent - 1;
+    if (atStart != _atStart || atEnd != _atEnd) {
+      setState(() {
+        _atStart = atStart;
+        _atEnd = atEnd;
+      });
+    }
+    return false;
+  }
+
+  /// Scrolls most of a screen's width that way (+1 right, -1 left).
+  void _page(int direction) {
+    final m = _scroll.position;
+    _scroll.animateTo(
+      (m.pixels + direction * m.viewportDimension * 0.7).clamp(0.0, m.maxScrollExtent),
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
+    );
+  }
+
+  Widget _fade({required bool left}) => IgnorePointer(
+        child: Container(
+          width: 44,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: left ? Alignment.centerRight : Alignment.centerLeft,
+              end: left ? Alignment.centerLeft : Alignment.centerRight,
+              colors: [AppColors.neutral50.withValues(alpha: 0), AppColors.neutral50],
+              stops: const [0, 0.8],
+            ),
+          ),
+        ),
+      );
+
+  Widget _arrow({required bool left}) => Center(
+        child: Material(
+          key: Key(left ? 'whoFarrowsBack' : 'whoFarrowsMore'),
+          color: AppColors.white,
+          shape: const CircleBorder(side: BorderSide(color: AppColors.neutral200)),
+          elevation: 1,
+          shadowColor: const Color(0x14000000),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () => _page(left ? -1 : 1),
+            child: Tooltip(
+              message: context.t(left ? 'showPreviousChips' : 'showMoreChips'),
+              child: SizedBox(
+                width: 28,
+                height: 28,
+                child: Center(
+                  child: LucideIcon(left ? Lucide.chevronLeft : Lucide.chevronRight,
+                      size: 16, color: AppColors.neutral600),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          context.t('whoFarrowsLabel').toUpperCase(),
+          style: const TextStyle(
+              fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.5, color: AppColors.neutral400),
+        ),
+        const SizedBox(height: 6),
+        Stack(
+          children: [
+            NotificationListener<ScrollMetricsNotification>(
+              onNotification: (n) => _onMetrics(n.metrics),
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (n) => _onMetrics(n.metrics),
+                child: SingleChildScrollView(
+                  key: const Key('whoFarrowsScroll'),
+                  controller: _scroll,
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final (i, chip) in widget.chips.indexed) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        chip,
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (!_atStart) ...[
+              Positioned(left: 0, top: 0, bottom: 0, child: _fade(left: true)),
+              Positioned(left: 0, top: 0, bottom: 0, child: _arrow(left: true)),
+            ],
+            if (!_atEnd) ...[
+              Positioned(right: 0, top: 0, bottom: 0, child: _fade(left: false)),
+              Positioned(right: 0, top: 0, bottom: 0, child: _arrow(left: false)),
+            ],
+          ],
+        ),
+      ],
     );
   }
 }

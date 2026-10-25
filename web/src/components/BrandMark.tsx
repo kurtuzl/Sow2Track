@@ -8,6 +8,8 @@ interface BrandMarkProps {
   /** Optional second line under the wordmark (e.g. "Owner Portal"). */
   subtitle?: string
   className?: string
+  /** The app header's logo: the opening's logo flies into this spot. */
+  headerLogo?: boolean
 }
 
 const RADIUS: Record<NonNullable<BrandMarkProps['rounded']>, string> = {
@@ -22,11 +24,13 @@ export function BrandMark({
   withWordmark = true,
   subtitle,
   className = '',
+  headerLogo = false,
 }: BrandMarkProps) {
   return (
     <span className={`inline-flex items-center gap-3 ${className}`}>
       <span
         className={`inline-flex shrink-0 items-center justify-center overflow-hidden ${RADIUS[rounded]}`}
+        data-header-logo={headerLogo || undefined}
         style={{ width: size, height: size }}
       >
         <img

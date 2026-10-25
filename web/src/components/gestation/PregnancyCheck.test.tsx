@@ -289,7 +289,7 @@ describe('Awaiting Check card — pregnancy check', () => {
     expect(screen.getByTestId('pregnancy-check-status').dataset.phase).toBe('heat-seen')
     expect(screen.getByRole('button', { name: en.notPregnantButton }).dataset.suggested).toBe('true')
     expect(screen.getByTestId('heat-check-result').dataset.tone).toBe('bad')
-    expect(screen.getByTestId('pregnancy-check-list').textContent).toContain('Day 20 · Heat seen · Boar near her · by Juan')
+    expect(screen.getByTestId('pregnancy-check-list').textContent).toContain('Day 20 · Heat seen · Placed beside the boar · by Juan')
     expect(screen.getByTestId('heat-row-1').textContent).toContain('✗ Heat seen · Day 20')
     expect(screen.getByTestId('heat-row-2').dataset.kind).toBe('not-needed')
     expect((screen.getByTestId('record-heat-check') as HTMLButtonElement).disabled).toBe(true)

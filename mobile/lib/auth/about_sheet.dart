@@ -5,6 +5,7 @@ import '../core/app_colors.dart';
 import '../i18n/t.dart';
 import '../shared/widgets/app_logo.dart';
 import '../shared/widgets/health_icon.dart';
+import '../shared/widgets/farm_icon.dart';
 import '../shared/widgets/lucide_icons.dart';
 import '../shared/widgets/pig_icons.dart';
 import '../shared/widgets/role_selector.dart';
@@ -418,7 +419,7 @@ class _OwnerFeatures extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _GroupTitle(context.t('aboutGroupCycle')),
-        _FeatureRow(icon: _icon(Lucide.house), title: context.t('navHome'), text: context.t('navDescBreeding')),
+        _FeatureRow(icon: _icon(farmGlyph), title: context.t('navHome'), text: context.t('navDescBreeding')),
         _FeatureRow(
             icon: _icon(Lucide.piggyBank), title: context.t('navSowBoarManagement'), text: context.t('navDescSowsBoars')),
         const SizedBox(height: 10),
@@ -448,7 +449,7 @@ class _CaretakerFeatures extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _GroupTitle(context.t('aboutGroupSows')),
-        _FeatureRow(icon: _icon(Lucide.house), title: context.t('navHome'), text: context.t('navDescBreedingCaretaker')),
+        _FeatureRow(icon: _icon(farmGlyph), title: context.t('navHome'), text: context.t('navDescBreedingCaretaker')),
         _FeatureRow(icon: _icon(Lucide.piggyBank), title: context.t('navSowManagement'), text: context.t('navDescFarmSows')),
         const SizedBox(height: 10),
         _GroupTitle(context.t('aboutGroupHealth')),

@@ -49,6 +49,7 @@ import 'state/task_controller.dart';
 import 'state/vaccination_controller.dart';
 import 'services/push_service.dart';
 import 'shared/widgets/verify_email_banner.dart';
+import 'shared/widgets/session_transitions.dart';
 import 'notifications/notification_center_sheet.dart' show openNotificationCenterSheet;
 import 'caretakers/notifications/caretaker_notification_center_sheet.dart' show openCaretakerNotificationCenterSheet;
 
@@ -505,81 +506,91 @@ class _Sow2TrackAppState extends State<Sow2TrackApp> with WidgetsBindingObserver
         Provider<FarmApi>.value(value: _farmApi),
         Provider<NotificationApi>.value(value: _notificationApi),
       ],
-      child: Consumer2<AuthController, FarmController>(
-        builder: (context, auth, farm, _) {
-          // Also holds on the splash while the backend role check
-          // (`roleLoading`) is still in flight after a raw Firebase sign-in —
-          // otherwise a Caretaker could flash the Owner router for one frame
-          // before `isCaretaker` becomes true.
-          if (auth.status == AuthStatus.unknown ||
-              (auth.status == AuthStatus.authenticated && auth.roleLoading)) {
-            return MaterialApp(
-              debugShowCheckedModeBanner: false,
-              theme: theme,
-              home: const LoadingScreen(),
-            );
-          }
+      // The launch and goodbye screens sit above every app shell below.
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Consumer2<AuthController, FarmController>(
+              builder: (context, auth, farm, _) {
+                // Also holds on the splash while the backend role check
+                // (`roleLoading`) is still in flight after a raw Firebase sign-in —
+                // otherwise a Caretaker could flash the Owner router for one frame
+                // before `isCaretaker` becomes true.
+                if (auth.status == AuthStatus.unknown ||
+                    (auth.status == AuthStatus.authenticated && auth.roleLoading)) {
+                  return MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: theme,
+                    home: const LoadingScreen(),
+                  );
+                }
 
-          // Just signed up here: Verify email, then the Owner's "Your farm is
-          // ready" — before the app itself.
-          if (auth.status == AuthStatus.authenticated && auth.welcomePending && !auth.isAdmin) {
-            return MaterialApp(
-              debugShowCheckedModeBanner: false,
-              theme: theme,
-              home: FirstRunScreen(
-                isOwner: auth.isOwner,
-                onDone: (route) {
-                  auth.finishWelcome();
-                  if (route != null) {
-                    WidgetsBinding.instance.addPostFrameCallback((_) => _router?.go(route));
-                  }
-                },
-              ),
-            );
-          }
+                // Just signed up here: Verify email, then the Owner's "Your farm is
+                // ready" — before the app itself.
+                if (auth.status == AuthStatus.authenticated && auth.welcomePending && !auth.isAdmin) {
+                  return MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: theme,
+                    home: FirstRunScreen(
+                      isOwner: auth.isOwner,
+                      onDone: (route) {
+                        auth.finishWelcome();
+                        if (route != null) {
+                          WidgetsBinding.instance.addPostFrameCallback((_) => _router?.go(route));
+                        }
+                      },
+                    ),
+                  );
+                }
 
-          // Caretaker gets its own app shell — never the Owner's router/drawer.
-          // Caretaker Home/Tasks/Sow Condition/Settings/Notifications are
-          // later, deferred phases; this phase only covers the invitation
-          // flow and a temporary landing placeholder (CaretakerRootScreen).
-          if (auth.status == AuthStatus.authenticated && auth.isCaretaker) {
-            return MaterialApp(
-              debugShowCheckedModeBanner: false,
-              theme: theme,
-              navigatorKey: _caretakerNavigatorKey,
-              navigatorObservers: [caretakerRouteObserver],
-              builder: (context, child) => VerifyEmailGate(child: child ?? const SizedBox.shrink()),
-              home: const CaretakerRootScreen(),
-            );
-          }
+                // Caretaker gets its own app shell — never the Owner's router/drawer.
+                // Caretaker Home/Tasks/Sow Condition/Settings/Notifications are
+                // later, deferred phases; this phase only covers the invitation
+                // flow and a temporary landing placeholder (CaretakerRootScreen).
+                if (auth.status == AuthStatus.authenticated && auth.isCaretaker) {
+                  return MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: theme,
+                    navigatorKey: _caretakerNavigatorKey,
+                    navigatorObservers: [caretakerRouteObserver],
+                    builder: (context, child) => VerifyEmailGate(child: child ?? const SizedBox.shrink()),
+                    home: const CaretakerRootScreen(),
+                  );
+                }
 
-          // The Sow2Track team account: no farm app on the phone.
-          if (auth.status == AuthStatus.authenticated && auth.isAdmin) {
-            return MaterialApp(
-              debugShowCheckedModeBanner: false,
-              theme: theme,
-              home: const TeamAccountScreen(),
-            );
-          }
+                // The Sow2Track team account: no farm app on the phone.
+                if (auth.status == AuthStatus.authenticated && auth.isAdmin) {
+                  return MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: theme,
+                    home: const TeamAccountScreen(),
+                  );
+                }
 
-          // Owner has multiple farms but no valid current selection — mirror the
-          // mobile Figma's FarmSelectionScreen gate.
-          if (auth.status == AuthStatus.authenticated && farm.needsSelection) {
-            return MaterialApp(
-              debugShowCheckedModeBanner: false,
-              theme: theme,
-              home: const FarmSelectionScreen(),
-            );
-          }
+                // Owner has multiple farms but no valid current selection — mirror the
+                // mobile Figma's FarmSelectionScreen gate.
+                if (auth.status == AuthStatus.authenticated && farm.needsSelection) {
+                  return MaterialApp(
+                    debugShowCheckedModeBanner: false,
+                    theme: theme,
+                    home: const FarmSelectionScreen(),
+                  );
+                }
 
-          final router = _router ??= createRouter(auth);
-          return MaterialApp.router(
-            debugShowCheckedModeBanner: false,
-            theme: theme,
-            routerConfig: router,
-            builder: (context, child) => VerifyEmailGate(child: child ?? const SizedBox.shrink()),
-          );
-        },
+                final router = _router ??= createRouter(auth);
+                return MaterialApp.router(
+                  debugShowCheckedModeBanner: false,
+                  theme: theme,
+                  routerConfig: router,
+                  builder: (context, child) => VerifyEmailGate(child: child ?? const SizedBox.shrink()),
+                );
+              },
+            ),
+            MediaQuery.fromView(view: View.of(context), child: const SessionTransitions()),
+          ],
+        ),
       ),
     );
   }

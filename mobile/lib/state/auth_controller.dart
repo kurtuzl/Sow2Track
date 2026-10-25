@@ -213,7 +213,8 @@ class AuthController extends ChangeNotifier {
 
   Future<void> signOut() async {
     try {
-      await beforeSignOut?.call();
+      // Never let it hold up logging out (e.g. no connection).
+      await beforeSignOut?.call().timeout(const Duration(seconds: 4));
     } catch (_) {}
     await _authService.signOut();
   }

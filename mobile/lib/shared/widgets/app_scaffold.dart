@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../shared/widgets/farm_icon.dart';
 import '../../shared/widgets/lucide_icons.dart';
 
 import 'package:go_router/go_router.dart';
@@ -16,6 +17,7 @@ import 'app_logo.dart';
 import 'snack.dart';
 import 'health_icon.dart';
 import '../../notifications/notification_look.dart';
+import 'session_transitions.dart';
 
 /// The prototype's app chrome (`Layout.tsx`): a thin white top bar
 /// (hamburger · centred logo + "Sow2Track" · bell + badge) and a left drawer
@@ -81,7 +83,7 @@ class AppScaffold extends StatelessWidget {
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const AppLogo(size: 32, borderRadius: 8),
+            const HeaderLogoAnchor(child: AppLogo(size: 32, borderRadius: 8)),
             const SizedBox(width: 8),
             const Text(
               'Sow2Track',
@@ -183,7 +185,7 @@ class _AppDrawerState extends State<_AppDrawer> {
 
   static const _destinations = <_NavDestination>[
     _NavDestination(
-      icon: Lucide.house,
+      icon: farmGlyph,
       labelKey: 'navHome',
       route: '/',
       subtitleKey: 'navDescBreeding',
@@ -508,7 +510,7 @@ class _AppDrawerState extends State<_AppDrawer> {
                 borderRadius: BorderRadius.circular(12),
                 onTap: () {
                   Navigator.of(context).pop();
-                  context.read<AuthController>().signOut();
+                  logOutWithGoodbye(context);
                 },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(

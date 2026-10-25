@@ -16,6 +16,7 @@ import 'sheets/help_support_sheet.dart';
 import 'sheets/language_settings_sheet.dart';
 import 'sheets/notification_settings_sheet.dart';
 import '../shared/widgets/farm_icon.dart';
+import '../shared/widgets/session_transitions.dart';
 
 /// Figma Make `pages/Settings.tsx`, Phase 1+2 (Owner-only): Account,
 /// Preferences, Farms, Support, Session. Reachable only via the drawer's
@@ -44,7 +45,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _logout(BuildContext context) =>
-      context.read<AuthController>().signOut();
+      logOutWithGoodbye(context);
 
   @override
   Widget build(BuildContext context) {

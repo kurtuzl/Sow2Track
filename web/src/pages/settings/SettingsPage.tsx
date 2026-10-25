@@ -38,6 +38,7 @@ import { DeleteAccountModal } from '../../components/settings/DeleteAccountModal
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Farm } from '../../lib/types'
 import { FarmIcon } from '../../components/icons/FarmIcon'
+import { logOutWithGoodbye } from '../../lib/goodbye'
 
 interface SettingsRow {
   icon: ComponentType<{ className?: string }>
@@ -85,7 +86,7 @@ function SettingsRows({ items }: { items: SettingsRow[] }) {
 export function SettingsPage() {
   const { t } = useLanguage()
   const navigate = useNavigate()
-  const { signOutUser } = useAuth()
+  const { user, signOutUser } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const { farms, currentFarmId, switchFarm, archiveFarm, restoreFarm, deleteFarm } =
     useFarm()
@@ -111,9 +112,10 @@ export function SettingsPage() {
   // Identical to the sidebar's own sign-out — not a second implementation.
   async function handleLogout() {
     try {
-      await signOutUser()
-      toast.success(t('signedOut'))
-      navigate('/login', { replace: true })
+      await logOutWithGoodbye(user?.displayName, async () => {
+        await signOutUser()
+        navigate('/login', { replace: true })
+      })
     } catch (error) {
       toast.error(friendlyAuthError(error, t))
     }

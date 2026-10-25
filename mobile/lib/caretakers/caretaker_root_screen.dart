@@ -3,10 +3,10 @@ import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
 import '../i18n/t.dart';
-import '../state/auth_controller.dart';
 import '../state/my_caretaker_controller.dart';
 import 'home/caretaker_home_screen.dart';
 import '../shared/widgets/lucide_icons.dart';
+import '../shared/widgets/session_transitions.dart';
 
 /// The Caretaker's own app shell — a separate root from the Owner's
 /// `createRouter`/`AppScaffold` (wired in `app.dart`, not `router.dart`).
@@ -154,7 +154,7 @@ class _LoadErrorScreen extends StatelessWidget {
                   const SizedBox(height: 12),
                   TextButton.icon(
                     key: const Key('caretakerLoadLogOut'),
-                    onPressed: () => context.read<AuthController>().signOut(),
+                    onPressed: () => logOutWithGoodbye(context),
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.neutral600,
                       minimumSize: const Size(0, 44),

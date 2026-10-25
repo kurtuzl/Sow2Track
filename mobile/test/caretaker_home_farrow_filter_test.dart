@@ -1,5 +1,5 @@
-// Caretaker Home → Sows in Gestation: the same chips as the Owner's — All /
-// You record / Owner records.
+// Caretaker Home → Sows in Gestation: Who farrows chips — All / I farrow /
+// Owner / Other caretakers (always shown, even at 0).
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -157,10 +157,52 @@ Breeding _handed(String id, String sowId, String tag, int farrowsInDays, String?
       'farrowingCaretakerId': handler,
     });
 
+// The Home clock never settles — pump a few frames instead.
+Future<void> _frames(WidgetTester tester) async {
+  for (var i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+}
+
+/// The chips scroll sideways: bring this one into view, then tap it.
+Future<void> _pick(WidgetTester tester, String key) async {
+  await tester.ensureVisible(find.byKey(Key(key)));
+  await _frames(tester);
+  await tester.tap(find.byKey(Key(key)));
+  await _frames(tester);
+}
+
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
-  testWidgets('All / You record / Owner records', (tester) async {
+  testWidgets('Chips scroll sideways: › to the end, ‹ back to the start', (tester) async {
+    await _pump(tester,
+        sows: [_sow('s1', 'AYUNS')],
+        breedings: [_handed('b1', 's1', 'AYUNS', 10, null)]);
+    // The test font is wide, so the later chips start off to the right.
+    expect(find.byKey(const Key('whoFarrowsMore')), findsOneWidget);
+    expect(find.byKey(const Key('whoFarrowsBack')), findsNothing);
+    for (var i = 0; i < 6 && find.byKey(const Key('whoFarrowsMore')).evaluate().isNotEmpty; i++) {
+      await tester.tap(find.byKey(const Key('whoFarrowsMore')));
+      await _frames(tester);
+    }
+    expect(find.byKey(const Key('whoFarrowsMore')), findsNothing);
+    final row = tester.getRect(find.byKey(const Key('whoFarrowsScroll')));
+    expect(tester.getRect(find.byKey(const Key('caretakerFarrowFilter-others'))).right,
+        lessThanOrEqualTo(row.right + 0.5));
+    // At the end: the ‹ button takes you back.
+    expect(find.byKey(const Key('whoFarrowsBack')), findsOneWidget);
+    for (var i = 0; i < 6 && find.byKey(const Key('whoFarrowsBack')).evaluate().isNotEmpty; i++) {
+      await tester.tap(find.byKey(const Key('whoFarrowsBack')));
+      await _frames(tester);
+    }
+    expect(find.byKey(const Key('whoFarrowsBack')), findsNothing);
+    expect(find.byKey(const Key('whoFarrowsMore')), findsOneWidget);
+    expect(tester.getRect(find.byKey(const Key('caretakerFarrowFilter-all'))).left,
+        greaterThanOrEqualTo(row.left - 0.5));
+  });
+
+  testWidgets('All / I farrow / Owner / Other caretakers (shown at 0 too)', (tester) async {
     await _pump(tester,
         sows: [_sow('s1', 'AYUNS'), _sow('s2', 'AUG 31'), _sow('s3', 'AYUN')],
         breedings: [
@@ -170,18 +212,30 @@ void main() {
         ]);
     expect(find.text('All (3)'), findsOneWidget);
     expect(find.text('I farrow (1)'), findsOneWidget);
-    expect(find.text('Others (2)'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('caretakerFarrowFilter-mine')));
-    for (var i = 0; i < 3; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
+    expect(find.text('Owner (2)'), findsOneWidget);
+    expect(find.text('Other caretakers (0)'), findsOneWidget);
+    await _pick(tester, 'caretakerFarrowFilter-mine');
     expect(find.text('AUG 31'), findsOneWidget);
     expect(find.text('AYUNS'), findsNothing);
-    await tester.tap(find.byKey(const Key('caretakerFarrowFilter-owner')));
-    for (var i = 0; i < 3; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
+    await _pick(tester, 'caretakerFarrowFilter-owner');
     expect(find.text('AUG 31'), findsNothing);
     expect(find.text('AYUNS'), findsOneWidget);
+  });
+
+  testWidgets('Other caretakers: the sows another caretaker farrows', (tester) async {
+    await _pump(tester,
+        sows: [_sow('s1', 'AYUNS'), _sow('s2', 'AUG 31'), _sow('s3', 'AYUN')],
+        breedings: [
+          _handed('b1', 's1', 'AYUNS', 10, null),
+          _handed('b2', 's2', 'AUG 31', 71, 'c1'),
+          _handed('b3', 's3', 'AYUN', 108, 'c2'),
+        ]);
+    expect(find.text('I farrow (1)'), findsOneWidget);
+    expect(find.text('Owner (1)'), findsOneWidget);
+    expect(find.text('Other caretakers (1)'), findsOneWidget);
+    await _pick(tester, 'caretakerFarrowFilter-others');
+    expect(find.text('AYUN'), findsOneWidget);
+    expect(find.text('AYUNS'), findsNothing);
+    expect(find.text('AUG 31'), findsNothing);
   });
 }

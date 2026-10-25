@@ -181,8 +181,8 @@ class _BodyState extends State<_Body> {
   /// 'gestation' / 'awaiting' / 'rebreed' / 'after'; null = the default.
   String? _view;
 
-  /// Sows in Gestation: 'all' / 'mine' (they record it) / 'owner' — same
-  /// chips as the Owner's.
+  /// Sows in Gestation: 'all' / 'mine' (they farrow her) / 'owner' /
+  /// 'others' (another caretaker) — same chips as the Owner's.
   String _farrowFilter = 'all';
 
   MyHomeController get c => widget.controller;
@@ -374,14 +374,18 @@ class _BodyState extends State<_Body> {
           else ...[
             Builder(
               builder: (context) {
-                bool mine(Breeding b) =>
-                    me != null && b.farrowingCaretakerId == me;
-                final mineCount = confirmed.where(mine).length;
+                // Who farrows her: 'mine', 'owner' or 'others'.
+                String who(Breeding b) => b.farrowingCaretakerId == null
+                    ? 'owner'
+                    : b.farrowingCaretakerId == me
+                    ? 'mine'
+                    : 'others';
+                int count(String key) =>
+                    confirmed.where((b) => who(b) == key).length;
                 final due = widget.dueFilter;
                 final shown = [
                   for (final b in confirmed)
-                    if ((_farrowFilter == 'all' ||
-                            (_farrowFilter == 'mine') == mine(b)) &&
+                    if ((_farrowFilter == 'all' || who(b) == _farrowFilter) &&
                         switch (due) {
                           DueFilter.all => true,
                           DueFilter.near =>
@@ -393,22 +397,10 @@ class _BodyState extends State<_Body> {
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Who farrows — same light chips as the Owner's.
-                    Wrap(
+                    // Who farrows — same scrolling chip row as the Owner's.
+                    WhoFarrowsChipRow(
                       key: const Key('caretakerFarrowFilter'),
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          context.t('whoFarrowsLabel').toUpperCase(),
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.5,
-                            color: AppColors.neutral400,
-                          ),
-                        ),
+                      chips: [
                         for (final (key, label) in [
                           (
                             'all',
@@ -416,12 +408,19 @@ class _BodyState extends State<_Body> {
                           ),
                           (
                             'mine',
-                            context.t('youRecordGroup', {'n': mineCount}),
+                            context.t('youRecordGroup', {'n': count('mine')}),
                           ),
                           (
                             'owner',
-                            context.t('othersFarrowGroup', {
-                              'n': confirmed.length - mineCount,
+                            context.t('ownerFarrowGroup', {
+                              'n': count('owner'),
+                            }),
+                          ),
+                          // Always shown, even at 0 (like the Owner's chips).
+                          (
+                            'others',
+                            context.t('otherCaretakersFarrowGroup', {
+                              'n': count('others'),
                             }),
                           ),
                         ])

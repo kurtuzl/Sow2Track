@@ -6,7 +6,6 @@ import {
   Check,
   CheckSquare,
   ChevronDown,
-  Home,
   BarChart3,
   LayoutDashboard,
   LogOut,
@@ -24,6 +23,7 @@ import { useLanguage } from '../../hooks/useLanguage'
 import { friendlyAuthError } from '../../lib/authErrors'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import { FarmIcon } from '../icons/FarmIcon'
+import { logOutWithGoodbye } from '../../lib/goodbye'
 import { HealthIcon } from '../icons/HealthIcon'
 
 interface NavItem {
@@ -39,7 +39,7 @@ interface NavItem {
 // Mirrors the Figma Make sidebar (`src/app/components/Layout.tsx`).
 const NAV_ITEMS: NavItem[] = [
   { to: '/dashboard', labelKey: 'navDashboard', descKey: 'navDescDashboard', icon: LayoutDashboard, enabled: true },
-  { to: '/gestation', labelKey: 'navHome', descKey: 'navDescBreeding', icon: Home, enabled: true },
+  { to: '/gestation', labelKey: 'navHome', descKey: 'navDescBreeding', icon: FarmIcon, enabled: true },
   { to: '/sows', labelKey: 'navSowBoarManagement', descKey: 'navDescSowsBoars', icon: PiggyBank, enabled: true },
   { to: '/calendar', labelKey: 'navCalendar', descKey: 'navDescCalendar', icon: Calendar, enabled: true },
   { to: '/tasks', labelKey: 'navTasks', descKey: 'navDescTasks', icon: CheckSquare, enabled: true },
@@ -180,9 +180,11 @@ export function Sidebar() {
   async function handleSignOut() {
     setMenuOpen(false)
     try {
-      await signOutUser()
-      toast.success(t('signedOut'))
-      navigate('/login', { replace: true })
+      // The goodbye card says it's done — no extra "Signed out" message.
+      await logOutWithGoodbye(user?.displayName, async () => {
+        await signOutUser()
+        navigate('/login', { replace: true })
+      })
     } catch (error) {
       toast.error(friendlyAuthError(error, t))
     }
@@ -195,7 +197,7 @@ export function Sidebar() {
     <aside className="fixed inset-y-0 left-0 z-30 flex w-60 flex-col border-r border-neutral-200 bg-white">
       {/* Logo */}
       <div className="flex items-center gap-3 border-b border-neutral-100 px-5 py-4">
-        <BrandMark size={36} rounded="xl" subtitle={t('ownerPortal')} />
+        <BrandMark size={36} rounded="xl" subtitle={t('ownerPortal')} headerLogo />
       </div>
 
       {/* Farm switcher */}

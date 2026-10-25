@@ -6,6 +6,7 @@ import App from './App.tsx'
 import { FirebaseConfigGate } from './components/FirebaseConfigGate.tsx'
 import { AuthProvider } from './context/AuthProvider.tsx'
 import { LanguageProvider } from './context/LanguageProvider.tsx'
+import { SessionTransitions } from './components/SessionTransitions.tsx'
 import './index.css'
 
 const rootElement = document.getElementById('root')
@@ -20,6 +21,7 @@ createRoot(rootElement).render(
         <AuthProvider>
           <LanguageProvider>
             <App />
+            <SessionTransitions />
             <Toaster richColors position="top-right" closeButton />
           </LanguageProvider>
         </AuthProvider>

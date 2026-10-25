@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/app_colors.dart';
 import '../../../shared/widgets/app_logo.dart';
+import '../../../shared/widgets/session_transitions.dart';
 import 'caretaker_notification_bell.dart';
 import '../../../shared/widgets/lucide_icons.dart';
 
@@ -44,7 +45,7 @@ class CaretakerAppBar extends StatelessWidget implements PreferredSizeWidget {
       title: const Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          AppLogo(size: 32, borderRadius: 8),
+          HeaderLogoAnchor(child: AppLogo(size: 32, borderRadius: 8)),
           SizedBox(width: 8),
           Text(
             'Sow2Track',

@@ -13,6 +13,7 @@ import { getTodayString, parseISODate, toISODate } from '../../lib/dates'
 import * as breedingsApi from '../../lib/api/breedings'
 import * as sowsApi from '../../lib/api/sows'
 import * as boarsApi from '../../lib/api/boars'
+import * as caretakersApi from '../../lib/api/caretakers'
 import type { Breeding } from '../../lib/types'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
@@ -27,6 +28,10 @@ vi.mock('../../lib/api/sows', async (importOriginal) => {
 vi.mock('../../lib/api/boars', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api/boars')>()
   return { ...actual, boarApi: { ...actual.boarApi, list: vi.fn() } }
+})
+vi.mock('../../lib/api/caretakers', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../lib/api/caretakers')>()
+  return { ...actual, caretakerApi: { ...actual.caretakerApi, list: vi.fn() } }
 })
 
 const en = translations.en
@@ -79,14 +84,25 @@ describe('Sows in Gestation — filter by who records the farrowing', () => {
   })
   afterEach(cleanup)
 
-  it('All / Caretaker records / You record', async () => {
+  it('All / I farrow / one chip per caretaker (even at 0)', async () => {
+    vi.mocked(caretakersApi.caretakerApi.list).mockResolvedValue([
+      { id: 'ct1', name: 'Juan', status: 'active' },
+      { id: 'ct2', name: 'Ana', status: 'active' },
+      { id: 'ct3', name: 'Ben', status: 'pending' },
+    ] as never)
     renderPage()
     expect((await screen.findByTestId('farrow-filter-all')).textContent).toBe('All (3)')
-    expect(screen.getByTestId('farrow-filter-caretaker').textContent).toBe('Caretaker farrows (1)')
     expect(screen.getByTestId('farrow-filter-owner').textContent).toBe('I farrow (2)')
-    fireEvent.click(screen.getByTestId('farrow-filter-caretaker'))
+    expect((await screen.findByTestId('farrow-filter-ct1')).textContent).toBe('Juan (1)')
+    expect(screen.getByTestId('farrow-filter-ct2').textContent).toBe('Ana (0)')
+    // Not joined yet: no chip.
+    expect(screen.queryByTestId('farrow-filter-ct3')).toBeNull()
+    fireEvent.click(screen.getByTestId('farrow-filter-ct1'))
     expect(screen.getByText('SOW-c1')).toBeTruthy()
     expect(screen.queryByText('SOW-c2')).toBeNull()
+    fireEvent.click(screen.getByTestId('farrow-filter-ct2'))
+    expect(screen.queryByText('SOW-c1')).toBeNull()
+    expect(screen.getByText(en.awaitingGroupEmpty)).toBeTruthy()
     fireEvent.click(screen.getByTestId('farrow-filter-owner'))
     expect(screen.queryByText('SOW-c1')).toBeNull()
     expect(screen.getByText('SOW-c2')).toBeTruthy()
@@ -94,6 +110,7 @@ describe('Sows in Gestation — filter by who records the farrowing', () => {
 })
 
 beforeEach(() => {
+  vi.mocked(caretakersApi.caretakerApi.list).mockReset().mockResolvedValue([])
   vi.mocked(sowsApi.sowApi.list).mockReset().mockResolvedValue([])
   vi.mocked(boarsApi.boarApi.list).mockReset().mockResolvedValue([])
   vi.mocked(breedingsApi.breedingApi.list).mockReset().mockResolvedValue([

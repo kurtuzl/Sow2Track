@@ -72,8 +72,8 @@ type GestationView = 'gestation' | 'awaiting' | 'rebreed' | 'after'
 export function GestationPage() {
   const { t, language } = useLanguage()
   const [sows, setSows] = useState<Sow[]>([])
-  // Sows in Gestation: everyone / the ones a caretaker records / yours.
-  const [farrowFilter, setFarrowFilter] = useState<'all' | 'caretaker' | 'owner'>('all')
+  // Sows in Gestation: everyone / yours / one caretaker's (their id).
+  const [farrowFilter, setFarrowFilter] = useState<string>('all')
   // For "Caretaker: … · Change" on each card.
   const [caretakers, setCaretakers] = useState<Caretaker[]>([])
   useEffect(() => {
@@ -444,8 +444,8 @@ export function GestationPage() {
   // In Gestation after the Who farrows chips and a stat card's filter.
   const shownConfirmed = confirmed.filter((b) => {
     if (calSowId) return b.sowId === calSowId
-    if (farrowFilter === 'caretaker' && !b.farrowingCaretakerId) return false
     if (farrowFilter === 'owner' && b.farrowingCaretakerId) return false
+    if (farrowFilter !== 'all' && farrowFilter !== 'owner' && b.farrowingCaretakerId !== farrowFilter) return false
     const d = daysUntilFarrowing(b.expectedFarrowingDate)
     if (dueFilter === 'near') return d >= 0 && d <= 7
     if (dueFilter === 'overdue') return d < 0
@@ -1014,19 +1014,29 @@ export function GestationPage() {
                 ) : (
                   <>
                   {/* Who farrows — only when the farm has a caretaker (or one
-                      already has a farrowing). Same chips as the Calendar's. */}
+                      already has a farrowing): you, then one chip per
+                      caretaker (every active one, even at 0). */}
                   {!calSowId && (caretakers.some((c) => c.status === 'active') || confirmed.some((b) => b.farrowingCaretakerId)) && (
                     <div data-testid="farrow-filter" className="mb-4 flex flex-wrap items-center gap-2">
                       <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-neutral-400">
                         {t('whoFarrowsLabel')}
                       </span>
-                      {(
-                        [
-                          ['all', `${t('filterAll')} (${confirmed.length})`],
-                          ['caretaker', t('caretakerRecordsGroup', { n: confirmed.filter((b) => b.farrowingCaretakerId).length })],
-                          ['owner', t('youRecordGroup', { n: confirmed.filter((b) => !b.farrowingCaretakerId).length })],
-                        ] as const
-                      ).map(([key, label]) => (
+                      {[
+                        ['all', `${t('filterAll')} (${confirmed.length})`],
+                        ['owner', t('youRecordGroup', { n: confirmed.filter((b) => !b.farrowingCaretakerId).length })],
+                        // Active caretakers, plus anyone still given a farrowing.
+                        ...[
+                          ...new Set([
+                            ...caretakers.filter((c) => c.status === 'active').map((c) => c.id),
+                            ...confirmed.flatMap((b) => (b.farrowingCaretakerId ? [b.farrowingCaretakerId] : [])),
+                          ]),
+                        ].map((id) => [
+                          id,
+                          `${caretakers.find((c) => c.id === id)?.name ?? t('dashColCaretaker')} (${
+                            confirmed.filter((b) => b.farrowingCaretakerId === id).length
+                          })`,
+                        ]),
+                      ].map(([key, label]) => (
                         <button
                           key={key}
                           type="button"

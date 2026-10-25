@@ -80,7 +80,54 @@
 .auth-lang-in { animation: auth-lang-in 0.45s var(--auth-ease) both }
 .auth-shake { animation: auth-shake 0.3s var(--auth-ease) both }
 .auth-shake-b { animation: auth-shake-b 0.3s var(--auth-ease) both }
+/* Opening and logging out (components/SessionTransitions.tsx): the logo
+   grows in with a soft ring, the words rise, a slim bar fills; on logout a
+   ring spins, then closes into a check. */
+@keyframes launch-pop { from { opacity: 0; transform: translateY(6px) scale(0.85) } 70% { opacity: 1; transform: scale(1.03) } to { opacity: 1; transform: none } }
+@keyframes launch-rise { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+@keyframes launch-halo { from { opacity: 0.8; transform: scale(0.85) } to { opacity: 0; transform: scale(1.6) } }
+@keyframes launch-bar { from { width: 0 } to { width: 100% } }
+@keyframes launch-out { to { opacity: 0; transform: scale(1.03) } }
+@keyframes bye-spin { to { transform: rotate(360deg) } }
+@keyframes bye-draw { to { stroke-dashoffset: 0 } }
+.launch-pop { animation: launch-pop 0.75s var(--auth-ease) both }
+.launch-rise { animation: launch-rise 0.5s var(--auth-ease) both }
+.launch-halo { animation: launch-halo 1.6s ease-out 0.35s both }
+.launch-bar { animation: launch-bar 1.3s cubic-bezier(0.4, 0, 0.2, 1) 0.5s both }
+.launch-out { animation: launch-out 0.45s var(--auth-ease) both }
+.bye-spin { animation: bye-spin 1s linear infinite; transform-origin: 50% 50% }
+.bye-draw { stroke-dasharray: 30; stroke-dashoffset: 30; animation: bye-draw 0.4s ease-out 0.15s both }
+/* The green: soft light drifting, faint leaves swaying, the name coming
+   into focus, a shine on the bar; it lifts away with a curved edge, and on
+   logout spreads out from where Log out was clicked. */
+:root { --curtain-ease: cubic-bezier(0.76, 0, 0.24, 1) }
+@keyframes launch-drift-a { to { transform: translate(18%, 12%) } }
+@keyframes launch-drift-b { to { transform: translate(-16%, -10%) } }
+@keyframes launch-sway { to { rotate: 6deg } }
+@keyframes launch-focus { from { opacity: 0; filter: blur(8px); transform: translateY(6px) } to { opacity: 1; filter: none; transform: none } }
+@keyframes launch-shine { from { transform: translateX(-120%) } to { transform: translateX(300%) } }
+@keyframes bye-spread { from { clip-path: circle(0% at var(--x, 50%) var(--y, 50%)) } to { clip-path: circle(150% at var(--x, 50%) var(--y, 50%)) } }
+.launch-drift-a { animation: launch-drift-a 9s ease-in-out infinite alternate }
+.launch-drift-b { animation: launch-drift-b 11s ease-in-out infinite alternate }
+.launch-sway { animation: launch-sway 7s ease-in-out infinite alternate }
+.launch-focus { animation: launch-focus 0.7s var(--auth-ease) 0.25s both }
+.launch-halo-2 { animation: launch-halo 1.6s ease-out 0.7s both }
+.launch-shine { animation: launch-shine 1.2s linear infinite }
+.launch-lift { transform: translateY(-115%); transition: transform 0.85s var(--curtain-ease) }
+.launch-fade { opacity: 0; transition: opacity 0.5s ease }
+.launch-flyer { transition: left 0.8s var(--curtain-ease), top 0.8s var(--curtain-ease), width 0.8s var(--curtain-ease), height 0.8s var(--curtain-ease), background-color 0.6s, border-color 0.6s, box-shadow 0.6s, opacity 0.2s }
+.bye-spread { animation: bye-spread 0.75s var(--curtain-ease) both }
 @media (prefers-reduced-motion: reduce) {
+  @keyframes launch-pop { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes launch-rise { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes launch-out { to { opacity: 0 } }
+  @keyframes launch-focus { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes bye-spread { from { opacity: 0 } to { opacity: 1 } }
+  .launch-halo, .launch-halo-2 { animation: none; opacity: 0 }
+  .launch-drift-a, .launch-drift-b, .launch-sway, .launch-shine { animation: none }
+  .launch-lift { transform: none; opacity: 0; transition: opacity 0.3s }
+  .launch-flyer { transition: opacity 0.2s }
+  .bye-spin { animation-duration: 2.5s }
   @keyframes auth-bg-in { from { opacity: 0 } to { opacity: 1 } }
   @keyframes auth-card-in { from { opacity: 0 } to { opacity: 1 } }
   @keyframes auth-slide-in { from { opacity: 0 } to { opacity: 1 } }

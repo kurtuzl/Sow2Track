@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../shared/widgets/farm_icon.dart';
 import '../../../shared/widgets/lucide_icons.dart';
 
 import 'package:provider/provider.dart';
@@ -15,6 +16,7 @@ import '../../sow_condition/caretaker_health_screen.dart';
 import '../../sows/caretaker_sow_management_screen.dart';
 import '../../tasks/caretaker_tasks_screen.dart';
 import '../../../shared/widgets/health_icon.dart';
+import '../../../shared/widgets/session_transitions.dart';
 
 /// Which Caretaker screen the drawer is currently opened from — drives the
 /// active-row highlight, mirroring Owner's `AppScaffold(currentRoute: ...)`.
@@ -206,7 +208,7 @@ class CaretakerDrawer extends StatelessWidget {
               children: [
                 _CaretakerDrawerRow(
                   item: const _CaretakerNavItem(
-                    icon: Lucide.house,
+                    icon: farmGlyph,
                     // Same name as the Owner's page — it's the same page.
                     labelKey: 'navHome',
                     subtitleKey: 'navDescBreedingCaretaker',
@@ -294,7 +296,7 @@ class CaretakerDrawer extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
                 onTap: () {
                   Navigator.of(context).pop();
-                  context.read<AuthController>().signOut();
+                  logOutWithGoodbye(context);
                 },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(

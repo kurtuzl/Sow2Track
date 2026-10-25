@@ -4,7 +4,6 @@ import {
   Calendar,
   Check,
   CheckSquare,
-  Home,
   LayoutDashboard,
   PiggyBank,
   Syringe,
@@ -14,6 +13,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { HealthIcon } from '../icons/HealthIcon'
+import { FarmIcon } from '../icons/FarmIcon'
 import { BrandMark } from '../BrandMark'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
@@ -53,7 +53,7 @@ const FEATURE_GROUPS: { name: TranslationKey; items: { icon: Icon; title: Transl
     name: 'aboutGroupCycle',
     items: [
       { icon: PiggyBank, title: 'navSowBoarManagement', text: 'navDescSowsBoars' },
-      { icon: Home, title: 'navHome', text: 'navDescBreeding' },
+      { icon: FarmIcon, title: 'navHome', text: 'navDescBreeding' },
     ],
   },
   {

@@ -368,7 +368,7 @@ void main() {
     },
   );
 
-  testWidgets('Sows in Gestation: Who farrows — All / Caretaker / Me', (
+  testWidgets('Sows in Gestation: Who farrows — All / I farrow / each caretaker', (
     tester,
   ) async {
     await _pump(
@@ -381,12 +381,18 @@ void main() {
       ],
     );
     expect(find.text('All (3)'), findsOneWidget);
+    expect(find.text('I farrow (2)'), findsOneWidget);
+    // Not in the farm's caretaker list here: shown as "Caretaker".
     expect(find.text('Caretaker (1)'), findsOneWidget);
-    expect(find.text('Me (2)'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('farrowFilter-caretaker')));
+    // The chips scroll sideways: bring each one into view first.
+    await tester.ensureVisible(find.byKey(const Key('farrowFilter-ct1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('farrowFilter-ct1')));
     await tester.pumpAndSettle();
     expect(find.text('SOW-k1'), findsOneWidget);
     expect(find.text('SOW-k2'), findsNothing);
+    await tester.ensureVisible(find.byKey(const Key('farrowFilter-owner')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('farrowFilter-owner')));
     await tester.pumpAndSettle();
     expect(find.text('SOW-k1'), findsNothing);

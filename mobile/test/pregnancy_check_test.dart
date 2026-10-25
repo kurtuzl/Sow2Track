@@ -346,7 +346,7 @@ void main() {
       );
       expect(find.byKey(const Key('unsuccessfulSuggested')), findsOneWidget);
       expect(
-        find.text('Day 20 · Heat seen · Boar near her · by Juan'),
+        find.text('Day 20 · Heat seen · Placed beside the boar · by Juan'),
         findsOneWidget,
       );
       // Still shown, disabled, with the reason.
@@ -522,7 +522,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('cycleHeatChecks')), findsOneWidget);
     expect(
-      find.textContaining('Day 20 · No heat · Boar near her · by Juan'),
+      find.textContaining('Day 20 · No heat · Placed beside the boar · by Juan'),
       findsOneWidget,
     );
   });

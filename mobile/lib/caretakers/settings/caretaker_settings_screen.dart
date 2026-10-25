@@ -24,6 +24,7 @@ import '../../state/my_task_controller.dart';
 import '../home/widgets/caretaker_app_bar.dart';
 import '../home/widgets/caretaker_drawer.dart';
 import 'widgets/farm_membership_card.dart';
+import '../../shared/widgets/session_transitions.dart';
 
 /// Caretaker Settings — Figma Make `pages/Settings.tsx`'s caretaker branch:
 /// Account, Preferences, Support (all identical to Owner's — the six sheets
@@ -66,7 +67,7 @@ class _CaretakerSettingsScreenState extends State<CaretakerSettingsScreen> {
   }
 
   Future<void> _logout(BuildContext context) =>
-      context.read<AuthController>().signOut();
+      logOutWithGoodbye(context);
 
   Future<void> _requestLeave(int sowCount, int taskCount) async {
     final confirmed = await showConfirmDialog(

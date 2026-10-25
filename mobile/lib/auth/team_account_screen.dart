@@ -1,10 +1,9 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
 
 import '../i18n/t.dart';
 import '../shared/widgets/app_logo.dart';
 import '../shared/widgets/primary_button.dart';
-import '../state/auth_controller.dart';
+import '../shared/widgets/session_transitions.dart';
 
 /// The Sow2Track team (Admin) account has no farm app — its account help
 /// desk is on the Web (/admin).
@@ -37,7 +36,7 @@ class TeamAccountScreen extends StatelessWidget {
                 const SizedBox(height: 24),
                 PrimaryButton(
                   label: context.t('logOut'),
-                  onPressed: () => context.read<AuthController>().signOut(),
+                  onPressed: () => logOutWithGoodbye(context),
                 ),
               ],
             ),

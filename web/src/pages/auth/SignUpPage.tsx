@@ -43,7 +43,7 @@ export function SignUpPage() {
     farm: !farmName.trim() ? t('authEnterFarm') : undefined,
     email: !email.trim() ? t('authEnterEmail') : !isEmail(email) ? t('authEnterValidEmail') : undefined,
     phone: phone.trim() !== '' && !isPhoneNumber(phone) ? t('phoneInvalid') : undefined,
-    password: password.length < 6 ? t('authPasswordShort') : undefined,
+    password: password.length < 8 ? t('authPasswordShort') : undefined,
     confirm: !confirm || confirm !== password ? t('authPasswordMismatch') : undefined,
   }
   // Shown after a try — except a wrong phone or a mismatch, which show as

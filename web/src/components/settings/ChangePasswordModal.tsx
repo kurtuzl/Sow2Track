@@ -30,6 +30,10 @@ export function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
   async function handleChangePassword(event: FormEvent) {
     event.preventDefault()
     if (!check.passes([empty(currentPassword), empty(newPassword), empty(confirmPassword)])) return
+    if (newPassword.length < 8) {
+      setPasswordError(t('authPasswordShort'))
+      return
+    }
     if (newPassword !== confirmPassword) {
       setPasswordError(t('passwordsDoNotMatch'))
       return

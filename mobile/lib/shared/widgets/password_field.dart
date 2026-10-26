@@ -23,7 +23,7 @@ class PasswordField extends StatefulWidget {
     this.hintText = '••••••••',
   });
 
-  /// The grey text while empty (Create account: "At least 6 characters").
+  /// The grey text while empty (Create account: "At least 8 characters").
   final String hintText;
 
   /// Shown under the field in red, with a red border (e.g. a wrong password).

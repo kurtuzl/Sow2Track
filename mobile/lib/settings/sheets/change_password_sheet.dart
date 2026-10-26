@@ -49,6 +49,10 @@ class _ChangePasswordFormState extends State<_ChangePasswordForm> {
       setState(() => _passwordError = context.tRead('allFieldsRequired'));
       return;
     }
+    if (_newPassword.text.length < 8) {
+      setState(() => _passwordError = context.tRead('atLeastEightCharacters'));
+      return;
+    }
     if (_newPassword.text != _confirmPassword.text) {
       setState(() => _passwordError = context.tRead('passwordsDoNotMatch'));
       return;

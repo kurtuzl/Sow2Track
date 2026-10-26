@@ -107,7 +107,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   /// 1 weak · 2 good · 3 strong — same rule as Web's `passwordStrength`.
   static int strengthOf(String password) {
     final score = [
-      password.length >= 6,
+      password.length >= 8,
       password.length >= 10,
       RegExp('[a-z]').hasMatch(password) && RegExp('[A-Z]').hasMatch(password),
       RegExp(r'\d').hasMatch(password),
@@ -206,8 +206,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
               prefixIcon: Lucide.lock,
               hintText: context.t('authPasswordPlaceholder'),
               onFieldSubmitted: (_) => _submit(),
-              validator: (value) => (value == null || value.length < 6)
-                  ? context.tRead('atLeastSixCharacters')
+              validator: (value) => (value == null || value.length < 8)
+                  ? context.tRead('atLeastEightCharacters')
                   : null,
             ),
             ValueListenableBuilder<TextEditingValue>(

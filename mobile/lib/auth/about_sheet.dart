@@ -201,6 +201,28 @@ class _AboutSheetState extends State<_AboutSheet> {
 }
 
 /// Grey track with a white pill on the picked item (the About tabs).
+/// A step's name under its circle: wraps between words ("Check kung
+/// buntis"), and a single long word ("Pagbubuntis") shrinks a little to fit
+/// instead of breaking in the middle.
+class _StepName extends StatelessWidget {
+  const _StepName(this.text, {required this.style});
+
+  final String text;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Text(text, textAlign: TextAlign.center, style: style);
+    return text.contains(' ')
+        ? label
+        : Padding(
+            // A little air so two long neighbours don't touch.
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: FittedBox(fit: BoxFit.scaleDown, child: label),
+          );
+  }
+}
+
 class _Segmented extends StatelessWidget {
   const _Segmented({
     required this.labels,
@@ -245,12 +267,14 @@ class _Segmented extends StatelessWidget {
                           ]
                         : null,
                   ),
+                  // Like the mockup: a long tab name (TL) wraps to two lines.
                   child: Text(
                     labels[i],
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    maxLines: 2,
+                    textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 13.5,
+                      height: 1.15,
                       fontWeight: FontWeight.w600,
                       color: i == index
                           ? AppColors.neutral900
@@ -464,16 +488,22 @@ class AccessTag extends StatelessWidget {
       color: always ? AppColors.emerald100 : AppColors.blue100,
       borderRadius: BorderRadius.circular(999),
     ),
-    child: Text(
-      context.t(
-        who
-            ? (always ? 'aboutAnyone' : 'aboutOnlyYou')
-            : (always ? 'aboutAlways' : 'aboutIfGiven'),
-      ),
-      style: TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w600,
-        color: always ? AppColors.emerald800 : AppColors.blue700,
+    // One line always ("Kung ibinigay" shrinks a little rather than wrap).
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        context.t(
+          who
+              ? (always ? 'aboutAnyone' : 'aboutOnlyYou')
+              : (always ? 'aboutAlways' : 'aboutIfGiven'),
+        ),
+        maxLines: 1,
+        softWrap: false,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: always ? AppColors.emerald800 : AppColors.blue700,
+        ),
       ),
     ),
   );
@@ -855,11 +885,10 @@ class _OwnerHowTo extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 6),
-                      Text(
+                      _StepName(
                         context.t('aboutStep${i + 1}Short'),
-                        textAlign: TextAlign.center,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 10.5,
                           height: 1.2,
                           fontWeight: i == step
                               ? FontWeight.w700

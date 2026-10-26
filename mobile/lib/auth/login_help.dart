@@ -232,8 +232,10 @@ class _LoginHelpSheet extends StatelessWidget {
                 ),
                 Text(
                   context.t('loginHelpNeverPassword'),
+                  // Centred like the mockup, even when it wraps (TL).
+                  textAlign: TextAlign.center,
                   style: const TextStyle(
-                    fontSize: 12,
+                    fontSize: 11,
                     color: AppColors.neutral500,
                   ),
                 ),
@@ -400,7 +402,7 @@ class _ContactChipState extends State<_ContactChip> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 11.5,
+              fontSize: 11,
               fontWeight: FontWeight.w600,
               color: AppColors.emerald800,
             ),
@@ -414,11 +416,12 @@ class _ContactChipState extends State<_ContactChip> {
             borderRadius: BorderRadius.circular(8),
             onTap: _copy,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+              // The mockup's small Copy button (TL "Kopyahin" is wider).
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
               child: Text(
                 context.t(_copied ? 'loginHelpCopied' : 'loginHelpCopy'),
                 style: const TextStyle(
-                  fontSize: 12,
+                  fontSize: 11,
                   fontWeight: FontWeight.w600,
                   color: AppColors.emerald700,
                 ),

@@ -31,7 +31,7 @@ const ENGLISH: Partial<Record<TranslationKey, string>> = {
   aeUserNotFound: 'No account found with that email.',
   aeWrongCredential: 'Incorrect email or password.',
   aeEmailInUse: 'An account with that email already exists.',
-  aeWeakPassword: 'Password should be at least 6 characters.',
+  aeWeakPassword: 'Password should be at least 8 characters.',
   aeTooMany: 'Too many attempts. Please wait a moment and try again.',
   aeNetwork: 'Network error. Check your connection and try again.',
   aeGeneric: 'Something went wrong. Please try again.',

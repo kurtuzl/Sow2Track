@@ -14,7 +14,7 @@ export function shakeClass(error: string | undefined, tries: number): string {
 /** Password strength for the sign-up meter: 1 weak, 2 fair, 3 strong. */
 export function passwordStrength(password: string): 1 | 2 | 3 {
   const score = [
-    password.length >= 6,
+    password.length >= 8,
     password.length >= 10,
     /[a-z]/.test(password) && /[A-Z]/.test(password),
     /\d/.test(password),

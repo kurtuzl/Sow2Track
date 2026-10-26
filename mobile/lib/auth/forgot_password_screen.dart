@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -196,6 +197,23 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 }
 
+/// Opens the phone's email app (Android, see MainActivity); a short note if there is none.
+Future<void> _openEmailApp(BuildContext context, String email) async {
+  var opened = false;
+  try {
+    opened =
+        await const MethodChannel('sow2track/email')
+            .invokeMethod<bool>('openInbox', {'email': email}) ??
+        false;
+  } on PlatformException {
+    opened = false;
+  } on MissingPluginException {
+    opened = false;
+  }
+  if (!opened && context.mounted)
+    showSnack(context, context.tRead('noEmailApp'), isError: true);
+}
+
 /// The "sent" confirmation sub-screen.
 class _SentView extends StatelessWidget {
   const _SentView({
@@ -266,7 +284,31 @@ class _SentView extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          PrimaryButton(label: context.t('backToSignIn'), onPressed: onBack),
+          // Like the mockup: Open email app, then a light Back to Sign In.
+          PrimaryButton(
+            label: context.t('openEmailApp'),
+            onPressed: () => _openEmailApp(context, email),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 46,
+            child: TextButton(
+              key: const Key('sentBackToSignIn'),
+              onPressed: onBack,
+              style: TextButton.styleFrom(
+                backgroundColor: AppColors.emerald50,
+                foregroundColor: AppColors.emerald700,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                textStyle: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              child: Text(context.t('backToSignIn')),
+            ),
+          ),
           const SizedBox(height: 6),
           Center(
             child: cooldown > 0 || resending

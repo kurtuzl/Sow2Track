@@ -5,21 +5,31 @@ import 'package:flutter/widgets.dart';
 /// then scaled up to the real phone's width — so they fill the screen the way
 /// the mockup does. Only the login screens (and their sheets) use this.
 class PhoneScale extends StatelessWidget {
-  const PhoneScale({super.key, required this.child});
+  const PhoneScale({super.key, required this.child, this.drawnFor = designWidth});
 
   /// The mockup phone's screen width.
   static const designWidth = 320.0;
 
+  /// The width [child]'s numbers were drawn for: the mockup's 320, or 360 for
+  /// the after-sign-up screens and the About sheet (their sizes are about
+  /// 1.13× the mockup's, so they match it when scaled from 360).
+  final double drawnFor;
+
   final Widget child;
 
-  /// How much bigger than the mockup this phone is (never smaller; at most
-  /// 1.5× so tablets don't get giant fields).
-  static double factorOf(BuildContext context) =>
-      (MediaQuery.sizeOf(context).width / designWidth).clamp(1.0, 1.5);
+  /// How much bigger than the mockup this phone is: by its width, but never
+  /// more than its height allows (the mockup's phone is 9 : 19.5), so a phone
+  /// turned sideways or a tablet isn't scaled up. Never smaller; at most 1.5×.
+  static double factorOf(BuildContext context, [double drawnFor = designWidth]) {
+    final size = MediaQuery.sizeOf(context);
+    final byWidth = size.width / drawnFor;
+    final byHeight = size.height / (drawnFor * 19.5 / 9);
+    return (byWidth < byHeight ? byWidth : byHeight).clamp(1.0, 1.5);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final k = factorOf(context);
+    final k = factorOf(context, drawnFor);
     final mq = MediaQuery.of(context);
     return _Scaled(
       scale: k,

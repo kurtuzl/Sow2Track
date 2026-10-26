@@ -153,17 +153,6 @@ class _LoginScreenState extends State<LoginScreen> {
               enabled: !busy,
               validator: _validateEmail,
             ),
-            if (_role == SignUpRole.caretaker) ...[
-              const SizedBox(height: 5),
-              Text(
-                context.t('authCaretakerLoginHint'),
-                key: const Key('loginCaretakerEmailHint'),
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.emerald700,
-                ),
-              ),
-            ],
             const SizedBox(height: 12),
             Shake(
               trigger: _shakes,

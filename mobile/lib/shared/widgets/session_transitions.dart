@@ -204,23 +204,14 @@ class _SessionTransitionsState extends State<SessionTransitions>
   Rect? _flyTo;
   final _discKey = GlobalKey();
 
-  /// Goodbye: the green spreads from the tap, the ring spins, then closes.
+  /// Goodbye: the green spreads from the tap with the moving logo.
   late final _spread = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 750),
   );
-  late final _spin = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1000),
-  );
-  late final _close = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 600),
-  );
   Offset? _spreadFrom;
 
   bool _greeting = false;
-  bool _loggedOut = false;
   String _name = '';
   bool _leaving = false;
   Timer? _giveUp;
@@ -267,16 +258,7 @@ class _SessionTransitionsState extends State<SessionTransitions>
     SettleAnchor.launchDone.value = true;
     _giveUp?.cancel();
     _pulseStart?.cancel();
-    for (final c in [
-      _intro,
-      _ambient,
-      _shine,
-      _pulse,
-      _exit,
-      _spread,
-      _spin,
-      _close,
-    ]) {
+    for (final c in [_intro, _ambient, _shine, _pulse, _exit, _spread]) {
       c.dispose();
     }
     super.dispose();
@@ -347,37 +329,29 @@ class _SessionTransitionsState extends State<SessionTransitions>
     if (_phase == _Phase.logout) return;
     _name = _firstName(auth);
     _exit.value = 0;
-    _close.value = 0;
     _lift = true;
     _settleTo = null;
     _flyFrom = _flyTo = null;
     _spreadFrom = from;
-    setState(() {
-      _phase = _Phase.logout;
-      _loggedOut = false;
-    });
-    if (!_ambient.isAnimating &&
-        !(MediaQuery.maybeOf(context)?.disableAnimations ?? false)) {
-      _ambient.repeat(reverse: true);
-    }
+    setState(() => _phase = _Phase.logout);
+    final still = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (!_ambient.isAnimating && !still) _ambient.repeat(reverse: true);
     _spread.forward(from: 0);
-    _spin.repeat();
+    // Like the opening: the rings start once the logo has popped in.
+    _pulseStart?.cancel();
+    _pulseStart = Timer(const Duration(milliseconds: 500), () {
+      if (mounted && !still) _pulse.repeat();
+    });
     try {
-      // The app swaps to Login underneath while the green covers it.
+      // The app swaps to Login underneath; the green lifts at 2.2 s (like Web).
       await Future.wait([
         auth.signOut(),
-        Future<void>.delayed(const Duration(milliseconds: 1500)),
+        Future<void>.delayed(const Duration(milliseconds: 2200)),
       ]);
     } catch (_) {
-      _spin.stop();
       _finish();
       rethrow;
     }
-    if (!mounted) return;
-    setState(() => _loggedOut = true);
-    await _close.forward();
-    _spin.stop();
-    await Future<void>.delayed(const Duration(milliseconds: 1100));
     if (!mounted) return;
     await _exit.forward();
     _finish();
@@ -717,126 +691,86 @@ class _SessionTransitionsState extends State<SessionTransitions>
     );
   }
 
+  /// Logging out, like the Web: on the green that spread from the tap, the
+  /// logo pops in, breathes and sends out soft rings, and "You're logged
+  /// out" / "See you next time, Juan!" rise in under it.
   Widget _goodbye(BuildContext context) {
-    final words = _loggedOut
-        ? (
-            context.t('loggedOutTitle'),
-            _name.isEmpty
-                ? context.t('seeYouNextTime')
-                : context.t('seeYouNextTimeName', {'name': _name}),
-          )
-        : (context.t('loggingOut'), context.t('loggingOutSub'));
-    // The ring and words come in once the green has spread.
-    final shown = CurvedAnimation(
+    final disc = MediaQuery.sizeOf(context).width * 0.36;
+    final k = PhoneScale.factorOf(context);
+    Animation<double> part(
+      double from,
+      double to, [
+      Curve curve = Curves.easeOut,
+    ]) => CurvedAnimation(
       parent: _spread,
-      curve: const Interval(0.45, 1, curve: Curves.easeOut),
+      curve: Interval(from, to, curve: curve),
     );
-    return FadeTransition(
-      opacity: shown,
-      child: Center(
-        // The mockup's numbers, scaled to this phone like the login screens.
-        child: PhoneScale(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox.square(
-                dimension: 100,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    AnimatedBuilder(
-                      animation: Listenable.merge([_spin, _close]),
-                      builder: (context, _) => CustomPaint(
-                        size: const Size.square(100),
-                        painter: _RingPainter(
-                          turn: _spin.value,
-                          closed: Curves.easeOut.transform(_close.value),
-                        ),
+    final pop = part(0.3, 1, Curves.easeOutBack);
+    final show = part(0.3, 0.7);
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox.square(
+            dimension: disc,
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                Positioned.fill(child: _halo(0)),
+                Positioned.fill(child: _halo(0.5)),
+                AnimatedBuilder(
+                  animation: Listenable.merge([_spread, _pulse]),
+                  builder: (context, child) {
+                    final breathe =
+                        1 + 0.0225 * (1 - math.cos(2 * math.pi * _pulse.value));
+                    return Opacity(
+                      opacity: show.value.clamp(0.0, 1.0),
+                      child: Transform.scale(
+                        scale: (0.7 + 0.3 * pop.value) * breathe,
+                        child: child,
                       ),
-                    ),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 420),
-                      switchInCurve: Curves.easeOutBack,
-                      transitionBuilder: (child, a) => ScaleTransition(
-                        scale: Tween(begin: 0.55, end: 1.0).animate(a),
-                        child: FadeTransition(opacity: a, child: child),
-                      ),
-                      child: _loggedOut
-                          ? Container(
-                              key: const ValueKey('check'),
-                              width: 60,
-                              height: 60,
-                              decoration: const BoxDecoration(
-                                color: Colors.white,
-                                shape: BoxShape.circle,
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Color(0x40000000),
-                                    blurRadius: 24,
-                                    offset: Offset(0, 10),
-                                    spreadRadius: -10,
-                                  ),
-                                ],
-                              ),
-                              child: AnimatedBuilder(
-                                animation: _close,
-                                builder: (context, _) => CustomPaint(
-                                  painter: _CheckPainter(
-                                    Curves.easeOut.transform(_close.value),
-                                  ),
-                                ),
-                              ),
-                            )
-                          : const LogoDisc(key: ValueKey('logo'), size: 74),
-                    ),
-                  ],
+                    );
+                  },
+                  child: LogoDisc(size: disc),
                 ),
-              ),
-              const SizedBox(height: 18),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 400),
-                transitionBuilder: (child, a) => FadeTransition(
-                  opacity: a,
-                  child: SlideTransition(
-                    position: Tween(
-                      begin: const Offset(0, 0.25),
-                      end: Offset.zero,
-                    ).animate(a),
-                    child: child,
-                  ),
-                ),
-                child: Column(
-                  key: ValueKey(_loggedOut),
-                  children: [
-                    Text(
-                      words.$1,
-                      style: const TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      words.$2,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: Colors.white.withValues(alpha: 0.85),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
+          SizedBox(height: 20 * k),
+          _rise(
+            part(0.45, 0.85),
+            focus: true,
+            Text(
+              context.t('loggedOutTitle'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 24 * k,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          _rise(
+            part(0.55, 0.95),
+            Text(
+              _name.isEmpty
+                  ? context.t('seeYouNextTime')
+                  : context.t('seeYouNextTimeName', {'name': _name}),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12 * k,
+                color: Colors.white.withValues(alpha: 0.82),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// The pig logo on a soft see-through circle with a thin white edge.
-/// [frosted] 1 → 0 melts the circle away (the flight into the header).
 class LogoDisc extends StatelessWidget {
   const LogoDisc({super.key, required this.size, this.frosted = 1});
 
@@ -1005,76 +939,6 @@ class _SpreadClipper extends CustomClipper<Path> {
 
 /// The goodbye ring: a short white arc spinning on a faint track, then
 /// growing into a full circle as it closes ([closed] 0 → 1).
-class _RingPainter extends CustomPainter {
-  _RingPainter({required this.turn, required this.closed});
-
-  final double turn;
-  final double closed;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final r = (Offset.zero & size).deflate(3);
-    canvas.drawArc(
-      r,
-      0,
-      math.pi * 2,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..color = Colors.white.withValues(alpha: 0.2),
-    );
-    final sweep = (math.pi * 0.6) + (math.pi * 1.4) * closed;
-    final start = -math.pi / 2 + (1 - closed) * turn * math.pi * 2;
-    canvas.drawArc(
-      r,
-      start,
-      sweep,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round
-        ..color = Colors.white,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_RingPainter old) =>
-      old.turn != turn || old.closed != closed;
-}
-
-/// A green check drawn in as [progress] goes 0 → 1.
-class _CheckPainter extends CustomPainter {
-  _CheckPainter(this.progress);
-
-  final double progress;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final s = size.width;
-    final path = Path()
-      ..moveTo(s * 0.30, s * 0.52)
-      ..lineTo(s * 0.44, s * 0.66)
-      ..lineTo(s * 0.71, s * 0.38);
-    final metric = path.computeMetrics().first;
-    canvas.drawPath(
-      metric.extractPath(0, metric.length * progress),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 4
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..color = const Color(0xFF047857),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_CheckPainter old) => old.progress != progress;
-}
-
-/// The opening green while it settles into Sign in's header: everything
-/// above [bottom], with the header's curved edge (depth [curve]).
 class _SettleClipper extends CustomClipper<Path> {
   _SettleClipper(this.bottom, this.curve);
 

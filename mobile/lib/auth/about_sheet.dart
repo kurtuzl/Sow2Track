@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/motion.dart';
+import '../shared/widgets/phone_scale.dart';
 
 import '../core/app_colors.dart';
 import '../i18n/t.dart';
@@ -30,9 +31,13 @@ Future<void> showAboutSow2TrackSheet(
     ),
     builder: (sheetContext) => ConstrainedBox(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(sheetContext).size.height * 0.9,
+        maxHeight: MediaQuery.of(sheetContext).size.height * 0.95,
       ),
-      child: _AboutSheet(tab: tab, role: role),
+      // The mockup's size on this phone (see PhoneScale.drawnFor).
+      child: PhoneScale(
+        drawnFor: 360,
+        child: _AboutSheet(tab: tab, role: role),
+      ),
     ),
   );
 }

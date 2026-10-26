@@ -63,6 +63,9 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- Open email app: may open Outlook or Gmail, so the app can see them. -->
+        <package android:name="com.microsoft.office.outlook"/>
+        <package android:name="com.google.android.gm"/>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

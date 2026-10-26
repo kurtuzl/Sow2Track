@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/api_exception.dart';
+import '../shared/widgets/phone_scale.dart';
 import '../core/app_colors.dart';
 import '../core/errors.dart';
 import '../i18n/t.dart';
@@ -38,10 +39,20 @@ Future<void> showFarmInvitationSheet(
     backgroundColor: AppColors.white,
     clipBehavior: Clip.antiAlias,
     barrierColor: Colors.black.withValues(alpha: 0.4),
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
     builder: (sheetContext) => ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.of(sheetContext).size.height * 0.92),
-      child: SingleChildScrollView(child: FarmInvitationScreen(caretakerId: caretakerId)),
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(sheetContext).size.height * 0.92,
+      ),
+      // The mockup's size on this phone (see PhoneScale.drawnFor).
+      child: PhoneScale(
+        drawnFor: 360,
+        child: SingleChildScrollView(
+          child: FarmInvitationScreen(caretakerId: caretakerId),
+        ),
+      ),
     ),
   );
 }
@@ -80,8 +91,9 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
       _error = null;
     });
     try {
-      final record =
-          await context.read<MyCaretakerController>().fetchById(widget.caretakerId);
+      final record = await context.read<MyCaretakerController>().fetchById(
+        widget.caretakerId,
+      );
       if (!mounted) return;
       setState(() {
         _caretaker = record;
@@ -113,7 +125,9 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
   Future<void> _accept() async {
     setState(() => _busy = true);
     try {
-      await context.read<MyCaretakerController>().acceptById(widget.caretakerId);
+      await context.read<MyCaretakerController>().acceptById(
+        widget.caretakerId,
+      );
       if (!mounted) return;
       // Close the sheet; "Welcome to the team" fills the screen, and "Go to
       // my Home" lands on the real (now active) Home under it.
@@ -121,9 +135,12 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
       final owner = _ownerName(context);
       final navigator = Navigator.of(context);
       navigator.pop();
-      navigator.push(MaterialPageRoute<void>(
-        builder: (_) => CaretakerJoinedScreen(farmName: farm, ownerName: owner),
-      ));
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              CaretakerJoinedScreen(farmName: farm, ownerName: owner),
+        ),
+      );
     } on ApiException catch (error) {
       if (!mounted) return;
       showSnack(context, describeError(error), isError: true);
@@ -160,7 +177,9 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
 
     setState(() => _busy = true);
     try {
-      await context.read<MyCaretakerController>().declineById(widget.caretakerId);
+      await context.read<MyCaretakerController>().declineById(
+        widget.caretakerId,
+      );
       if (!mounted) return;
       showSnack(context, context.t('invitationDeclinedMessage'));
       // Phase 12 — no sign-out: the caller already has a normal app shell
@@ -185,7 +204,6 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
 
   @override
   Widget build(BuildContext context) {
-
     if (_status == _LoadStatus.loading) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 64),
@@ -205,7 +223,10 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
               style: const TextStyle(color: AppColors.red600),
             ),
             const SizedBox(height: 16),
-            OutlinedButton(onPressed: _load, child: Text(context.t('tryAgain'))),
+            OutlinedButton(
+              onPressed: _load,
+              child: Text(context.t('tryAgain')),
+            ),
           ],
         ),
       );
@@ -237,26 +258,59 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
           flat: true,
           green: context.t('wcCtAnytime'),
           greenTiles: [
-            WelcomeTile(Lucide.clipboardCheck, context.t('joinedHeat'), context.t('wcCtHeat')),
-            WelcomeTile(healthGlyph, context.t('healthPageTitle'), context.t('wcCtHealth')),
-            WelcomeTile(Lucide.piggyBank, context.t('wcCtSowsTitle'), context.t('wcCtSows')),
+            WelcomeTile(
+              Lucide.clipboardCheck,
+              context.t('joinedHeat'),
+              context.t('wcCtHeat'),
+            ),
+            WelcomeTile(
+              healthGlyph,
+              context.t('healthPageTitle'),
+              context.t('wcCtHealth'),
+            ),
+            WelcomeTile(
+              Lucide.piggyBank,
+              context.t('wcCtSowsTitle'),
+              context.t('wcCtSows'),
+            ),
           ],
           blue: context.t('wcCtGiven', {'name': ownerFirst}),
           blueTiles: [
-            WelcomeTile(Lucide.syringe, context.t('navCare'), context.t('wcCtCare')),
-            WelcomeTile(farmGlyph, context.t('joinedFarrow'), context.t('wcCtFarrow')),
-            WelcomeTile(Lucide.squareCheckBig, context.t('navTasks'), context.t('wcCtTasks')),
+            WelcomeTile(
+              Lucide.syringe,
+              context.t('navCare'),
+              context.t('wcCtCare'),
+            ),
+            WelcomeTile(
+              farmGlyph,
+              context.t('joinedFarrow'),
+              context.t('wcCtFarrow'),
+            ),
+            WelcomeTile(
+              Lucide.squareCheckBig,
+              context.t('navTasks'),
+              context.t('wcCtTasks'),
+            ),
           ],
         ),
         Padding(
-          padding: EdgeInsets.fromLTRB(16, 12, 16, 12 + MediaQuery.paddingOf(context).bottom),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            12,
+            16,
+            12 + MediaQuery.paddingOf(context).bottom,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
                 context.t('invNext', {'farm': farm, 'name': ownerFirst}),
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12.5, height: 1.45, color: AppColors.neutral600),
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  height: 1.45,
+                  color: AppColors.neutral600,
+                ),
               ),
               const SizedBox(height: 10),
               ElevatedButton(
@@ -264,21 +318,34 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
                 style: ElevatedButton.styleFrom(
                   minimumSize: const Size.fromHeight(50),
                   backgroundColor: AppColors.emerald600,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
                 child: _busy
                     ? const SizedBox(
                         width: 20,
                         height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.white,
+                        ),
                       )
                     : Text(context.t('acceptInvitationButton')),
               ),
               TextButton(
                 onPressed: _busy ? null : _decline,
-                style: TextButton.styleFrom(foregroundColor: AppColors.neutral600, minimumSize: const Size.fromHeight(40)),
-                child: Text(context.t('declineInvitationButton'),
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.neutral600,
+                  minimumSize: const Size.fromHeight(40),
+                ),
+                child: Text(
+                  context.t('declineInvitationButton'),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ],
           ),
@@ -290,8 +357,30 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
 
 /// The invitation's green header: grab bar, close, farm, "Join Demo Farm?",
 /// who invited you, and when.
+/// "Ramon Dela Cruz invited you to help on Demo Farm as a caretaker." with the
+/// owner's name and "caretaker" in bold, like the mockup (EN and TL).
+TextSpan _invitedLine(BuildContext context, String owner, String farm) {
+  const bold = TextStyle(fontWeight: FontWeight.w700, color: AppColors.white);
+  final line = context.t('invInvitedLine', {'name': '\u0000', 'farm': farm});
+  final spans = <InlineSpan>[];
+  final parts = line.split('\u0000');
+  for (var i = 0; i < parts.length; i++) {
+    if (i > 0) spans.add(TextSpan(text: owner, style: bold));
+    final words = parts[i].split('caretaker');
+    for (var j = 0; j < words.length; j++) {
+      if (j > 0) spans.add(const TextSpan(text: 'caretaker', style: bold));
+      spans.add(TextSpan(text: words[j]));
+    }
+  }
+  return TextSpan(children: spans);
+}
+
 class _InviteHero extends StatelessWidget {
-  const _InviteHero({required this.farm, required this.owner, required this.sent});
+  const _InviteHero({
+    required this.farm,
+    required this.owner,
+    required this.sent,
+  });
 
   final String farm;
   final String owner;
@@ -301,9 +390,15 @@ class _InviteHero extends StatelessWidget {
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final now = DateTime.now();
-    final today = sent != null && sent!.year == now.year && sent!.month == now.month && sent!.day == now.day;
+    final today =
+        sent != null &&
+        sent!.year == now.year &&
+        sent!.month == now.month &&
+        sent!.day == now.day;
     return ClipRRect(
-      borderRadius: BorderRadius.vertical(bottom: Radius.elliptical(width / 2, 16)),
+      borderRadius: BorderRadius.vertical(
+        bottom: Radius.elliptical(width / 2, 16),
+      ),
       child: DecoratedBox(
         decoration: const BoxDecoration(gradient: authHeaderGreen),
         child: Stack(
@@ -333,7 +428,13 @@ class _InviteHero extends StatelessWidget {
                         child: const SizedBox(
                           width: 32,
                           height: 32,
-                          child: Center(child: LucideIcon(Lucide.x, size: 16, color: AppColors.white)),
+                          child: Center(
+                            child: LucideIcon(
+                              Lucide.x,
+                              size: 16,
+                              color: AppColors.white,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -349,15 +450,26 @@ class _InviteHero extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: AppColors.white.withValues(alpha: 0.15),
                             shape: BoxShape.circle,
-                            border: Border.all(color: AppColors.white.withValues(alpha: 0.35), width: 1.5),
+                            border: Border.all(
+                              color: AppColors.white.withValues(alpha: 0.35),
+                              width: 1.5,
+                            ),
                           ),
-                          child: const LucideIcon(farmGlyph, size: 22, color: AppColors.white),
+                          child: const LucideIcon(
+                            farmGlyph,
+                            size: 22,
+                            color: AppColors.white,
+                          ),
                         ),
                         const SizedBox(height: 8),
                         Text(
                           context.t('invJoinTitle', {'farm': farm}),
                           textAlign: TextAlign.center,
-                          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: AppColors.white),
+                          style: const TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.white,
+                          ),
                         ),
                         const SizedBox(height: 8),
                         Row(
@@ -368,17 +480,30 @@ class _InviteHero extends StatelessWidget {
                               width: 24,
                               height: 24,
                               alignment: Alignment.center,
-                              decoration: const BoxDecoration(color: AppColors.white, shape: BoxShape.circle),
+                              decoration: const BoxDecoration(
+                                color: AppColors.white,
+                                shape: BoxShape.circle,
+                              ),
                               child: Text(
                                 owner.isNotEmpty ? owner[0].toUpperCase() : 'F',
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.emerald700),
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.emerald700,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 8),
                             Flexible(
-                              child: Text(
-                                context.t('invInvitedLine', {'name': owner, 'farm': farm}),
-                                style: TextStyle(fontSize: 13, height: 1.4, color: AppColors.white.withValues(alpha: 0.92)),
+                              child: Text.rich(
+                                _invitedLine(context, owner, farm),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.4,
+                                  color: AppColors.white.withValues(
+                                    alpha: 0.92,
+                                  ),
+                                ),
                               ),
                             ),
                           ],
@@ -388,8 +513,13 @@ class _InviteHero extends StatelessWidget {
                           Text(
                             today
                                 ? context.t('njSentToday')
-                                : context.t('njSentOn', {'date': formatDate(sent!.toIso8601String())}),
-                            style: TextStyle(fontSize: 11.5, color: AppColors.white.withValues(alpha: 0.72)),
+                                : context.t('njSentOn', {
+                                    'date': formatDate(sent!.toIso8601String()),
+                                  }),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.white.withValues(alpha: 0.72),
+                            ),
                           ),
                         ],
                       ],

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
+import '../shared/widgets/phone_scale.dart';
 import '../i18n/t.dart';
 import '../shared/widgets/auth_scaffold.dart';
 import '../shared/widgets/farm_icon.dart';
@@ -250,51 +251,60 @@ class _WelcomePageState extends State<_WelcomePage>
     final count = widget.children.length;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        backgroundColor: AppColors.emerald700,
-        body: DecoratedBox(
-          decoration: const BoxDecoration(gradient: authHeaderGreen),
-          child: Stack(
-            children: [
-              const Positioned.fill(child: GreenHeaderLeaves()),
-              SafeArea(
-                child: CustomScrollView(
-                  slivers: [
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 420),
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                for (var i = 0; i < count; i++)
-                                  _RiseFrom(
-                                    animation: CurvedAnimation(
-                                      parent: _in,
-                                      curve: Interval(
-                                        0.25 + 0.5 * i / count,
-                                        (0.65 + 0.5 * i / count).clamp(0, 1),
-                                        curve: const Cubic(0.2, 0.8, 0.2, 1),
+      // The mockup's size on this phone (see PhoneScale.drawnFor).
+      child: PhoneScale(
+        drawnFor: 360,
+        child: Scaffold(
+          backgroundColor: AppColors.emerald700,
+          body: DecoratedBox(
+            decoration: const BoxDecoration(gradient: authHeaderGreen),
+            child: Stack(
+              children: [
+                const Positioned.fill(child: GreenHeaderLeaves()),
+                SafeArea(
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverFillRemaining(
+                        hasScrollBody: false,
+                        child: Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 420),
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                18,
+                                16,
+                                16,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (var i = 0; i < count; i++)
+                                    _RiseFrom(
+                                      animation: CurvedAnimation(
+                                        parent: _in,
+                                        curve: Interval(
+                                          0.25 + 0.5 * i / count,
+                                          (0.65 + 0.5 * i / count).clamp(0, 1),
+                                          curve: const Cubic(0.2, 0.8, 0.2, 1),
+                                        ),
                                       ),
+                                      // The check ring plays its own entrance.
+                                      still: i == 0,
+                                      child: widget.children[i],
                                     ),
-                                    // The check ring plays its own entrance.
-                                    still: i == 0,
-                                    child: widget.children[i],
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -818,21 +828,13 @@ class _WhiteButton extends StatelessWidget {
     style: ElevatedButton.styleFrom(
       backgroundColor: AppColors.white,
       foregroundColor: AppColors.emerald700,
-      minimumSize: const Size.fromHeight(50),
-      textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      // The mockup's white button: 46 high, 14 semibold, "Continue →".
+      minimumSize: const Size.fromHeight(46),
+      fixedSize: const Size.fromHeight(46),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
     ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(label),
-        const SizedBox(width: 8),
-        const LucideIcon(
-          Lucide.arrowRight,
-          size: 18,
-          color: AppColors.emerald700,
-        ),
-      ],
-    ),
+    child: Text('$label →'),
   );
 }
 
@@ -893,7 +895,7 @@ class OwnerWelcomeScreen extends StatelessWidget {
             ),
             WelcomeTile(
               Lucide.users,
-              context.t('navCaretaker'),
+              context.t('ctStatCaretakers'),
               context.t('navDescCaretaker'),
             ),
           ],

@@ -138,11 +138,13 @@ export function PregnancyCheckPanel({
           : 'text-neutral-400'
 
   return (
-    <div data-testid={`pregnancy-check-${breeding.id}`} className="mt-3">
+    // "contents": its 7 sections become rows of the card's shared grid
+    // (heat box, result, checks, note, Record, who, reminder) — always all 7.
+    <div data-testid={`pregnancy-check-${breeding.id}`} className="contents">
       {/* One big number — her day — in an amber box, the same look as the
           Sows & Boars card: what to do now, her two heat check windows on a
           line (done ✓ green, heat seen red, open now amber) and each one's result. */}
-      <div className="rounded-xl border border-amber-100 bg-amber-50/70 p-3">
+      <div className="mt-3 rounded-xl border border-amber-100 bg-amber-50/70 p-3">
         <div className="flex items-end justify-between gap-3">
           <p className="text-2xl font-bold text-amber-800">{t('heatCheckDayLine', { day: status.day })}</p>
           <p className="flex-shrink-0 text-xs font-medium text-neutral-600">
@@ -202,17 +204,35 @@ export function PregnancyCheckPanel({
         </div>
       </div>
 
-      {meaning && (
-        <div className="mt-2">
+      {/* Every section is always there (with a "nothing yet" line), so the
+          cards look the same in every situation and nothing shifts. */}
+      <div className="mt-2">
+        {meaning ? (
           <HeatMeaningBox
             testId="heat-check-result"
             title={t('heatResultSoFar')}
             meaning={meaning}
             text={t(meaning.key, meaning.next ? { from: short(meaning.next.from), to: short(meaning.next.to) } : {})}
           />
-        </div>
-      )}
+        ) : (
+          <div data-testid="heat-check-result-none" className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm">
+            <p className="mb-0.5 text-xs font-semibold uppercase tracking-wide text-neutral-500">{t('heatResultSoFar')}</p>
+            <p className="text-neutral-600">
+              {['before-first', 'first-due'].includes(status.phase)
+                ? t('heatNoResultYet', { from: short(status.windows.first.from), to: short(status.windows.first.to) })
+                : t('heatNoResultYetSecond', { from: short(status.windows.second.from), to: short(status.windows.second.to) })}
+            </p>
+          </div>
+        )}
+      </div>
 
+      <div>
+      {mine.length === 0 && (
+        <p data-testid="pregnancy-check-list-none" className="mt-2 flex items-center gap-2 text-xs text-neutral-500">
+          <span className="size-1.5 flex-shrink-0 rounded-full bg-neutral-300" />
+          {t('heatNoChecksYet')}
+        </p>
+      )}
       {mine.length > 0 && (
         <ul className="mt-2 space-y-1" data-testid="pregnancy-check-list">
           {mine.map((c) => (
@@ -239,7 +259,9 @@ export function PregnancyCheckPanel({
         </ul>
       )}
 
-      {decided && <p className="mt-2 text-[11px] text-neutral-400">{t('heatCheckSuggestionNote')}</p>}
+      </div>
+
+      <p className="mt-2 text-[11px] text-neutral-400">{t('heatCheckSuggestionNote')}</p>
 
       <div className="mt-2 flex gap-2">
         <button
@@ -253,7 +275,20 @@ export function PregnancyCheckPanel({
           {t('recordHeatCheck')}
         </button>
       </div>
-      {onAssign && !decided ? (
+      <div>
+      {onAssign && decided ? (
+        <div className="mt-2">
+          <WhoBox
+            testId="heat-who"
+            title={t('heatWhoTitle')}
+            given={false}
+            muted
+            valueTestId="heat-who-done"
+            value={t('heatWhoDone')}
+            button={null}
+          />
+        </div>
+      ) : onAssign ? (
         // Owner: who checks her — you, unless you give it to a caretaker.
         // The shared box: white = yours; green = given to a caretaker. By
         // WHO, not whether there's a task: You → green "Give to caretaker"
@@ -313,25 +348,29 @@ export function PregnancyCheckPanel({
           </p>
         )
       )}
-      {block && block.key !== 'recordAvailableFrom' && (
+      {/* 'Checks done' now sits above the card's buttons instead. */}
+      {block && block.key !== 'recordAvailableFrom' && block.key !== 'recordChecksDone' && (
         <p data-testid="record-heat-check-reason" className="mt-1 text-center text-[11px] text-neutral-500">
           {t(block.key, { date: block.date ? short(block.date) : '' })}
         </p>
       )}
+      </div>
 
-      {!decided && ((remindersOn === false && !openTask) || reminder) && (
-        <p data-testid="heat-reminder-line" className="mt-2 flex items-center gap-1.5 text-[11px] text-neutral-500">
-          {remindersOn === false && !openTask ? (
-            <>
-              <BellOff className="size-3.5" /> {t('heatReminderOff')}
-            </>
-          ) : (
-            <>
-              <Bell className="size-3.5" /> {reminder}
-            </>
-          )}
-        </p>
-      )}
+      <p data-testid="heat-reminder-line" className="mt-2 flex items-center gap-1.5 text-[11px] text-neutral-500">
+        {!decided && remindersOn === false && !openTask ? (
+          <>
+            <BellOff className="size-3.5" /> {t('heatReminderOff')}
+          </>
+        ) : !decided && reminder ? (
+          <>
+            <Bell className="size-3.5" /> {reminder}
+          </>
+        ) : (
+          <>
+            <BellOff className="size-3.5" /> {t('heatNoMoreReminders')}
+          </>
+        )}
+      </p>
 
       {open && (
         <HeatCheckModal

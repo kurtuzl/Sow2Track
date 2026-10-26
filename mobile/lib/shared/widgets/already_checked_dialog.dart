@@ -29,3 +29,24 @@ Future<bool> confirmAlreadyCheckedToday(
   confirmLabel: context.tRead('recordAnotherAnyway'),
   confirmColor: AppColors.emerald600,
 );
+
+/// "Next check is planned" — asked before checking a sow whose planned
+/// health check isn't due yet. That check stays. [byName] null = mine.
+/// True = check her now anyway.
+Future<bool> confirmCheckPlanned(
+  BuildContext context, {
+  required String sow,
+  required String date,
+  required String? byName,
+}) => showConfirmDialog(
+  context,
+  icon: Lucide.calendarClock,
+  iconColor: AppColors.amber600,
+  iconBackground: AppColors.amber100,
+  title: context.tRead('plannedCheckTitle'),
+  message:
+      '${byName == null ? context.tRead('plannedCheckYou', {'sow': sow, 'date': date}) : context.tRead('plannedCheckBody', {'sow': sow, 'date': date, 'name': byName})} '
+      '${context.tRead('plannedCheckStays')}',
+  confirmLabel: context.tRead('checkNowAnyway'),
+  confirmColor: AppColors.emerald600,
+);

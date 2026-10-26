@@ -58,12 +58,13 @@ class CaretakerFarrowingAction extends StatelessWidget {
       width: double.infinity,
       child: TextButton(
         key: const Key('caretakerFarrowed'),
+        // Solid green: her main action, like the Owner's Farrowed.
         style: TextButton.styleFrom(
-          backgroundColor: AppColors.blue50,
-          foregroundColor: AppColors.blue700,
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          backgroundColor: AppColors.emerald600,
+          foregroundColor: AppColors.white,
+          padding: const EdgeInsets.symmetric(vertical: 12),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
         ),
         onPressed: onFarrowed,
         child: Text(context.t('farrowed')),

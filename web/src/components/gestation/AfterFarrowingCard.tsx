@@ -154,6 +154,12 @@ export function AfterFarrowingCard({
             {t('recordWeaningButton')}
           </Button>
         ) : (
+          <>
+          {/* Before her weaning day: the button shows (greyed, with its day);
+              early weaning / lost piglets stays a link under it. */}
+          <Button fullWidth disabled data-testid={`after-farrowing-wean-later-${breeding.id}`}>
+            {t('recordWeaningFrom', { date: short(weaning) })}
+          </Button>
           <button
             type="button"
             data-testid={`after-farrowing-wean-${breeding.id}`}
@@ -163,6 +169,7 @@ export function AfterFarrowingCard({
           >
             {t('afWeanedEarly')}
           </button>
+          </>
         )}
       </div>
 

@@ -290,9 +290,10 @@ class PregnancyCheckPanel extends StatelessWidget {
               ],
             ),
           ),
-          // Her result so far, in plain words.
-          if (meaningOfChecks(breeding.breedingDate, mine, today) case final meaning?) ...[
-            const SizedBox(height: 8),
+          // Her result so far, in plain words. Every section is always there
+          // (with a "nothing yet" line), so cards never shift. Same as Web.
+          const SizedBox(height: 8),
+          if (meaningOfChecks(breeding.breedingDate, mine, today) case final meaning?)
             HeatMeaningBox(
               key: const Key('heatCheckResult'),
               meaning: meaning,
@@ -301,8 +302,61 @@ class PregnancyCheckPanel extends StatelessWidget {
                 if (meaning.next != null) 'from': _short(context, meaning.next!.from),
                 if (meaning.next != null) 'to': _short(context, meaning.next!.to),
               }),
+            )
+          else
+            Container(
+              key: const Key('heatCheckResultNone'),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.neutral50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.neutral200),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.t('heatResultSoFar').toUpperCase(),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.5,
+                      color: AppColors.neutral500,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    status.phase == 'before-first' || status.phase == 'first-due'
+                        ? context.t('heatNoResultYet', {
+                            'from': short(status.windows.first.from),
+                            'to': short(status.windows.first.to),
+                          })
+                        : context.t('heatNoResultYetSecond', {
+                            'from': short(status.windows.second.from),
+                            'to': short(status.windows.second.to),
+                          }),
+                    style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
+                  ),
+                ],
+              ),
             ),
-          ],
+          // Heat checks recorded — or "none yet".
+          if (mine.isEmpty)
+            Padding(
+              key: const Key('heatCheckListNone'),
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: const BoxDecoration(shape: BoxShape.circle, color: AppColors.neutral300),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(context.t('heatNoChecksYet'), style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+                ],
+              ),
+            ),
           for (final c in mine)
             Padding(
               key: Key('heatCheck-${c.id}'),
@@ -340,10 +394,8 @@ class PregnancyCheckPanel extends StatelessWidget {
                 ],
               ),
             ),
-          if (decided) ...[
-            const SizedBox(height: 6),
-            Text(context.t('heatCheckSuggestionNote'), style: const TextStyle(fontSize: 11, color: AppColors.neutral400)),
-          ],
+          const SizedBox(height: 6),
+          Text(context.t('heatCheckSuggestionNote'), style: const TextStyle(fontSize: 11, color: AppColors.neutral400)),
           const SizedBox(height: 8),
           Row(
             children: [
@@ -362,7 +414,19 @@ class PregnancyCheckPanel extends StatelessWidget {
               ),
             ],
           ),
-          if (onAssign != null && !decided)
+          if (onAssign != null && decided)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: WhoBox(
+                key: const Key('heatWho'),
+                title: context.t('heatWhoTitle'),
+                given: false,
+                muted: true,
+                valueKey: const Key('heatWhoDone'),
+                value: context.t('heatWhoDone'),
+              ),
+            )
+          else if (onAssign != null)
             // Owner: who checks her — the shared box: white = yours, green =
             // given to a caretaker. By WHO, not whether there's a task: You →
             // green "Give to caretaker" (your own task moves to them — no
@@ -486,24 +550,27 @@ class PregnancyCheckPanel extends StatelessWidget {
                 style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
               ),
             ),
-          if (!decided && (remindersOff || reminder != null))
-            Padding(
-              key: const Key('heatReminderLine'),
-              padding: const EdgeInsets.only(top: 8),
-              child: Row(
-                children: [
-                  LucideIcon(remindersOff ? Lucide.bellOff : Lucide.bell,
-                      size: 14, color: AppColors.neutral500),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      remindersOff ? context.t('heatReminderOff') : reminder!,
-                      style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
-                    ),
+          Padding(
+            key: const Key('heatReminderLine'),
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(
+              children: [
+                LucideIcon(!decided && !remindersOff && reminder != null ? Lucide.bell : Lucide.bellOff,
+                    size: 14, color: AppColors.neutral500),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    !decided && remindersOff
+                        ? context.t('heatReminderOff')
+                        : !decided && reminder != null
+                            ? reminder
+                            : context.t('heatNoMoreReminders'),
+                    style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
+          ),
           // A caretaker who can't decide: say who does, after the checks.
           if (caretakerView && onConfirm == null)
             Padding(

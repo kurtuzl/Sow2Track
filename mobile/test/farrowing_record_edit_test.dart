@@ -100,8 +100,10 @@ void main() {
     await tester.ensureVisible(find.byKey(const Key('removeFarrowingRecord')));
     await tester.tap(find.byKey(const Key('removeFarrowingRecord')));
     await tester.pumpAndSettle();
-    expect(find.text('Remove this farrowing record?'), findsOneWidget);
-    // Bred May 1: far past Day 125 — "She didn't farrow" is chosen.
+    expect(find.text("What's wrong with this record?"), findsOneWidget);
+    // Bred May 1: far past Day 125 — she can't still be pregnant, so "I picked
+    // the wrong sow" isn't shown and "She didn't farrow" is chosen.
+    expect(find.byKey(const Key('removeFarrowing-still-pregnant')), findsNothing);
     await tester.tap(find.byKey(const Key('removeFarrowingYes')));
     await tester.pumpAndSettle();
     expect(api.removed, ['new']);

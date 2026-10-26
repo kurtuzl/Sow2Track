@@ -4,30 +4,58 @@ import '../../core/app_colors.dart';
 import '../../core/vaccination_timeline.dart';
 import '../../i18n/t.dart';
 
-/// "All (n) · In Gestation (n) · After Farrowing (n) · Not in Gestation (n)"
-/// — which sows the Health page lists (same as Web). [stage] null = All (the
-/// whole farm). Each stage shows its sows needing attention (red) and
+/// The Health page's tabs. Awaiting Check (bred, waiting for her pregnancy
+/// check) and Open (between litters / needs rebreeding) are separate, so
+/// they're never mixed up. Same as Web.
+enum HealthStageTab { gestation, lactating, awaiting, open }
+
+/// Which tab a sow is on: her stage, and for a sow not in gestation, whether
+/// she's bred and waiting for her check ([assessStage] 'bred').
+HealthStageTab healthTabOf(SowLifecycle stage, String assessStage) => switch (stage) {
+  SowLifecycle.gestation => HealthStageTab.gestation,
+  SowLifecycle.lactating => HealthStageTab.lactating,
+  _ => assessStage == 'bred' ? HealthStageTab.awaiting : HealthStageTab.open,
+};
+
+/// Normal / Monitoring / Attention / Not assessed tallies for some rows.
+({int low, int medium, int high, int none}) healthCounts(Iterable<String?> risks) {
+  var low = 0, medium = 0, high = 0, none = 0;
+  for (final r in risks) {
+    switch (r) {
+      case 'low':
+        low++;
+      case 'medium':
+        medium++;
+      case 'high':
+        high++;
+      default:
+        none++;
+    }
+  }
+  return (low: low, medium: medium, high: high, none: none);
+}
+
+/// "All (n) · In Gestation (n) · After Farrowing (n) · Awaiting Check (n) ·
+/// Open (n)" — which sows the Health page lists (same as Web). [stage] null =
+/// All (the whole farm). Each tab shows its sows needing attention (red) and
 /// monitoring (amber), so you see where the problems are without opening it.
-/// Not in Gestation is [SowLifecycle.none].
 class HealthStageFilter extends StatelessWidget {
   const HealthStageFilter({
     super.key,
     required this.stage,
-    required this.gestationCount,
-    required this.lactatingCount,
-    this.otherCount = 0,
+    required this.counts,
     this.risk = const {},
     required this.onChanged,
   });
 
-  final SowLifecycle? stage;
-  final int gestationCount;
-  final int lactatingCount;
-  final int otherCount;
+  final HealthStageTab? stage;
 
-  /// Per stage: how many need attention / monitoring.
-  final Map<SowLifecycle, ({int high, int medium})> risk;
-  final ValueChanged<SowLifecycle?> onChanged;
+  /// How many sows on each tab.
+  final Map<HealthStageTab, int> counts;
+
+  /// Per tab: how many need attention / monitoring.
+  final Map<HealthStageTab, ({int high, int medium})> risk;
+  final ValueChanged<HealthStageTab?> onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +75,7 @@ class HealthStageFilter extends StatelessWidget {
       ),
     );
 
-    Widget tab(SowLifecycle? s, String label, int count, Color? dot) {
+    Widget tab(HealthStageTab? s, String label, int count, Color? dot) {
       final on = stage == s;
       final r = s == null ? null : risk[s];
       final name = s?.name ?? 'all';
@@ -118,29 +146,36 @@ class HealthStageFilter extends StatelessWidget {
             tab(
               null,
               context.t('allStagesTab'),
-              gestationCount + lactatingCount + otherCount,
+              counts.values.fold(0, (a, b) => a + b),
               null,
             ),
             const SizedBox(width: 4),
             tab(
-              SowLifecycle.gestation,
+              HealthStageTab.gestation,
               context.t('inGestation'),
-              gestationCount,
+              counts[HealthStageTab.gestation] ?? 0,
               AppColors.emerald500,
             ),
             const SizedBox(width: 4),
             tab(
-              SowLifecycle.lactating,
+              HealthStageTab.lactating,
               context.t('lactatingSectionTitle'),
-              lactatingCount,
+              counts[HealthStageTab.lactating] ?? 0,
               const Color(0xFFEC4899),
             ),
             const SizedBox(width: 4),
             tab(
-              SowLifecycle.none,
-              context.t('otherStagesTab'),
-              otherCount,
-              AppColors.neutral400,
+              HealthStageTab.awaiting,
+              context.t('awaitingCheckGroup'),
+              counts[HealthStageTab.awaiting] ?? 0,
+              AppColors.amber500,
+            ),
+            const SizedBox(width: 4),
+            tab(
+              HealthStageTab.open,
+              context.t('notInGestationSectionTitle'),
+              counts[HealthStageTab.open] ?? 0,
+              AppColors.blue500,
             ),
           ],
         ),

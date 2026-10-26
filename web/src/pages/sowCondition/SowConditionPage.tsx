@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
   CalendarClock,
+  CircleAlert,
   ClipboardCheck,
   Eye,
   History,
@@ -13,6 +14,8 @@ import {
 import { PlanHealthCheckModal } from '../../components/sowCondition/PlanHealthCheckModal'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
+import { useAuth } from '../../hooks/useAuth'
 import { HealthAssessmentModal } from '../../components/sowCondition/HealthAssessmentModal'
 import { AssessmentHistoryModal } from '../../components/sowCondition/AssessmentHistoryModal'
 import { AssessmentViewModal } from '../../components/sowCondition/AssessmentViewModal'
@@ -63,9 +66,11 @@ function assessmentStageOf(list: Breeding[], today: string): { stage: Assessment
   return { stage: 'open', breeding: latest }
 }
 
-type StageTab = 'all' | 'gestation' | 'lactating' | 'other'
+// Awaiting Check (bred, waiting for her pregnancy check) and Open (between
+// litters / needs rebreeding) are separate tabs, so they're never mixed up.
+type StageTab = 'all' | 'gestation' | 'lactating' | 'bred' | 'open'
 const tabOf = (stage: AssessmentStage): Exclude<StageTab, 'all'> =>
-  stage === 'gestation' || stage === 'lactating' ? stage : 'other'
+  stage === 'gestation' || stage === 'lactating' || stage === 'bred' ? stage : 'open'
 
 // Figma Make `SowCondition.tsx` — daily health-risk monitoring for every
 // active sow, at every stage. Events come from the real
@@ -225,11 +230,31 @@ export function SowConditionPage() {
     for (const tk of pending) if (!map.has(tk.sowId!)) map.set(tk.sowId!, tk)
     return map
   }, [caretakerTasks])
-  // Assess / Reassess on a sow: carries its pending task, if any.
-  function openAssess(sowId: string) {
-    setAssessTaskId(pendingTaskBySow.get(sowId)?.id ?? null)
+  // Assess / Reassess on a sow: carries its pending task once it's due —
+  // checked before its day, the planned check stays (asked first).
+  function openAssess(sowId: string, again = false) {
+    const pending = pendingTaskBySow.get(sowId)
+    const early = Boolean(pending && pending.dueDate > getTodayString())
+    const taskId = early ? null : (pending?.id ?? null)
+    // Someone already checked her today: ask before a second one (not when
+    // a task asks for this check — then a new one is wanted).
+    const latest = assessments
+      .filter((a) => a.sowId === sowId)
+      .sort((a, b) => `${b.assessmentDate}${b.createdAt}`.localeCompare(`${a.assessmentDate}${a.createdAt}`))[0]
+    if (!again && pending && early) {
+      setPlannedAsk(pending)
+      return
+    }
+    if (!again && !taskId && latest?.assessmentDate === getTodayString()) {
+      setCheckedToday(latest)
+      return
+    }
+    setAssessTaskId(taskId)
     setAssessingSowId(sowId)
   }
+  const { user } = useAuth()
+  const [checkedToday, setCheckedToday] = useState<HealthAssessment | null>(null)
+  const [plannedAsk, setPlannedAsk] = useState<Task | null>(null)
 
   // Every active sow, at every stage — In Gestation, After Farrowing, and
   // Open & waiting (weaned / not bred, or bred and waiting for her check).
@@ -245,7 +270,8 @@ export function SowConditionPage() {
     all: stageRows.length,
     gestation: stageRows.filter((r) => tabOf(r.stage) === 'gestation').length,
     lactating: stageRows.filter((r) => tabOf(r.stage) === 'lactating').length,
-    other: stageRows.filter((r) => tabOf(r.stage) === 'other').length,
+    bred: stageRows.filter((r) => tabOf(r.stage) === 'bred').length,
+    open: stageRows.filter((r) => tabOf(r.stage) === 'open').length,
   }
   // Each stage's sows needing attention / monitoring — shown on its tab, so
   // you see where the problems are without opening it.
@@ -260,7 +286,8 @@ export function SowConditionPage() {
       all: { high: 0, medium: 0 },
       gestation: { high: 0, medium: 0 },
       lactating: { high: 0, medium: 0 },
-      other: { high: 0, medium: 0 },
+      bred: { high: 0, medium: 0 },
+      open: { high: 0, medium: 0 },
     }
     for (const r of stageRows) {
       const risk = latest.get(r.sow.id)
@@ -318,9 +345,8 @@ export function SowConditionPage() {
     return sowData.filter((d) => d.latestAssessment?.riskLevel === filter)
   }, [sowData, filter])
 
-  // Not in Gestation: two groups — waiting for her pregnancy check (she may
-  // be pregnant) first, then Open (between litters).
-  const showGroups = !focusedSowId && stageTab === 'other'
+  // Awaiting Check and Open have their own tabs now: no groups inside a tab.
+  const showGroups = false
   const groupOf = (stage: AssessmentStage) => (stage === 'bred' ? 'waiting' : 'open')
   const displayData = useMemo(
     () =>
@@ -443,7 +469,7 @@ export function SowConditionPage() {
             className="mt-4 flex max-w-full gap-1 overflow-x-auto rounded-xl bg-neutral-100 p-1 sm:w-fit [&::-webkit-scrollbar]:hidden"
             style={{ scrollbarWidth: 'none' }}
           >
-            {(['all', 'gestation', 'lactating', 'other'] as const).map((stage) => (
+            {(['all', 'gestation', 'lactating', 'bred', 'open'] as const).map((stage) => (
               <button
                 key={stage}
                 type="button"
@@ -457,7 +483,13 @@ export function SowConditionPage() {
                 {stage !== 'all' && (
                   <span
                     className={`size-2 rounded-full ${
-                      stage === 'gestation' ? 'bg-emerald-500' : stage === 'lactating' ? 'bg-pink-500' : 'bg-neutral-400'
+                      stage === 'gestation'
+                        ? 'bg-emerald-500'
+                        : stage === 'lactating'
+                          ? 'bg-pink-500'
+                          : stage === 'bred'
+                            ? 'bg-amber-400'
+                            : 'bg-blue-500'
                     }`}
                   />
                 )}
@@ -468,7 +500,9 @@ export function SowConditionPage() {
                       ? 'inGestation'
                       : stage === 'lactating'
                         ? 'lactatingSectionTitle'
-                        : 'otherStagesTab',
+                        : stage === 'bred'
+                          ? 'awaitingCheckGroup'
+                          : 'notInGestationSectionTitle',
                 )}{' '}
                 ({stageCounts[stage]})
                 {/* Where the problems are, without opening the tab. */}
@@ -605,367 +639,340 @@ export function SowConditionPage() {
                     )}
                     <div
                       data-testid={`health-card-${sow.id}`}
-                      className={`flex flex-col overflow-hidden rounded-2xl border bg-white shadow-sm ${
-                        cfg ? cfg.border : 'border-neutral-100'
+                      className={`flex flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm ${
+                        latestAssessment?.riskLevel === 'high'
+                          ? 'shadow-[inset_3px_0_0_#ef4444]'
+                          : latestAssessment?.riskLevel === 'medium'
+                            ? 'shadow-[inset_3px_0_0_#f59e0b]'
+                            : ''
                       }`}
                     >
-                      {/* Sow info */}
-                      <div className="px-4 py-4">
-                        <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-1 flex-col gap-3.5 p-4">
+                        {/* Name; breed · stage (a small coloured dot); one status badge. */}
+                        <div className="flex items-start justify-between gap-2.5">
                           <div className="min-w-0">
-                            <div className="text-base font-semibold text-neutral-900">
-                              {sow.tagId}
-                            </div>
-                            <div className="text-sm text-neutral-500" data-testid={`health-stage-line-${sow.id}`}>
-                              {sow.breed || '—'} ·{' '}
-                              {stage === 'lactating'
-                                ? t('lactatingSectionTitle')
-                                : stage === 'gestation'
-                                  ? t('gestationDayInline', { day })
-                                  : stage === 'bred'
-                                    ? t('stageBredDay', { day })
-                                    : breeding && !breeding.completed && breeding.pregnancyStatus === 'unsuccessful'
-                                      ? t('stageNeedsRebreeding')
-                                      : t('stageOpen')}
-                            </div>
-                            {/* Always this row (kept empty when nothing applies). */}
-                            <div className="mt-0.5 min-h-4 text-xs text-neutral-400">
-                              {lactation
-                                ? t('weaningOnLabel', { date: formatDate(lactation.weaningDate) })
-                                : stage === 'gestation' && breeding
-                                  ? t('dueOnShort', { date: formatDate(breeding.expectedFarrowingDate) })
-                                  : stage === 'bred'
-                                    ? t('groupWaitingCheck')
-                                    : ' '}
+                            <div className="truncate text-base font-semibold tracking-tight text-neutral-900">{sow.tagId}</div>
+                            <div
+                              data-testid={`health-stage-line-${sow.id}`}
+                              className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-neutral-500"
+                            >
+                              <span>{sow.breed || '—'}</span>
+                              <span aria-hidden="true">·</span>
+                              <span
+                                className={`inline-flex items-center gap-1.5 font-medium ${
+                                  stage === 'gestation'
+                                    ? 'text-emerald-700'
+                                    : stage === 'lactating'
+                                      ? 'text-pink-700'
+                                      : stage === 'bred'
+                                        ? 'text-amber-800'
+                                        : 'text-blue-700'
+                                }`}
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className={`size-1.5 rounded-full ${
+                                    stage === 'gestation'
+                                      ? 'bg-emerald-500'
+                                      : stage === 'lactating'
+                                        ? 'bg-pink-500'
+                                        : stage === 'bred'
+                                          ? 'bg-amber-400'
+                                          : 'bg-blue-500'
+                                  }`}
+                                />
+                                {stage === 'lactating'
+                                  ? t('lactatingSectionTitle')
+                                  : stage === 'gestation'
+                                    ? `${t('inGestation')} · ${t('heatCheckDayLine', { day })}`
+                                    : stage === 'bred'
+                                      ? `${t('awaitingCheckGroup')} · ${t('heatCheckDayLine', { day })}`
+                                      : breeding && !breeding.completed && breeding.pregnancyStatus === 'unsuccessful'
+                                        ? t('stageNeedsRebreeding')
+                                        : t('stageOpen')}
+                              </span>
                             </div>
                           </div>
-
-                          {cfg && latestAssessment ? (
-                            <div
-                              className={`flex flex-shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 ${cfg.bg} ${cfg.border}`}
-                            >
-                              <span
-                                className={`size-2 rounded-full ${cfg.dot}`}
-                              />
-                              <span
-                                className={`text-xs font-semibold ${cfg.text}`}
-                              >
-                                {t(cfg.shortLabelKey)}
-                              </span>
-                            </div>
-                          ) : (
-                            <div className="flex flex-shrink-0 items-center gap-1.5 rounded-full border border-neutral-200 bg-neutral-100 px-3 py-1.5">
-                              <span className="size-2 rounded-full bg-neutral-400" />
-                              <span className="text-xs font-semibold text-neutral-500">
-                                {t('notAssessed')}
-                              </span>
-                            </div>
-                          )}
+                          <span
+                            data-testid={latestAssessment && latestAssessment.riskIndicators.length > 0 ? undefined : `health-signs-${sow.id}`}
+                            className={`inline-flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                              cfg ? `${cfg.bg} ${cfg.border} ${cfg.text}` : 'border-neutral-200 bg-neutral-50 text-neutral-500'
+                            }`}
+                          >
+                            <span aria-hidden="true" className={`size-1.5 rounded-full ${cfg ? cfg.dot : 'bg-neutral-400'}`} />
+                            {cfg ? t(cfg.shortLabelKey) : t('notAssessed')}
+                          </span>
                         </div>
 
-                        {/* After Farrowing: lactation progress (until weaning) */}
-                        <div className="mt-3 h-4">
+                        {/* A coloured box only when there's a problem: her signs and the follow-up. */}
+                        {latestAssessment && cfg && latestAssessment.riskLevel !== 'low' && (
+                          <div className={`space-y-1 rounded-xl border px-3 py-2 text-[12.5px] ${cfg.bg} ${cfg.border}`}>
+                            {latestAssessment.riskIndicators.length > 0 && (
+                              <div data-testid={`health-signs-${sow.id}`} className={`flex items-center gap-2 ${cfg.text}`}>
+                                {(() => {
+                                  const labels = signsOf(latestAssessment, t).map((sign) => sign.label)
+                                  const more = labels.length - 2
+                                  return (
+                                    <p className="min-w-0 flex-1 truncate">
+                                      <span className="font-semibold">
+                                        {t(labels.length === 1 ? 'signsCountOne' : 'signsCount', { n: labels.length })}
+                                      </span>{' '}
+                                      {labels.slice(0, 2).join(' · ')}
+                                      {more > 0 && ` · ${t('signsMore', { n: more })}`}
+                                    </p>
+                                  )
+                                })()}
+                                <button
+                                  type="button"
+                                  data-testid={`health-signs-all-${sow.id}`}
+                                  onClick={() => setSignsFor({ sow, assessment: latestAssessment })}
+                                  className="flex flex-shrink-0 items-center gap-0.5 text-xs font-semibold hover:underline"
+                                >
+                                  {t('seeAllSigns')}
+                                  <ChevronRight className="size-3.5" />
+                                </button>
+                              </div>
+                            )}
+                            {latestAssessment.actionTaken && isNothingYetAction(latestAssessment.actionTaken, t) ? (
+                              <div data-testid={`sow-follow-up-${sow.id}`} className="flex min-w-0 items-center gap-1.5 text-amber-800">
+                                <Hourglass className="size-3 flex-shrink-0" aria-hidden="true" />
+                                <span className="flex-shrink-0 font-semibold">{t('actionRecordedShort')}</span>
+                                <span className="truncate">{latestAssessment.actionTaken}</span>
+                              </div>
+                            ) : latestAssessment.actionTaken ? (
+                              <div
+                                data-testid={`sow-follow-up-${sow.id}`}
+                                className="flex min-w-0 items-center gap-1.5 text-emerald-800"
+                                title={latestAssessment.actionTaken}
+                              >
+                                <span aria-hidden="true">✓</span>
+                                <span className="flex-shrink-0 font-semibold">{t('actionRecordedShort')}</span>
+                                <span className="truncate">{latestAssessment.actionTaken.replace(/; /g, ' · ')}</span>
+                              </div>
+                            ) : (
+                              <div data-testid={`sow-no-action-${sow.id}`} className="flex items-center gap-1.5 font-medium text-amber-800">
+                                <span className="size-1.5 rounded-full bg-amber-500" />
+                                {t('noActionRecordedYet')}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Progress — only when there is one. */}
                         {lactation && breeding ? (
-                          <div className="flex h-4 items-center gap-3" data-testid={`health-lactation-${breeding.id}`}>
-                            <div className="h-2 flex-1 overflow-hidden rounded-full bg-neutral-100">
+                          <div data-testid={`health-lactation-${breeding.id}`}>
+                            <div className="mb-1.5 flex justify-between text-xs text-neutral-500">
+                              <span>{t('weaningOnLabel', { date: formatDate(lactation.weaningDate) })}</span>
+                              <span>{t('dayXofY', { day: lactation.day, total: lactation.total })}</span>
+                            </div>
+                            <div className="h-1.5 overflow-hidden rounded-full bg-neutral-100">
                               <div
                                 className="h-full rounded-full bg-pink-500"
                                 style={{ width: `${Math.min(100, Math.round((lactation.day / lactation.total) * 100))}%` }}
                               />
                             </div>
-                            <span className="flex-shrink-0 text-xs font-medium text-pink-700">
-                              {t('dayXofY', { day: lactation.day, total: lactation.total })}
-                            </span>
                           </div>
                         ) : stage === 'gestation' && breeding ? (
-                        /* Gestation progress */
-                        <div className="flex h-4 items-center gap-3" title={t('dayOfTotalDays', { day: cappedGestationDay(day, breeding.gestationDays), total: breeding.gestationDays })}>
-                          <div className="h-2 flex-1 overflow-hidden rounded-full bg-neutral-100">
-                            <div
-                              className="h-full rounded-full bg-emerald-500"
-                              style={{ width: `${progress}%` }}
-                            />
+                          <div title={t('dayOfTotalDays', { day: cappedGestationDay(day, breeding.gestationDays), total: breeding.gestationDays })}>
+                            <div className="mb-1.5 flex justify-between text-xs text-neutral-500">
+                              <span>{t('dueOnShort', { date: formatDate(breeding.expectedFarrowingDate) })}</span>
+                              <span>
+                                {t('weekOfTotalWeeks', {
+                                  week: gestationWeek(cappedGestationDay(day, breeding.gestationDays)),
+                                  total: totalGestationWeeks(breeding.gestationDays),
+                                })}{' '}
+                                · {progress}%
+                              </span>
+                            </div>
+                            <div className="h-1.5 overflow-hidden rounded-full bg-neutral-100">
+                              <div className="h-full rounded-full bg-emerald-500" style={{ width: `${progress}%` }} />
+                            </div>
                           </div>
-                          <span className="flex-shrink-0 text-xs font-medium text-emerald-700">
-                            {progress}% ·{' '}
-                            {t('weekOfTotalWeeks', {
-                              week: gestationWeek(cappedGestationDay(day, breeding.gestationDays)),
-                              total: totalGestationWeeks(breeding.gestationDays),
-                            })}
-                          </span>
-                        </div>
                         ) : null}
-                        </div>
 
-                        {(
-                          <div className="mt-3 flex min-h-[2.25rem] flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-neutral-100 pt-3 text-xs text-neutral-500">
-                            <span>
-                              {t('lastAssessed', {
-                                date: latestAssessment ? formatDate(latestAssessment.assessmentDate) : '—',
-                              })}
-                              {hasAssessmentToday && (
-                                <span className="ml-2 font-medium text-emerald-600">
-                                  ✓ {t('doneToday')}
-                                </span>
-                              )}
-                            </span>
-                        {/* Her checks this cycle as dots, oldest → newest. */}
-                        {cycleChecks.length > 1 && (
-                          <div data-testid={`health-timeline-${sow.id}`} className="flex items-center gap-2">
-                            <span>{t('healthTimelineLabel')}</span>
-                            <span className="flex flex-wrap items-center gap-1">
-                              {cycleChecks.length > 12 && <span className="mr-0.5">+{cycleChecks.length - 12}</span>}
-                              {cycleChecks.slice(-12).map((a) => (
-                                <span
-                                  key={a.id}
-                                  data-testid="health-timeline-dot"
-                                  data-risk={a.riskLevel}
-                                  title={`${formatDate(a.assessmentDate)} · ${t(RISK_STYLES[a.riskLevel].labelKey)}`}
-                                  className={`size-2.5 rounded-full ${RISK_STYLES[a.riskLevel].dot}`}
-                                />
-                              ))}
-                            </span>
-                          </div>
-                        )}
-                          </div>
-                        )}
-                        {/* Monitor / Needs Attention with no follow-up yet */}
-                        {/* Where the follow-up stands — every card has this line. */}
-                        <div className="mt-2 h-7">
-                          {!latestAssessment ? (
-                            <div
-                              data-testid={`sow-follow-up-${sow.id}`}
-                              className="flex h-7 items-center gap-1.5 rounded-lg bg-neutral-50 px-2.5 text-xs font-medium text-neutral-500"
-                            >
-                              <span className="size-1.5 rounded-full bg-neutral-300" />
-                              {t('noChecksThisCycle')}
-                            </div>
-                          ) : latestAssessment.riskLevel === 'low' ? (
-                            <div
-                              data-testid={`sow-follow-up-${sow.id}`}
-                              className="flex h-7 items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 text-xs font-medium text-emerald-700"
-                            >
-                              <span aria-hidden="true">✓</span>
-                              {t('noFollowUpNeeded')}
-                            </div>
-                          ) : latestAssessment.actionTaken && isNothingYetAction(latestAssessment.actionTaken, t) ? (
-                            // "Nothing yet" isn't done — amber with an hourglass, no ✓.
-                            <div
-                              data-testid={`sow-follow-up-${sow.id}`}
-                              className="flex h-7 min-w-0 items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 text-xs text-amber-800"
-                            >
-                              <Hourglass className="size-3 flex-shrink-0" aria-hidden="true" />
-                              <span className="flex-shrink-0 font-semibold">{t('actionRecordedShort')}</span>
-                              <span className="truncate">{latestAssessment.actionTaken}</span>
-                            </div>
-                          ) : latestAssessment.actionTaken ? (
-                            <div
-                              data-testid={`sow-follow-up-${sow.id}`}
-                              className="flex h-7 min-w-0 items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 text-xs text-emerald-800"
-                              title={latestAssessment.actionTaken}
-                            >
-                              <span aria-hidden="true">✓</span>
-                              <span className="flex-shrink-0 font-semibold">{t('actionRecordedShort')}</span>
-                              <span className="truncate">{latestAssessment.actionTaken.replace(/; /g, ' · ')}</span>
-                            </div>
-                          ) : (
-                            <div
-                              data-testid={`sow-no-action-${sow.id}`}
-                              className="flex h-7 items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 text-xs font-medium text-amber-800"
-                            >
-                              <span className="size-1.5 rounded-full bg-amber-500" />
-                              {t('noActionRecordedYet')}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Signs — always right above the buttons. */}
-                      <div className="mt-auto">
-                      {latestAssessment &&
-                        latestAssessment.riskIndicators.length > 0 &&
-                        cfg ? (
-                          <div
-                            data-testid={`health-signs-${sow.id}`}
-                            className={`flex items-center gap-2 border-t px-4 py-2.5 ${cfg.bg} ${cfg.border}`}
-                          >
-                            <cfg.Icon className={`size-4 flex-shrink-0 ${cfg.text}`} />
-                            {(() => {
-                              const labels = signsOf(latestAssessment, t).map((sign) => sign.label)
-                              const more = labels.length - 2
-                              return (
-                                <p className={`min-w-0 flex-1 truncate text-xs ${cfg.text}`}>
-                                  <span className="font-semibold">
-                                    {t(labels.length === 1 ? 'signsCountOne' : 'signsCount', { n: labels.length })}
-                                  </span>{' '}
-                                  {labels.slice(0, 2).join(' · ')}
-                                  {more > 0 && ` · ${t('signsMore', { n: more })}`}
-                                </p>
-                              )
-                            })()}
-                            <button
-                              type="button"
-                              data-testid={`health-signs-all-${sow.id}`}
-                              onClick={() => setSignsFor({ sow, assessment: latestAssessment })}
-                              className={`flex flex-shrink-0 items-center gap-0.5 text-xs font-semibold underline-offset-2 hover:underline ${cfg.text}`}
-                            >
-                              {t('seeAllSigns')}
-                              <ChevronRight className="size-3.5" />
-                            </button>
-                          </div>
-                        ) : (
-                          // Normal: no warning signs. Never checked: not assessed yet.
-                          <div
-                            data-testid={`health-signs-${sow.id}`}
-                            className={`flex items-center gap-2 border-t px-4 py-2.5 text-xs ${
-                              latestAssessment
-                                ? 'border-emerald-100 bg-emerald-50/60 text-emerald-700'
-                                : 'border-neutral-100 bg-neutral-50 text-neutral-500'
-                            }`}
-                          >
-                            <span
-                              className={`size-2 flex-shrink-0 rounded-full ${latestAssessment ? 'bg-emerald-500' : 'bg-neutral-300'}`}
-                            />
-                            {latestAssessment ? t('noWarningSigns') : t('notAssessedYet')}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Actions — mt-auto pins this to the bottom of the
-                          card regardless of how much content sits above it
-                          (e.g. a missing risk strip or "Last assessed" line
-                          on a Not Assessed card), so every card in a row
-                          lines its buttons up at the same height. */}
-                      <div className="space-y-2 border-t border-neutral-100 px-4 py-3">
-                        {/* Next check: her open Health Assessment task (mine
-                            or her caretaker's) — assessing her completes it.
-                            Planned / changed right here. */}
+                        {/* Last check · Checked by · This cycle — one neat panel. */}
                         {(() => {
-                          const pending = pendingTaskBySow.get(sow.id)
-                          const who = pending
-                            ? !pending.assignedTo
-                              ? t('youLabel')
-                              : (caretakers.find((c) => c.id === pending.assignedTo)?.name ?? t('caretakerRoleWord'))
-                            : null
                           const today = getTodayString()
-                          // Red once its day — or its time today — has passed.
-                          const late = Boolean(pending && isPastDue(pending.dueDate, pending.dueTime))
-                          const lateDays = pending && pending.dueDate < today ? daysBetweenDates(pending.dueDate, today) : 0
-                          const given = Boolean(pending?.assignedTo)
-                          const time = pending?.dueTime ? `, ${formatTimeString12h(pending.dueTime)}` : ''
-                          const date = pending
-                            ? `${pending.dueDate === today ? t('planCheckToday') : formatDate(pending.dueDate)}${time}`
-                            : ''
-                          // The shared "who" box: white = yours, green = given
-                          // to a caretaker; green "Plan check" when nothing is
-                          // planned, calm grey "Change" once it is.
+                          const ago = latestAssessment ? daysBetweenDates(latestAssessment.assessmentDate, today) : null
+                          const short = (d: string) => formatDate(d).replace(/,? \d{4}$/, '')
+                          const head = 'text-[10.5px] font-semibold uppercase tracking-wider text-neutral-400'
+                          const val = 'mt-0.5 truncate text-[13.5px] font-semibold'
+                          const sub = 'mt-px truncate text-[11.5px] text-neutral-500'
                           return (
-                            <WhoBox
-                              testId={`sow-next-check-${sow.id}`}
-                              title={
-                                <span className="flex items-center gap-1.5">
-                                  <CalendarClock aria-hidden="true" className="size-3.5" />
-                                  {t('nextCheckLabel')}
-                                </span>
-                              }
-                              given={given}
-                              late={late}
-                              muted={!pending}
-                              valueTestId={`sow-next-check-value-${sow.id}`}
-                              value={
-                                !pending
-                                  ? t('nextCheckNotPlanned')
-                                  : lateDays > 0
-                                    ? t(lateDays === 1 ? 'heatWhoLateOne' : 'heatWhoLate', {
-                                        name: who ?? '',
-                                        n: lateDays,
-                                        date: `${formatDate(pending.dueDate)}${time}`,
-                                      })
-                                    : late
-                                      ? `${date} · ${who} · ${t('lateTag')}`
-                                      : `${date} · ${who}`
-                              }
-                              note={
-                                pending
-                                  ? given
-                                    ? t('heatGivenNote', { name: who ?? '' })
-                                    : t('heatMineNote')
-                                  : // Same height as a planned one (cards stay even).
-                                    t('nextCheckPlanNote')
-                              }
-                              button={{
-                                kind: pending ? 'change' : 'give',
-                                label: pending ? t('changeLink') : t('planCheckButton'),
-                                testId: `plan-check-${sow.id}`,
-                                onClick: () => setPlanningFor({ sow, riskLevel: latestAssessment?.riskLevel ?? null }),
-                              }}
-                            />
+                            <div className="grid grid-cols-3 divide-x divide-neutral-200 rounded-xl border border-neutral-200">
+                              <div className="min-w-0 px-2.5 py-2">
+                                <p className={head}>{t('lastCheckLabel')}</p>
+                                <p
+                                  className={`${val} ${
+                                    ago === null ? 'font-medium text-neutral-400' : ago === 0 ? 'text-emerald-700' : ago >= 7 ? 'text-amber-700' : 'text-neutral-900'
+                                  }`}
+                                >
+                                  {ago === null
+                                    ? t('lastCheckNever')
+                                    : hasAssessmentToday || ago === 0
+                                      ? t('planCheckToday')
+                                      : ago === 1
+                                        ? t('yesterdayWord')
+                                        : t('daysAgoShort', { n: ago })}
+                                </p>
+                                <p className={sub}>{latestAssessment ? short(latestAssessment.assessmentDate) : '\u00a0'}</p>
+                              </div>
+                              <div className="min-w-0 px-2.5 py-2">
+                                <p className={head}>{t('checkedByLabel')}</p>
+                                <p className={`${val} ${latestAssessment ? 'text-neutral-900' : 'font-medium text-neutral-400'}`}>
+                                  {!latestAssessment
+                                    ? '—'
+                                    : latestAssessment.submittedBy === user?.uid
+                                      ? t('youLabel')
+                                      : latestAssessment.submittedByName || '—'}
+                                </p>
+                                <p className={sub}>
+                                  {latestAssessment
+                                    ? latestAssessment.ownerId && latestAssessment.submittedBy !== latestAssessment.ownerId
+                                      ? t('caretakerRoleWord')
+                                      : t('roleOwnerWord')
+                                    : '\u00a0'}
+                                </p>
+                              </div>
+                              <div className="min-w-0 px-2.5 py-2">
+                                <p className={head}>{t('thisCycleLabel')}</p>
+                                <p className={`${val} ${cycleChecks.length ? 'text-neutral-900' : 'font-medium text-neutral-400'}`}>
+                                  {cycleChecks.length === 0
+                                    ? t('checksNone')
+                                    : cycleChecks.length === 1
+                                      ? t('checksCountOne')
+                                      : t('checksCount', { n: cycleChecks.length })}
+                                </p>
+                                {/* Her checks this cycle as dots, oldest → newest. */}
+                                <p
+                                  data-testid={cycleChecks.length > 1 ? `health-timeline-${sow.id}` : undefined}
+                                  className="mt-1 flex h-3 items-center gap-1 overflow-hidden"
+                                >
+                                  {cycleChecks.slice(-10).map((a) => (
+                                    <span
+                                      key={a.id}
+                                      data-testid="health-timeline-dot"
+                                      data-risk={a.riskLevel}
+                                      title={`${formatDate(a.assessmentDate)} · ${t(RISK_STYLES[a.riskLevel].labelKey)}`}
+                                      className={`size-1.5 flex-shrink-0 rounded-full ${RISK_STYLES[a.riskLevel].dot}`}
+                                    />
+                                  ))}
+                                </p>
+                              </div>
+                            </div>
                           )
                         })()}
-                        {/* View Assessment / History always render (so every
-                            card has the same layout/height) — both are
-                            disabled until there's something to view, since a
-                            Not Assessed sow has no history for this cycle. */}
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              latestAssessment && setViewing(latestAssessment)
-                            }
-                            disabled={!latestAssessment}
-                            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-colors ${
-                              latestAssessment
-                                ? 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
-                                : 'cursor-not-allowed bg-neutral-50 text-neutral-300'
-                            }`}
-                          >
-                            <Eye className="size-3.5" />
-                            {t('viewAssessment')}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              latestAssessment &&
-                              setHistoryFor({
-                                breedingId: breeding?.id ?? null,
-                                sowId: sow.id,
-                                sowNumber: sow.tagId,
-                              })
-                            }
-                            disabled={!latestAssessment}
-                            className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-colors ${
-                              latestAssessment
-                                ? 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
-                                : 'cursor-not-allowed bg-neutral-50 text-neutral-300'
-                            }`}
-                          >
-                            <History className="size-3.5" />
-                            {t('history')}
-                          </button>
+
+                        {/* Next check + the buttons — pinned to the bottom so they line up across a row. */}
+                        <div className="mt-auto space-y-3">
+                          {(() => {
+                            const pending = pendingTaskBySow.get(sow.id)
+                            const who = pending
+                              ? !pending.assignedTo
+                                ? t('youLabel')
+                                : (caretakers.find((c) => c.id === pending.assignedTo)?.name ?? t('caretakerRoleWord'))
+                              : null
+                            const today = getTodayString()
+                            // Red once its day — or its time today — has passed.
+                            const late = Boolean(pending && isPastDue(pending.dueDate, pending.dueTime))
+                            const lateDays = pending && pending.dueDate < today ? daysBetweenDates(pending.dueDate, today) : 0
+                            const given = Boolean(pending?.assignedTo)
+                            const time = pending?.dueTime ? `, ${formatTimeString12h(pending.dueTime)}` : ''
+                            const date = pending
+                              ? `${pending.dueDate === today ? t('planCheckToday') : formatDate(pending.dueDate)}${time}`
+                              : ''
+                            return (
+                              <WhoBox
+                                testId={`sow-next-check-${sow.id}`}
+                                title={
+                                  <span className="flex items-center gap-1.5">
+                                    <CalendarClock aria-hidden="true" className="size-3.5" />
+                                    {t('nextCheckLabel')}
+                                  </span>
+                                }
+                                given={given}
+                                late={late}
+                                muted={!pending}
+                                valueTestId={`sow-next-check-value-${sow.id}`}
+                                value={
+                                  !pending
+                                    ? t('nextCheckNotPlanned')
+                                    : lateDays > 0
+                                      ? t(lateDays === 1 ? 'heatWhoLateOne' : 'heatWhoLate', {
+                                          name: who ?? '',
+                                          n: lateDays,
+                                          date: `${formatDate(pending.dueDate)}${time}`,
+                                        })
+                                      : late
+                                        ? `${date} · ${who} · ${t('lateTag')}`
+                                        : `${date} · ${who}`
+                                }
+                                note={pending ? (given ? t('heatGivenNote', { name: who ?? '' }) : t('heatMineNote')) : undefined}
+                                button={{
+                                  // Outlined: Reassess is the card's one solid button.
+                                  kind: pending ? 'change' : 'outline',
+                                  label: pending ? t('changeLink') : t('planCheckButton'),
+                                  testId: `plan-check-${sow.id}`,
+                                  onClick: () => setPlanningFor({ sow, riskLevel: latestAssessment?.riskLevel ?? null }),
+                                }}
+                              />
+                            )
+                          })()}
+                          {/* Reassess (the main button), then View last check and History
+                              as two small square buttons — the same windows as before. */}
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openAssess(sow.id)}
+                              className="flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
+                            >
+                              {launchTask && !launchTask.completed && launchTask.sowId === sow.id ? (
+                                // A task brought you here: say what to do.
+                                <>
+                                  <ClipboardCheck className="size-4" />
+                                  {t('doAssessmentButton')}
+                                </>
+                              ) : latestAssessment ? (
+                                <>
+                                  <RefreshCw className="size-4" />
+                                  {t('reassess')}
+                                </>
+                              ) : (
+                                <>
+                                  <ClipboardCheck className="size-4" />
+                                  {t('startAssessment')}
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => latestAssessment && setViewing(latestAssessment)}
+                              disabled={!latestAssessment}
+                              aria-label={t('viewLastCheck')}
+                              title={t('viewLastCheck')}
+                              className="grid size-10 flex-shrink-0 place-items-center rounded-xl border border-neutral-200 bg-white text-neutral-600 transition-colors hover:bg-neutral-50 hover:text-neutral-900 disabled:cursor-not-allowed disabled:bg-neutral-50 disabled:text-neutral-300"
+                            >
+                              <Eye className="size-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                latestAssessment &&
+                                setHistoryFor({
+                                  breedingId: breeding?.id ?? null,
+                                  sowId: sow.id,
+                                  sowNumber: sow.tagId,
+                                })
+                              }
+                              disabled={!latestAssessment}
+                              aria-label={t('history')}
+                              title={t('history')}
+                              className="grid size-10 flex-shrink-0 place-items-center rounded-xl border border-neutral-200 bg-white text-neutral-600 transition-colors hover:bg-neutral-50 hover:text-neutral-900 disabled:cursor-not-allowed disabled:bg-neutral-50 disabled:text-neutral-300"
+                            >
+                              <History className="size-4" />
+                            </button>
+                          </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => openAssess(sow.id)}
-                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700"
-                        >
-                          {launchTask && !launchTask.completed && launchTask.sowId === sow.id ? (
-                            // A task brought you here: say what to do.
-                            <>
-                              <ClipboardCheck className="size-4" />
-                              {t('doAssessmentButton')}
-                            </>
-                          ) : latestAssessment ? (
-                            <>
-                              <RefreshCw className="size-4" />
-                              {t('reassess')}
-                            </>
-                          ) : (
-                            <>
-                              <ClipboardCheck className="size-4" />
-                              {t('startAssessment')}
-                            </>
-                          )}
-                        </button>
                       </div>
                     </div>
                     </Fragment>
@@ -976,6 +983,56 @@ export function SowConditionPage() {
           </div>
         )}
       </div>
+
+      {checkedToday && (
+        <ConfirmDialog
+          icon={CircleAlert}
+          tone="amber"
+          title={t('alreadyCheckedTitle')}
+          message={
+            checkedToday.submittedBy === user?.uid
+              ? t('alreadyCheckedHealthYou', { sow: checkedToday.sowNumber })
+              : t('alreadyCheckedHealthBody', { sow: checkedToday.sowNumber, name: checkedToday.submittedByName || '—' })
+          }
+          cancelLabel={t('cancel')}
+          confirmLabel={t('recordAnotherAnyway')}
+          onCancel={() => setCheckedToday(null)}
+          onConfirm={() => {
+            const sowId = checkedToday.sowId
+            setCheckedToday(null)
+            openAssess(sowId, true)
+          }}
+        />
+      )}
+
+      {plannedAsk && (
+        <ConfirmDialog
+          icon={CalendarClock}
+          tone="amber"
+          title={t('plannedCheckTitle')}
+          message={(() => {
+            const sow = sows.find((s) => s.id === plannedAsk.sowId)?.tagId ?? t('sow')
+            const date = `${formatDate(plannedAsk.dueDate)}${plannedAsk.dueTime ? `, ${formatTimeString12h(plannedAsk.dueTime)}` : ''}`
+            return `${
+              plannedAsk.assignedTo
+                ? t('plannedCheckBody', {
+                    sow,
+                    date,
+                    name: caretakers.find((c) => c.id === plannedAsk.assignedTo)?.name ?? t('caretakerRoleWord'),
+                  })
+                : t('plannedCheckYou', { sow, date })
+            } ${t('plannedCheckStays')}`
+          })()}
+          cancelLabel={t('cancel')}
+          confirmLabel={t('checkNowAnyway')}
+          onCancel={() => setPlannedAsk(null)}
+          onConfirm={() => {
+            const sowId = plannedAsk.sowId!
+            setPlannedAsk(null)
+            openAssess(sowId, true)
+          }}
+        />
+      )}
 
       {assessing && (
         <HealthAssessmentModal

@@ -323,9 +323,8 @@ class PenTransferLine extends StatelessWidget {
         breeding.expectedFarrowingDate,
         -penTransferLastDayBefore,
       );
-      if (!canAdd || todayString().compareTo(lastDay) > 0) {
-        return const SizedBox.shrink();
-      }
+      // Always shown (every card has the same rows); Add only while there's time.
+      final canAddNow = canAdd && todayString().compareTo(lastDay) <= 0;
       return CardInfoRow(
         key: const Key('penTransferNone'),
         icon: Lucide.fence,
@@ -333,11 +332,13 @@ class PenTransferLine extends StatelessWidget {
         label: context.t('penRowLabel'),
         value: context.t('penCleanNotPlanned'),
         valueColor: AppColors.neutral600,
-        trailing: CardRowButton(
-          key: const Key('penTransferAdd'),
-          label: context.t('penCleanAdd'),
-          onPressed: () => _add(context, controller),
-        ),
+        trailing: canAddNow
+            ? CardRowButton(
+                key: const Key('penTransferAdd'),
+                label: context.t('penCleanAdd'),
+                onPressed: () => _add(context, controller),
+              )
+            : null,
       );
     }
 

@@ -166,7 +166,8 @@ function PenTransferLine({
  *    Pen cleaning / Clean her pen today                 [Mark as cleaned]
  *    Pen cleaning / Cleaned Dec 22                      [Undo]
  *    Pen cleaning / Not planned                         [Add]   (sows confirmed before it existed)
- *  Not shown once she's moved without it being done. */
+ *    Pen cleaning / Not cleaned — she was moved           (moved before it was done)
+ *  Always shown, so every card has the same rows. */
 function PenCleaningLine({
   record,
   expectedFarrowingDate,
@@ -191,7 +192,7 @@ function PenCleaningLine({
     // Planned by itself for a pregnancy confirmed now; Add for older ones,
     // while it can still be done before her move.
     const lastDay = addDaysToDate(expectedFarrowingDate, -PEN_CLEANING.lastDayBefore)
-    if (penMoved || !onAdd || today > lastDay) return null
+    const canAdd = !penMoved && Boolean(onAdd) && today <= lastDay
     return (
       <div data-testid="pen-cleaning" data-state="none" className="flex items-center gap-2.5 px-1 py-2">
         <Droplets aria-hidden="true" className="size-4 flex-shrink-0 text-neutral-400" />
@@ -199,18 +200,31 @@ function PenCleaningLine({
           <p className="text-xs text-neutral-500">{t('penCleanLabel')}</p>
           <p className="text-sm font-semibold text-neutral-600">{t('penCleanNotPlanned')}</p>
         </div>
-        <button
-          type="button"
-          data-testid="pen-cleaning-add"
-          onClick={onAdd}
-          className="flex-shrink-0 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
-        >
-          {t('penCleanAdd')}
-        </button>
+        {canAdd && (
+          <button
+            type="button"
+            data-testid="pen-cleaning-add"
+            onClick={onAdd}
+            className="flex-shrink-0 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
+          >
+            {t('penCleanAdd')}
+          </button>
+        )}
       </div>
     )
   }
-  if (!record.completed && penMoved) return null
+  // Moved before it was done: say so (no button) instead of hiding the row.
+  if (!record.completed && penMoved) {
+    return (
+      <div data-testid="pen-cleaning" data-state="skipped" className="flex items-center gap-2.5 px-1 py-2">
+        <Droplets aria-hidden="true" className="size-4 flex-shrink-0 text-neutral-400" />
+        <div className="min-w-0 flex-1">
+          <p className="text-xs text-neutral-500">{t('penCleanLabel')}</p>
+          <p data-testid="pen-cleaning-head" className="text-sm font-semibold text-neutral-600">{t('penCleanSkipped')}</p>
+        </div>
+      </div>
+    )
+  }
   const target = record.scheduledDate ?? today
   const daysUntil = daysBetween(today, target)
   const view: PenView = record.completed ? 'done' : daysUntil < 0 ? 'overdue' : daysUntil === 0 ? 'today' : 'upcoming'
@@ -275,10 +289,10 @@ function PenCleaningLine({
 }
 
 /** No pen move planned (deleted before it became part of every pregnancy):
- *  "Farrowing pen / Not planned [Add]" while it can still be done. */
-function PenTransferAddLine({ expectedFarrowingDate, onAdd }: { expectedFarrowingDate: string; onAdd: () => void }) {
+ *  "Farrowing pen / Not planned" — with [Add] while it can still be done. */
+function PenTransferAddLine({ expectedFarrowingDate, onAdd }: { expectedFarrowingDate: string; onAdd?: () => void }) {
   const { t } = useLanguage()
-  if (getTodayString() > addDaysToDate(expectedFarrowingDate, -PEN_TRANSFER.lastDayBefore)) return null
+  const canAdd = Boolean(onAdd) && getTodayString() <= addDaysToDate(expectedFarrowingDate, -PEN_TRANSFER.lastDayBefore)
   return (
     <div data-testid="pen-transfer-none" className="flex items-center gap-2.5 px-1 py-2">
       <Fence aria-hidden="true" className="size-4 flex-shrink-0 text-neutral-400" />
@@ -286,14 +300,16 @@ function PenTransferAddLine({ expectedFarrowingDate, onAdd }: { expectedFarrowin
         <p className="text-xs text-neutral-500">{t('penRowLabel')}</p>
         <p className="text-sm font-semibold text-neutral-600">{t('penCleanNotPlanned')}</p>
       </div>
-      <button
-        type="button"
-        data-testid="pen-transfer-add"
-        onClick={onAdd}
-        className="flex-shrink-0 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
-      >
-        {t('penCleanAdd')}
-      </button>
+      {canAdd && (
+        <button
+          type="button"
+          data-testid="pen-transfer-add"
+          onClick={onAdd}
+          className="flex-shrink-0 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
+        >
+          {t('penCleanAdd')}
+        </button>
+      )}
     </div>
   )
 }
@@ -371,11 +387,7 @@ export function GestationCard({
   const hasRows = Boolean(
     caretakerSlot ||
       careSlot ||
-      penTransfer ||
-      penCleaning ||
-      onAddPenTransfer ||
-      (farrowingDayPlan.length > 0 && daysUntilFarrowing(breeding.expectedFarrowingDate) <= 7) ||
-      breeding.notes,
+      true, // the two pen rows are always there
   )
 
   return (
@@ -461,8 +473,8 @@ export function GestationCard({
             {/* Her care this cycle — opens it, just her. */}
             {careSlot}
 
-            {/* Clean the pen first, then move her in. */}
-            {(penTransfer || penCleaning || onAddPenTransfer) && (
+            {/* Clean the pen first, then move her in — on every card, same order. */}
+            {(
               <PenCleaningLine
                 record={penCleaning}
                 expectedFarrowingDate={breeding.expectedFarrowingDate}
@@ -484,14 +496,13 @@ export function GestationCard({
                 cleaningOpen={Boolean(penCleaning && !penCleaning.completed)}
               />
             )}
-            {!penTransfer && onAddPenTransfer && (
+            {!penTransfer && (
               <PenTransferAddLine expectedFarrowingDate={breeding.expectedFarrowingDate} onAdd={onAddPenTransfer} />
             )}
 
 
-            {/* What to give on the day she farrows — in her last 7 days
-                (Near Farrowing), when it's needed. */}
-            {farrowingDayPlan.length > 0 && daysLeft <= 7 && (
+            {/* What to give on the day she farrows — whenever it's planned. */}
+            {farrowingDayPlan.length > 0 && (
               <div data-testid="gestation-card-farrowing-plan" className="flex items-center gap-2.5 px-1 py-2">
                 <Syringe aria-hidden="true" className="size-4 flex-shrink-0 text-pink-500" />
                 <div className="min-w-0">
@@ -519,11 +530,11 @@ export function GestationCard({
       {/* Pushed to the bottom so Farrowed lines up across a row, with or
           without the pen-move box. */}
       <div className="mt-auto space-y-1.5 pt-3">
-        {/* Plan this pregnancy like her last one — one tap, then confirm. */}
+        {/* Farrowed: her main action — solid green, like Record weaning. */}
         <button
           type="button"
           onClick={onFarrowed}
-          className="w-full rounded-xl bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 transition-colors duration-150 hover:bg-blue-100"
+          className="w-full rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors duration-150 hover:bg-emerald-700"
         >
           {t('farrowed')}
         </button>

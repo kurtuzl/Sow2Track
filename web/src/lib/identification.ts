@@ -18,6 +18,20 @@ export const ID_TYPE_TEXT: Record<
   name: { choice: 'idTypeName', short: 'idTypeNameShort', label: 'idLabelName', hint: 'idHintName', example: '' },
 }
 
+/** Saving a farrowing: the heading ("Check her ear tag"), what to look at in
+ *  big letters (105 / 23-4 / Bella) and, for a name, how she looks. */
+export function idCheckCardOf(sow: { tagId: string; idType?: IdType | null; looks?: string } | null | undefined): {
+  head: TranslationKey
+  big: string
+  looks: string
+} {
+  const looks = sow?.idType === 'name' ? (sow.looks?.trim() ?? '') : ''
+  if (!sow?.idType) return { head: 'idCheckHeadUnknown', big: sow?.tagId ?? '', looks }
+  const head: TranslationKey =
+    sow.idType === 'ear_tag' ? 'idCheckHeadEarTag' : sow.idType === 'ear_notch' ? 'idCheckHeadEarNotch' : 'idCheckHeadName'
+  return { head, big: sow.tagId, looks }
+}
+
 /** "Check her ear tag: 105" / "…ear notches: 23-4" / "Check that it's Bella —
  *  black spot on left ear" — what to look at on the pig, the farm's own way.
  *  Unknown way (registered before it was asked): "Check that it's really her". */

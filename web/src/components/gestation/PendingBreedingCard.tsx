@@ -213,7 +213,9 @@ export function PendingBreedingCard({
       <div
         data-testid={`pending-card-${breeding.id}`}
         data-sow-id={breeding.sowId}
-        className="relative overflow-hidden rounded-2xl border border-neutral-100 bg-white shadow-sm"
+        // 11 rows shared with the cards beside it (subgrid): every section
+        // sits at the same height across the row, whatever the situation.
+        className="relative row-span-11 grid grid-rows-subgrid gap-y-0 overflow-hidden rounded-2xl border border-neutral-100 bg-white px-4 pb-4 pt-5 shadow-sm"
       >
         {/* Same look as the Sows & Boars card: a strip in her stage's colour
             (amber waiting, red unsuccessful). */}
@@ -223,7 +225,7 @@ export function PendingBreedingCard({
         />
 
         {/* Sow info */}
-        <div className="px-4 pb-2 pt-5">
+        <div className="contents">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <h3 className="truncate text-lg font-semibold text-neutral-900">{breeding.sowNumber}</h3>
@@ -259,7 +261,9 @@ export function PendingBreedingCard({
             </div>
           </div>
 
-          <div className="mt-2 space-y-1">
+          <div className="contents">
+            {/* Row 2: bred date (when there's no heat box) and boar — always there. */}
+            <div className="mt-2 space-y-1">
             {/* With the heat check box, the bred date sits in it. */}
             {!(showChecks && onRecordCheck) && (
               <div className="flex items-center gap-2 text-sm text-neutral-600">
@@ -272,6 +276,7 @@ export function PendingBreedingCard({
                 {t('boarLabel', { name: currentBoarLabel })}
               </div>
             )}
+            </div>
             {/* At-a-glance return-to-heat status (counted to today). */}
             {showChecks && onRecordCheck && (
               <PregnancyCheckPanel
@@ -288,6 +293,11 @@ export function PendingBreedingCard({
                 reminderHour={reminderHour}
               />
             )}
+            {/* No heat box (rebreeding / bred in the future): the chips, then
+                empty rows so the card still has its 11 rows. */}
+            {!(showChecks && onRecordCheck) && (
+              <>
+            <div className="mt-2">
             {lost && (
               <span
                 data-testid="card-lost-chip"
@@ -310,26 +320,54 @@ export function PendingBreedingCard({
                 {t('heatDayValue', { day: heat.daysElapsed })} · {t(heatTone.chipKey)}
               </span>
             )}
+            </div>
+            <div /><div /><div /><div /><div /><div />
+              </>
+            )}
           </div>
         </div>
 
-        {/* Actions */}
+        {/* Actions — pushed to the bottom so the buttons line up across a row. */}
+        <div className="contents">
+        {/* Row 10: one line right above the buttons, the same place on every
+            card: amber when it's a 'not yet', grey when it's just what's next. */}
+        <div className="self-end pt-3">
         {!isUnsuccessful && !confirmTooEarly && showChecks && thisAttempt.length === 0 && (
-          <p data-testid="no-heat-check-yet" className="px-4 pt-1 text-xs text-amber-700">
+          <p data-testid="no-heat-check-yet" className="pt-1 text-center text-xs text-amber-700">
             {t('noHeatCheckYet')}
           </p>
         )}
         {!isUnsuccessful && confirmTooEarly && (
-          <p data-testid="confirm-from-day" className="px-4 pt-1 text-xs text-amber-700">
+          <p data-testid="confirm-from-day" className="pt-1 text-center text-xs text-amber-700">
             {t('confirmFromDay', { date: formatDisplayDate(confirmFrom, language) })}
           </p>
         )}
         {!isUnsuccessful && breedingInFuture && (
-          <p data-testid="confirm-available-from" className="px-4 pt-1 text-xs text-amber-700">
+          <p data-testid="confirm-available-from" className="pt-1 text-center text-xs text-amber-700">
             {t('confirmAvailableFrom', { date: formatDisplayDate(breeding.breedingDate, language) })}
           </p>
         )}
-        <div className="flex gap-2 px-4 pb-4 pt-2">
+        {!isUnsuccessful && !confirmTooEarly && thisAttempt.length > 0 && suggestion === 'confirm' && (
+          <p data-testid="checks-done-line" className="pt-1 text-center text-xs text-neutral-500">
+            {t('recordChecksDone')}
+          </p>
+        )}
+        {!isUnsuccessful &&
+          !confirmTooEarly &&
+          thisAttempt.length > 0 &&
+          suggestion !== 'confirm' &&
+          checkStatus &&
+          ['waiting-second', 'second-due'].includes(checkStatus.phase) && (
+            <p data-testid="next-check-line" className="pt-1 text-center text-xs text-neutral-500">
+              {t('nextCheckWindow', {
+                from: formatReadableDate(checkStatus.windows.second.from, language).replace(/,? \d{4}$/, ''),
+                to: formatReadableDate(checkStatus.windows.second.to, language).replace(/,? \d{4}$/, ''),
+              })}
+            </p>
+          )}
+        </div>
+        {/* Row 11: the buttons. */}
+        <div className="flex gap-2 pt-2">
           {isUnsuccessful ? (
             <button
               type="button"
@@ -349,7 +387,7 @@ export function PendingBreedingCard({
                 className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm font-medium transition-colors disabled:cursor-not-allowed ${
                   showChecks && suggestion !== 'confirm'
                     ? 'border-2 border-emerald-600 bg-white text-emerald-700 hover:bg-emerald-50 disabled:border-emerald-200 disabled:text-emerald-300'
-                    : `bg-emerald-600 text-white hover:bg-emerald-700 disabled:bg-emerald-300 ${suggestion === 'confirm' ? 'ring-2 ring-emerald-300 ring-offset-1' : ''}`
+                    : 'border-2 border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700 disabled:border-emerald-300 disabled:bg-emerald-300'
                 }`}
               >
                 <CheckCircle2 className="size-4" />
@@ -372,6 +410,7 @@ export function PendingBreedingCard({
               </button>
             </>
           )}
+        </div>
         </div>
       </div>
         {/* Confirm: what happens next, and how sure the checks are. */}

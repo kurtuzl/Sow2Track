@@ -18,7 +18,7 @@ import { useFormCheck } from '../../hooks/useFormCheck'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
 import { sowApi } from '../../lib/api/sows'
-import { idCheckOf } from '../../lib/identification'
+import { idCheckCardOf } from '../../lib/identification'
 import type { Sow } from '../../lib/types'
 import { farrowingEditPreview, farrowingPreviewWarns, nextBreedingAfter } from '../../lib/editConsequences'
 import { FarrowingEditNotes } from './EditConsequences'
@@ -181,8 +181,22 @@ export function FarrowingResultModal({
   const [askConfirmSave, setAskConfirmSave] = useState(false)
   // Is this really her? What to look at on the pig, the farm's own way.
   const sow = care?.sows.find((s) => s.id === breeding.sowId) ?? null
-  const idCheck = idCheckOf(sow)
-  const idCheckLine = `${t(idCheck.key, idCheck.values)}${sow?.pen?.trim() ? ` · ${t('idCheckPen', { pen: sow.pen.trim() })}` : ''}`
+  const idCard = idCheckCardOf(sow)
+  const idSmall = [
+    idCard.looks,
+    breeding.breed ?? '',
+    sow?.pen?.trim() ? t('idCheckPen', { pen: sow.pen.trim() }) : '',
+  ].filter(Boolean).join(' · ')
+  // Her day on the farrowing date, against her due day: early or late → ask.
+  const dueDay = breeding.gestationDays || 114
+  const farrowDay = farrowingDate ? daysBetweenDates(breeding.breedingDate, farrowingDate) : dueDay
+  const daysOff = farrowDay - dueDay
+  const offWarn =
+    daysOff < -3
+      ? t('farrowEarlyWarn', { day: farrowDay, n: -daysOff })
+      : daysOff > 3
+        ? t('farrowLateWarn', { day: farrowDay, n: daysOff })
+        : null
   const preview =
     dateChanged && !dayIssue && !overlapError
       ? farrowingEditPreview({ breeding, newFarrowingDate: farrowingDate, records: care?.records ?? [], today: getTodayString() })
@@ -502,13 +516,42 @@ export function FarrowingResultModal({
               alive,
             })}
             cancelLabel={t('cancel')}
-            confirmLabel={t('saveFarrowingResult')}
+            confirmLabel={offWarn ? t('saveAnyway') : t('saveFarrowingResult')}
             onCancel={() => setAskConfirmSave(false)}
             onConfirm={() => void handleSubmit(null, true, true, true)}
           >
-            <p data-testid="farrowing-id-check" className="mt-3 rounded-lg bg-emerald-50 px-3 py-2 text-left text-sm font-medium text-emerald-800">
-              {idCheckLine}
-            </p>
+            {/* What to look at on the pig, big: her tag / notches / name (and looks). */}
+            <div data-testid="farrowing-id-check" className="mt-3 rounded-xl border border-emerald-100 bg-emerald-50 px-3 py-2.5 text-left">
+              <p className="text-[10.5px] font-bold uppercase tracking-wider text-emerald-700">{t(idCard.head)}</p>
+              {idCard.big && <p className="text-xl font-bold leading-tight text-neutral-900">{idCard.big}</p>}
+              {idSmall && <p className="text-xs text-neutral-600">{idSmall}</p>}
+            </div>
+            {/* Her day count on the farrowing date, with the usual window around due. */}
+            <div data-testid="farrowing-day-bar" className="mt-3 text-left">
+              <div className="flex justify-between text-xs text-neutral-600">
+                <span>
+                  {t('farrowDayBred', { date: formatDisplayDate(breeding.breedingDate, language), day: farrowDay })}
+                </span>
+                <span>{t('farrowDayDue', { date: formatDisplayDate(breeding.expectedFarrowingDate, language) })}</span>
+              </div>
+              <div className="relative mt-1.5 h-1.5 rounded-full bg-neutral-100">
+                <span
+                  aria-hidden="true"
+                  className="absolute -inset-y-0.5 rounded bg-emerald-600/20"
+                  style={{ left: `${((dueDay - 3) / (dueDay + 11)) * 100}%`, width: `${(6 / (dueDay + 11)) * 100}%` }}
+                />
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-y-0 left-0 rounded-full ${offWarn ? 'bg-amber-500' : 'bg-emerald-600'}`}
+                  style={{ width: `${Math.min(100, Math.max(0, (farrowDay / (dueDay + 11)) * 100))}%` }}
+                />
+              </div>
+            </div>
+            {offWarn && (
+              <p data-testid="farrowing-day-warn" className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-left text-sm text-amber-800">
+                {offWarn}
+              </p>
+            )}
             {dueAround.length > 0 && (
               <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-left text-xs text-amber-800">
                 {t('farrowAlsoDue', { list: dueAround.map((b) => b.sowNumber).join(', ') })}
@@ -536,17 +579,17 @@ export function FarrowingResultModal({
           >
             {editMode ? t('updateFarrowingRecord') : t('saveFarrowingResult')}
           </Button>
+          {/* Calm grey link: no red until you're inside the window. */}
           {editMode && onRemove && (
-            <p className="text-center text-xs text-neutral-500">
-              {t('removeFarrowingPrompt')}{' '}
+            <p className="text-center text-xs">
               <button
                 type="button"
                 data-testid="remove-farrowing-link"
                 onClick={onRemove}
                 disabled={submitting}
-                className="font-semibold text-red-600 hover:underline"
+                className="font-medium text-neutral-600 underline underline-offset-2 hover:text-neutral-800"
               >
-                {t('removeFarrowingLink')}
+                {t('fixFarrowingLink')}
               </button>
             </p>
           )}

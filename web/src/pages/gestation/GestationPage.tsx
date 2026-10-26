@@ -965,7 +965,7 @@ export function GestationPage() {
                   <>
                       <div
                         data-testid={`awaiting-group-${shownView === 'rebreed' ? 'needs-rebreeding' : 'awaiting-check'}`}
-                        className="anim-list grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3"
+                        className="anim-list grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3"
                       >
                         {shownAwaiting.map((breeding) => (
                           <PendingBreedingCard

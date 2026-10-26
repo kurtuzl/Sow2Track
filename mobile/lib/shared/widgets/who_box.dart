@@ -11,12 +11,17 @@ class WhoBoxButton {
     required this.onPressed,
     required this.buttonKey,
     this.give = false,
+    this.outline = false,
   });
 
   final String label;
   final VoidCallback? onPressed;
   final Key buttonKey;
   final bool give;
+
+  /// With [give]: a green outline instead of solid green — something to do,
+  /// but not the card's main action (the Health card's "Plan check").
+  final bool outline;
 }
 
 /// Who does it — the same box everywhere (heat check, next health check,
@@ -123,7 +128,21 @@ class WhoBox extends StatelessWidget {
               ),
               if (b != null) ...[
                 const SizedBox(width: 8),
-                if (b.give)
+                if (b.give && b.outline)
+                  OutlinedButton.icon(
+                    key: b.buttonKey,
+                    onPressed: b.onPressed,
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.emerald700,
+                      side: const BorderSide(color: AppColors.emerald600, width: 1.5),
+                      minimumSize: const Size(0, 36),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                    icon: const LucideIcon(Lucide.userPlus, size: 16),
+                    label: Text(b.label),
+                  )
+                else if (b.give)
                   FilledButton.icon(
                     key: b.buttonKey,
                     onPressed: b.onPressed,

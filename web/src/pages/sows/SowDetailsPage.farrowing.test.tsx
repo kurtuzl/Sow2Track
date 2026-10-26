@@ -96,19 +96,20 @@ describe('Sow details — correcting a farrowing record', () => {
     fireEvent.click(screen.getByRole('button', { name: /close/i }))
 
     fireEvent.click(screen.getByTestId('edit-farrowing-new'))
-    expect(screen.getByTestId('remove-farrowing-link').textContent).toBe(en.removeFarrowingLink)
+    expect(screen.getByTestId('remove-farrowing-link').textContent).toBe(en.fixFarrowingLink)
   })
 
-  it('Remove asks what is true now — bred long ago, so not "still pregnant" — then removes it', async () => {
+  it('Fixing asks what happened — bred long ago, so no "wrong sow" choice — then removes it', async () => {
     vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([farrowed('new', '2026-05-01', '2026-08-23')])
     vi.mocked(breedingsApi.breedingApi.deleteFarrowing).mockResolvedValue(farrowed('new', '2026-05-01', '2026-08-23'))
     renderPage()
     fireEvent.click(await screen.findByTestId('edit-farrowing-new'))
     fireEvent.click(screen.getByTestId('remove-farrowing-link'))
     const dialog = screen.getByTestId('remove-farrowing-confirm')
-    // Bred May 1: far past Day 125 — "still pregnant" isn't possible.
-    expect((within(dialog).getByTestId('remove-farrowing-still-pregnant').querySelector('input') as HTMLInputElement).disabled).toBe(true)
-    fireEvent.click(within(dialog).getByRole('button', { name: en.removeFarrowingRecord }))
+    // Bred May 1: far past Day 125 — she can't still be pregnant, so the choice isn't shown.
+    expect(within(dialog).queryByTestId('remove-farrowing-still-pregnant')).toBeNull()
+    expect(within(dialog).getByTestId('remove-farrowing-record')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: en.fixRemoveRecord }))
     await waitFor(() =>
       expect(breedingsApi.breedingApi.deleteFarrowing).toHaveBeenCalledWith('new', expect.objectContaining({ outcome: 'not-farrowed' })),
     )

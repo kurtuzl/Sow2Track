@@ -6,8 +6,9 @@ interface WhoBoxButton {
   onClick: () => void
   testId: string
   /** 'give': green — something to do (Give to caretaker / Plan check);
-   *  'change': calm grey — it's already set, this only edits it. */
-  kind: 'give' | 'change'
+   *  'change': calm grey — it's already set, this only edits it;
+   *  'outline': green outline — something to do, but not the card's main action. */
+  kind: 'give' | 'change' | 'outline'
   disabled?: boolean
 }
 
@@ -60,7 +61,18 @@ export function WhoBox({ testId, title, value, valueTestId, given, late, muted, 
           {value}
         </p>
         {button &&
-          (button.kind === 'give' ? (
+          (button.kind === 'outline' ? (
+            <button
+              type="button"
+              data-testid={button.testId}
+              onClick={button.onClick}
+              disabled={button.disabled}
+              className="flex flex-shrink-0 items-center gap-1.5 rounded-lg border-[1.5px] border-emerald-600 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50 disabled:opacity-60"
+            >
+              <UserPlus aria-hidden="true" className="size-3.5" />
+              {button.label}
+            </button>
+          ) : button.kind === 'give' ? (
             <button
               type="button"
               data-testid={button.testId}

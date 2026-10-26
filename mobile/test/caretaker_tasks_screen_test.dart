@@ -112,7 +112,15 @@ Future<void> _pump(WidgetTester tester, String caretakerStatus, {List<Task> task
         ChangeNotifierProvider<MyTaskController>.value(value: myTaskController),
         ChangeNotifierProvider<MyNotificationController>.value(value: myNotificationController),
       ],
-      child: const MaterialApp(home: CaretakerTasksScreen()),
+      child: MaterialApp(
+        // The green header's leaves and the invitation dot move forever; with
+        // the phone's "remove animations" on they stay still, so pumpAndSettle ends.
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: const CaretakerTasksScreen(),
+      ),
     ),
   );
   await tester.pumpAndSettle();

@@ -9,7 +9,6 @@ import '../../models/health_assessment.dart';
 import '../../models/task.dart';
 import '../../shared/widgets/snack.dart';
 import '../../sow_condition/vaccination/vaccination_tab.dart';
-import '../../core/vaccination_timeline.dart';
 import '../../sow_condition/widgets/health_page_header.dart';
 import '../../sow_condition/widgets/health_stage_filter.dart';
 import '../../state/my_caretaker_controller.dart';
@@ -86,7 +85,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
   HealthRiskFilter _filter = HealthRiskFilter.all;
   // In Gestation · After Farrowing — one stage at a time.
   // null = All (all their sows) — first.
-  SowLifecycle? _stage;
+  HealthStageTab? _stage;
   HealthTab get _tab =>
       widget.care ? HealthTab.vaccination : HealthTab.assessment;
   late String? _focusSowId = widget.focusSowId ?? widget.task?.sowId;
@@ -295,7 +294,11 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
             HealthPageHeader(
               forCaretaker: true,
               tab: _tab,
-              counts: c.countsFor(_focusSowId == null ? _stage : null),
+              counts: healthCounts(
+                c.rows
+                    .where((r) => _focusSowId != null || _stage == null || healthTabOf(r.stage, r.assessStage) == _stage)
+                    .map((r) => r.latest?.riskLevel),
+              ),
               filter: _filter,
               showAssessmentControls: !noAssignedSows && _focusSowId == null,
               onStatTap: (level) => setState(() {
@@ -306,27 +309,18 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
               stageFilter: _focusSowId == null
                   ? HealthStageFilter(
                       stage: _stage,
-                      gestationCount: c.rows
-                          .where((r) => r.stage == SowLifecycle.gestation)
-                          .length,
-                      lactatingCount: c.rows
-                          .where((r) => r.stage == SowLifecycle.lactating)
-                          .length,
-                      otherCount: c.rows
-                          .where((r) => r.stage == SowLifecycle.none)
-                          .length,
+                      counts: {
+                        for (final s in HealthStageTab.values)
+                          s: c.rows.where((r) => healthTabOf(r.stage, r.assessStage) == s).length,
+                      },
                       risk: {
-                        for (final s in [
-                          SowLifecycle.gestation,
-                          SowLifecycle.lactating,
-                          SowLifecycle.none,
-                        ])
+                        for (final s in HealthStageTab.values)
                           s: (
                             high: c.rows
-                                .where((r) => r.stage == s && r.latest?.riskLevel == 'high')
+                                .where((r) => healthTabOf(r.stage, r.assessStage) == s && r.latest?.riskLevel == 'high')
                                 .length,
                             medium: c.rows
-                                .where((r) => r.stage == s && r.latest?.riskLevel == 'medium')
+                                .where((r) => healthTabOf(r.stage, r.assessStage) == s && r.latest?.riskLevel == 'medium')
                                 .length,
                           ),
                       },
@@ -406,18 +400,16 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
     }
 
     final focus = _focusSowId;
-    // Not in Gestation: "Waiting for pregnancy check", then "Open".
-    final grouped = focus == null && _stage == SowLifecycle.none;
-    bool waiting(MyConditionRow r) => r.assessStage == 'bred';
+    // Awaiting Check and Open have their own tabs: no groups inside a tab.
     final matching = [
       for (final row in c.rows)
         if (focus != null
             ? row.sowId == focus
-            : (_stage == null || row.stage == _stage) &&
+            : (_stage == null || healthTabOf(row.stage, row.assessStage) == _stage) &&
                   matchesHealthRiskFilter(_filter, row.latest?.riskLevel))
           row,
     ];
-    final rows = grouped ? waitingForCheckFirst(matching, waiting) : matching;
+    final rows = matching;
     final task = _pendingTask;
     final fromTask = task != null && focus == task.sowId;
     void viewAll() => setState(() {
@@ -475,11 +467,6 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
           ...header,
           for (var i = 0; i < rows.length; i++) ...[
             if (i != 0) const SizedBox(height: 16),
-            if (grouped && (i == 0 || waiting(rows[i - 1]) != waiting(rows[i])))
-              NotInGestationGroupHeader(
-                waiting: waiting(rows[i]),
-                count: rows.where((r) => waiting(r) == waiting(rows[i])).length,
-              ),
             Builder(
               builder: (context) {
                 final row = rows[i];

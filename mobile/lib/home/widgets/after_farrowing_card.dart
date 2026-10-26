@@ -399,7 +399,14 @@ class AfterFarrowingCard extends StatelessWidget {
                     label: context.t('recordWeaningButton'),
                     onPressed: () => _recordWeaning(context),
                   )
-                else
+                else ...[
+                  // Before her weaning day: the button shows (greyed, with
+                  // its day) so it's never a surprise; early stays a link.
+                  PrimaryButton(
+                    key: Key('afterFarrowingWeanLater-${breeding.id}'),
+                    label: context.t('recordWeaningFrom', {'date': short(weaning)}),
+                    onPressed: null,
+                  ),
                   Center(
                     child: TextButton(
                       key: Key('afterFarrowingWean-${breeding.id}'),
@@ -415,6 +422,7 @@ class AfterFarrowingCard extends StatelessWidget {
                       child: Text(context.t('afWeanedEarly')),
                     ),
                   ),
+                ],
               ],
             ),
           ),

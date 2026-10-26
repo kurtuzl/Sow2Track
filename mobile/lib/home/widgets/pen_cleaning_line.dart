@@ -18,7 +18,8 @@ import '../../state/vaccination_controller.dart';
 ///   Pen cleaning / Clean her pen today                 [Mark as cleaned]
 ///   Pen cleaning / Cleaned Dec 22                      [Undo]
 ///   Pen cleaning / Not planned                         [Add]  (confirmed before it was automatic)
-/// Not shown once she's moved without it being done.
+///   Pen cleaning / Not cleaned — she was moved          (moved before it was done)
+/// Always shown, so every card has the same rows.
 class PenCleaningLine extends StatelessWidget {
   const PenCleaningLine({
     super.key,
@@ -92,9 +93,7 @@ class PenCleaningLine extends StatelessWidget {
         breeding.expectedFarrowingDate,
         -penCleaningLastDayBefore,
       );
-      if (penMoved || !canAdd || todayString().compareTo(lastDay) > 0) {
-        return const SizedBox.shrink();
-      }
+      final canAddNow = !penMoved && canAdd && todayString().compareTo(lastDay) <= 0;
       return CardInfoRow(
         key: const Key('penCleaningNone'),
         icon: Lucide.droplets,
@@ -102,14 +101,26 @@ class PenCleaningLine extends StatelessWidget {
         label: context.t('penCleanLabel'),
         value: context.t('penCleanNotPlanned'),
         valueColor: AppColors.neutral600,
-        trailing: CardRowButton(
-          key: const Key('penCleaningAdd'),
-          label: context.t('penCleanAdd'),
-          onPressed: () => _add(context, controller),
-        ),
+        trailing: canAddNow
+            ? CardRowButton(
+                key: const Key('penCleaningAdd'),
+                label: context.t('penCleanAdd'),
+                onPressed: () => _add(context, controller),
+              )
+            : null,
       );
     }
-    if (!record.completed && penMoved) return const SizedBox.shrink();
+    // Moved before it was done: say so (no button) instead of hiding the row.
+    if (!record.completed && penMoved) {
+      return CardInfoRow(
+        key: const Key('penCleaningSkipped'),
+        icon: Lucide.droplets,
+        iconColor: AppColors.neutral400,
+        label: context.t('penCleanLabel'),
+        value: context.t('penCleanSkipped'),
+        valueColor: AppColors.neutral600,
+      );
+    }
 
     final today = todayString();
     final target = record.scheduledDate ?? today;

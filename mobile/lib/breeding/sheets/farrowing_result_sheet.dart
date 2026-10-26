@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
@@ -87,7 +88,8 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
   Future<void> _remove() async {
     final c = context.read<BreedingController>();
     final b = widget.breeding;
-    final records = readVaxController<VaccinationController>(context)?.records ?? const [];
+    final records =
+        readVaxController<VaccinationController>(context)?.records ?? const [];
     final choice = await showRemoveFarrowingDialog(
       context,
       breeding: b,
@@ -106,14 +108,28 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
     setState(() => _saving = true);
     final nav = Navigator.of(context);
     try {
-      await c.removeFarrowing(b.id, outcome: choice.outcome, lostDate: choice.lostDate);
+      await c.removeFarrowing(
+        b.id,
+        outcome: choice.outcome,
+        lostDate: choice.lostDate,
+      );
       if (!nav.mounted) return;
       nav.pop();
-      showSnack(
-        nav.context,
-        '${nav.context.tRead(choice.outcome == 'not-farrowed' ? 'farrowingRemovedNotFarrowed' : 'farrowingRecordRemoved')} '
-        '${nav.context.tRead('farrowingRemovedNextStep')}',
-      );
+      if (choice.outcome == 'not-farrowed') {
+        showSnack(
+          nav.context,
+          nav.context.tRead('farrowingRemovedNotFarrowed'),
+        );
+      } else {
+        // The wrong sow: offer to record it on the right one (Breeding & Farrowing).
+        final router = GoRouter.of(nav.context);
+        showSnack(
+          nav.context,
+          nav.context.tRead('fixRemovedWrongSow', {'sow': b.sowNumber}),
+          actionLabel: nav.context.tRead('fixRecordOnRightSow'),
+          onAction: () => router.go('/'),
+        );
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -193,7 +209,9 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
       return say('editNextBreeding', {'date': formatDate(next)});
     }
     final weaned = widget.breeding.weanedOn;
-    if (weaned != null && weaned.isNotEmpty && _farrowingDate.compareTo(weaned) >= 0) {
+    if (weaned != null &&
+        weaned.isNotEmpty &&
+        _farrowingDate.compareTo(weaned) >= 0) {
       return say('farrowBeforeWeaning', {'date': formatDate(weaned)});
     }
     return null;
@@ -204,11 +222,15 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
   ({String min, String max}) _dateLimits(BuildContext context) {
     final b = widget.breeding;
     final today = todayString();
-    final next = nextBreedingAfter(context.watch<BreedingController>().breedings, b);
+    final next = nextBreedingAfter(
+      context.watch<BreedingController>().breedings,
+      b,
+    );
     final caps = [
       today,
       vaxAddDays(b.breedingDate, 125),
-      if (widget.edit && (b.weanedOn ?? '').isNotEmpty) vaxAddDays(b.weanedOn!, -1),
+      if (widget.edit && (b.weanedOn ?? '').isNotEmpty)
+        vaxAddDays(b.weanedOn!, -1),
       if (next != null) vaxAddDays(next, -1),
     ]..sort();
     final earliest = vaxAddDays(b.breedingDate, 105);
@@ -218,7 +240,8 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
   }
 
   /// Farrowed: other sows due within 3 days of this date.
-  List<Breeding> _dueAround(BuildContext context, {bool listen = true}) => widget.edit
+  List<Breeding> _dueAround(BuildContext context, {bool listen = true}) =>
+      widget.edit
       ? const []
       : sowsDueAround(
           listen
@@ -345,10 +368,9 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
       if (!mounted) return;
       Navigator.of(context).pop();
       showSnack(context, context.tRead('farrowingResultSaved'));
-      JustDone.mark(
-        [JustDone.sow(widget.breeding.sowId)],
-        context.tRead(widget.edit ? 'flashUpdated' : 'flashMovedHere'),
-      );
+      JustDone.mark([
+        JustDone.sow(widget.breeding.sowId),
+      ], context.tRead(widget.edit ? 'flashUpdated' : 'flashMovedHere'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -370,7 +392,9 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
     return Form(
       key: _formKey,
       // After Save: each red message goes as soon as it is fixed.
-      autovalidateMode: _tried ? AutovalidateMode.always : AutovalidateMode.disabled,
+      autovalidateMode: _tried
+          ? AutovalidateMode.always
+          : AutovalidateMode.disabled,
       onChanged: () => setState(() {}),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -381,7 +405,9 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
               breeding: widget.breeding,
               date: _farrowingDate,
               dueAround: _dueAround(context),
-              sow: context.watch<SowController?>()?.sowById(widget.breeding.sowId),
+              sow: context.watch<SowController?>()?.sowById(
+                widget.breeding.sowId,
+              ),
             ),
             const SizedBox(height: 16),
           ],
@@ -392,7 +418,9 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
             minDate: _dateLimits(context).min,
             maxDate: _dateLimits(context).max,
             onChanged: (v) => setState(() => _farrowingDate = v),
-            errorText: _tried && _farrowingDate.isEmpty ? context.t('pickFarrowingDate') : null,
+            errorText: _tried && _farrowingDate.isEmpty
+                ? context.t('pickFarrowingDate')
+                : null,
           ),
           if (_overlapError(context) case final overlap?) ...[
             const SizedBox(height: 8),
@@ -551,30 +579,28 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
                 widget.breeding,
               )) ...[
             const SizedBox(height: 12),
-            Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  '${context.t('removeFarrowingPrompt')} ',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: AppColors.neutral500,
+            // Calm grey link: no red until you're inside the window.
+            Center(
+              child: InkWell(
+                key: const Key('removeFarrowingRecord'),
+                onTap: _saving ? null : _remove,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 4,
+                    horizontal: 6,
                   ),
-                ),
-                InkWell(
-                  key: const Key('removeFarrowingRecord'),
-                  onTap: _saving ? null : _remove,
                   child: Text(
-                    context.t('removeFarrowingLink'),
+                    context.t('fixFarrowingLink'),
                     style: const TextStyle(
                       fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.red600,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.neutral600,
+                      decoration: TextDecoration.underline,
+                      decorationColor: AppColors.neutral400,
                     ),
                   ),
                 ),
-              ],
+              ),
             ),
           ],
         ],

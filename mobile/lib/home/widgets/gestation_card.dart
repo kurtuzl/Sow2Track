@@ -140,10 +140,8 @@ class GestationCard extends StatelessWidget {
                   breeding: breeding,
                   canAdd: true,
                 ),
-                // What to give on the day she farrows — in her last 7 days
-                // (Near Farrowing), when it's needed.
-                if (daysRemaining <= 7)
-                  FarrowingDayPlanLine(
+                // What to give on the day she farrows — whenever it's planned.
+                FarrowingDayPlanLine(
                     plan: farrowingDayPlanFrom(
                       watchVaxController<VaccinationController>(context),
                       breeding.id,
@@ -164,16 +162,17 @@ class GestationCard extends StatelessWidget {
                 SizedBox(
                   width: double.infinity,
                   child: TextButton(
+                    // Solid green: her main action, like Record weaning.
                     style: TextButton.styleFrom(
-                      backgroundColor: AppColors.blue50,
-                      foregroundColor: AppColors.blue700,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      backgroundColor: AppColors.emerald600,
+                      foregroundColor: AppColors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
                       ),
                       textStyle: const TextStyle(
                         fontSize: 14,
-                        fontWeight: FontWeight.w500,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                     onPressed: () => openFarrowingResultSheet(

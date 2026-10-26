@@ -300,7 +300,8 @@ describe('Awaiting Check card — pregnancy check', () => {
   it('no heat at both checks → Confirm is suggested and confirms straight away', () => {
     const { onConfirm } = renderCard(40, [check('', 20, 'no-heat'), check('', 39, 'no-heat')])
     expect(screen.getByTestId('pregnancy-check-status').textContent).toBe(en.heatPhaseNoReturn)
-    expect(screen.getByTestId('record-heat-check-reason').textContent).toBe(en.recordChecksDone)
+    // "Checks done" sits right above the buttons, like every card's line.
+    expect(screen.getByTestId('checks-done-line').textContent).toBe(en.recordChecksDone)
     const confirm = screen.getByRole('button', { name: en.confirmPregnant })
     expect(confirm.dataset.suggested).toBe('true')
     fireEvent.click(confirm)

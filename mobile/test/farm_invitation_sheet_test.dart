@@ -103,6 +103,12 @@ Future<MyCaretakerController> _pumpHost(
         ChangeNotifierProvider<MyCaretakerController>.value(value: controller),
       ],
       child: MaterialApp(
+        // The green header's leaves and the invitation dot move forever; with
+        // the phone's "remove animations" on they stay still, so pumpAndSettle ends.
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
         home: Builder(
           builder: (context) => Scaffold(
             body: Center(
@@ -147,7 +153,8 @@ void main() {
 
     expect(api.fetchByIdCalls, ['farm-b-inv']);
     expect(find.textContaining('Blue Ridge Farm'), findsWidgets);
-    expect(find.text('Test Owner B'), findsOneWidget);
+    // "**Test Owner B** invited you to help on Blue Ridge Farm…" (bold name).
+    expect(find.textContaining('Test Owner B', findRichText: true), findsOneWidget);
   });
 
   testWidgets('dismissing the sheet (back) leaves the invitation pending — no action calls',
@@ -178,22 +185,23 @@ void main() {
     expect(api.acceptByIdCalls, ['inv-a']);
     // The sheet is gone; the full-screen welcome names the farm and owner.
     expect(find.text('Accept Invitation'), findsNothing);
-    expect(find.text("You're now part of Green Valley Farm."), findsOneWidget);
+    expect(find.textContaining("You're now part of Green Valley Farm."), findsOneWidget);
     expect(find.text('Owner: Test Owner A'), findsOneWidget);
 
     // "Go to my Home" closes it.
     await tester.tap(find.byKey(const Key('caretakerJoinedHome')));
     await tester.pumpAndSettle();
-    expect(find.text("You're now part of Green Valley Farm."), findsNothing);
+    expect(find.textContaining("You're now part of Green Valley Farm."), findsNothing);
   });
 
-  testWidgets('the sheet lists what a caretaker can do: Always vs If given', (tester) async {
+  testWidgets('the sheet lists what a caretaker can do: anytime vs only when the owner gives it', (tester) async {
     final api = _FakeMyCaretakerApi()..byId['inv-a'] = _caretaker();
     await _pumpHost(tester, api, caretakerId: 'inv-a');
 
-    expect(find.text('WHAT YOU CAN DO'), findsOneWidget);
-    expect(find.text('Always'), findsNWidgets(3));
-    expect(find.text('If given'), findsNWidgets(3));
+    // Two groups of three tiles: anytime, and only when the owner gives it.
+    expect(find.text('ANYTIME, ON ANY SOW'), findsOneWidget);
+    expect(find.textContaining('GIVES THEM TO YOU'), findsOneWidget);
+    expect(find.text('Tasks'), findsOneWidget);
   });
 
   testWidgets('Decline shows a confirm dialog, then calls declineById with the exact id',
@@ -201,7 +209,7 @@ void main() {
     final api = _FakeMyCaretakerApi()..byId['inv-a'] = _caretaker();
     await _pumpHost(tester, api, caretakerId: 'inv-a');
 
-    final declineButton = find.widgetWithText(OutlinedButton, 'Decline');
+    final declineButton = find.widgetWithText(TextButton, 'Decline');
     await tester.ensureVisible(declineButton);
     await tester.pumpAndSettle();
     await tester.tap(declineButton);

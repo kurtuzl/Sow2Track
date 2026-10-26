@@ -210,8 +210,9 @@ Future<void> _openEmailApp(BuildContext context, String email) async {
   } on MissingPluginException {
     opened = false;
   }
-  if (!opened && context.mounted)
+  if (!opened && context.mounted) {
     showSnack(context, context.tRead('noEmailApp'), isError: true);
+  }
 }
 
 /// The "sent" confirmation sub-screen.

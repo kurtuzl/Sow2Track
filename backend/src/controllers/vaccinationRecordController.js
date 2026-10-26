@@ -1,6 +1,6 @@
 const { pool } = require("../config/postgres");
 const { findMyActiveCaretaker, canSubmitHealthAssessment } = require("../utils/caretakerAccess");
-const { manilaToday, isRealDate } = require("../utils/gestation");
+const { manilaToday, isRealDate, readableDate } = require("../utils/gestation");
 const careRules = require("../utils/caretakerCare");
 const rules = require("../utils/vaccinationRules");
 const {
@@ -878,6 +878,17 @@ const applyComplete = async (req, current, exec = pool) => {
     typeof req.body?.completedDate === "string" && req.body.completedDate ? req.body.completedDate : today;
   const completedError = rules.validateCompletedDate(completedDate, recordOf(current), access.refDate, today);
   if (completedError) return { error: { status: 400, message: completedError } };
+  // Her Weaning done: piglets are weaned from 3 weeks old (same as the card).
+  if (current.breeding_id && rules.isWeaningPlan(recordOf(current))) {
+    const { rows: litter } = await exec.query(
+      `SELECT (farrowing_date + 21)::text AS wean_from FROM breedings WHERE id = $1 AND farrowing_date IS NOT NULL`,
+      [current.breeding_id]
+    );
+    const weanFrom = litter[0]?.wean_from;
+    if (weanFrom && completedDate < weanFrom) {
+      return { error: { status: 400, message: `Piglets can be weaned from 3 weeks old (${readableDate(weanFrom)}).` } };
+    }
+  }
   const completedBy =
     typeof req.body?.completedBy === "string" && req.body.completedBy.trim()
       ? req.body.completedBy.trim()

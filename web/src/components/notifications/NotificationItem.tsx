@@ -75,6 +75,7 @@ function useNotificationText(notification: AppNotification): { title: string; bo
     taskCompleted: 'taskCompletedLabel',
     taskNoteAdded: 'taskNoteAddedLabel',
     farrowingRecorded: 'farrowingRecordedLabel',
+    litterEndRecorded: 'litterEndRecordedLabel',
     taskReopened: 'taskReopenedLabel',
     taskCreated: 'taskCreatedLabel',
     taskEdited: 'taskEditedLabel',
@@ -220,6 +221,20 @@ function useNotificationText(notification: AppNotification): { title: string; bo
         task: data.taskTitle || '',
         note: data.note || '',
       })
+      break
+    case 'litterEndRecorded':
+      body = t(
+        data.sowDied
+          ? 'notifLitterEndSowDiedBody'
+          : data.reason === 'died'
+            ? 'notifLitterEndDiedBody'
+            : data.reason === 'fostered'
+              ? 'notifLitterEndTakenBody'
+              : data.reason === 'gone'
+                ? 'notifLitterEndGoneBody'
+                : 'notifLitterEndWeanedBody',
+        { name: data.caretakerName || '', sow: data.sowNumber || '' },
+      )
       break
     case 'farrowingRecorded':
       body = t('notifFarrowingRecordedBody', {

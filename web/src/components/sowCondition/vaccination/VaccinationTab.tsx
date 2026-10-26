@@ -5,7 +5,10 @@ import { cycleNumbersOf } from '../../../lib/cycles'
 import { toast } from 'sonner'
 import { vaccinationRecordApi } from '../../../lib/api/vaccinationRecords'
 import { caretakerApi } from '../../../lib/api/caretakers'
-import { formatDate, getTodayString } from '../../../lib/dates'
+import { formatDate, formatDisplayDate, getTodayString } from '../../../lib/dates'
+import { breedingApi, type LitterEndInput } from '../../../lib/api/breedings'
+import { heatAfterLitter } from '../../../lib/litterEnd'
+import { LitterEndWindow } from '../../gestation/LitterEndWindow'
 import { taskApi } from '../../../lib/api/tasks'
 import {
   addDaysToDate,
@@ -45,6 +48,7 @@ import type {
 import { CreateCaretakerTaskModal } from '../../caretakers/CreateCaretakerTaskModal'
 import { VaxTimeline } from './VaxTimeline'
 import { VaxRecordCard } from './VaxRecordCard'
+import { LitterEndedLine } from './LitterEndedLine'
 import { AddEditVaxRecordModal } from './AddEditVaxRecordModal'
 import { RecommendedScheduleModal } from './RecommendedScheduleModal'
 import { StageNote, StageProgress, VaxSection, VaxSectionFilter, type VaxSectionState } from './VaxStageParts'
@@ -133,7 +137,7 @@ interface VaxSectionData {
 }
 
 export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange, focused = false, initialRecordId }: Props) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const today = getTodayString()
 
   const [records, setRecords] = useState<VaccinationRecord[]>([])
@@ -278,6 +282,8 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
   const [cycleId, setCycleId] = useState<string>('current')
   // "Record as done" on an ended cycle's open plan (asks for the date).
   const [recordingDone, setRecordingDone] = useState<VaccinationRecord | null>(null)
+  // Her Weaning's Mark done: the same litter window as her After Farrowing card.
+  const [weaningFor, setWeaningFor] = useState<VaccinationRecord | null>(null)
   const [recordDoneDate, setRecordDoneDate] = useState('')
   useEffect(() => {
     if (!recordingDone) return
@@ -655,9 +661,10 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
   }
 
   async function handleComplete(record: VaccinationRecord) {
-    // Weaning: a farm event — asks the day her piglets were weaned.
+    // Weaning: a farm event — the same litter window as her After Farrowing
+    // card (Weaned picked), so how many is asked here too.
     if (isWeaningPlan(record)) {
-      setRecordingDone(record)
+      setWeaningFor(record)
       return
     }
     setBusyId(record.id)
@@ -668,6 +675,33 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
       toast.success(t('recordMarkedDone'))
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotUpdateRecordGeneric'))
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  /** Saved from her litter window: the server marks her Weaning done (or not
+   *  needed) and ends her litter — the same as from her card. */
+  async function saveWeaning(record: VaccinationRecord, litter: Breeding, input: LitterEndInput) {
+    setBusyId(record.id)
+    try {
+      const updated = await breedingApi.wean(litter.id, input)
+      onBreedingChange?.(updated)
+      await loadRecords(true)
+      showRecords([record.id], 'flashDone')
+      const tag = sows.find((s) => s.id === litter.sowId)?.tagId ?? litter.sowNumber
+      const heat = heatAfterLitter(
+        input.weanedOn,
+        Math.max(0, daysBetween(litter.farrowingDate!, input.weanedOn)),
+        (iso) => formatDisplayDate(iso, language).replace(/,? \d{4}$/, ''),
+      )
+      toast.success(
+        `${t('litterSavedFor', { sow: tag })} ${heat.soon ? t('litterHeatLine', { date: heat.date }) : t('litterHeatSecondLine', { date: heat.date })}`,
+      )
+      return true
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotRecordWeaning'))
+      return false
     } finally {
       setBusyId(null)
     }
@@ -1401,6 +1435,8 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
                     : null
                 }
               >
+                {/* Her litter has ended: weaned (early?) or Weaning not needed. */}
+                {(sec.key === 'after' || sec.key === 'piglets') && <LitterEndedLine breeding={viewingBreeding} />}
                 <VaxTimeline
                   bare
                   cols={sec.cols}
@@ -1649,6 +1685,21 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
         />
       )}
 
+      {weaningFor &&
+        (() => {
+          const litter = breedings.find((b) => b.id === weaningFor.breedingId)
+          if (!litter?.farrowingDate) return null
+          return (
+            <LitterEndWindow
+              startWeaned
+              breeding={litter}
+              sowTag={sows.find((s) => s.id === litter.sowId)?.tagId ?? litter.sowNumber}
+              busy={busyId === weaningFor.id}
+              onClose={() => setWeaningFor(null)}
+              onSave={(input) => saveWeaning(weaningFor, litter, input)}
+            />
+          )
+        })()}
       {/* Delete confirmation overlay — same pattern as AssessmentHistoryModal. */}
       {recordingDone && (
         <Modal

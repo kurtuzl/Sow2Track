@@ -87,7 +87,16 @@ class _FakeBreedingApi extends BreedingApi {
   @override
   Future<List<Breeding>> list() async => existing;
   @override
-  Future<Breeding> wean(String id, String weanedOn, {String reason = 'weaned'}) async {
+  Future<Breeding> wean(
+    String id,
+    String weanedOn, {
+    String reason = 'weaned',
+    int? weanedCount,
+    String? takenTo,
+    String? takenSowId,
+    String? why,
+    String? note,
+  }) async {
     weaned.add((id, weanedOn));
     final b = existing.firstWhere((x) => x.id == id);
     final updated = _farrowed(b.sowId, b.farrowingDate!, weanedOn: weanedOn);
@@ -197,21 +206,33 @@ void main() {
     expect(api.creates, 0);
   });
 
-  testWidgets('born today: no "Record weaning" (from tomorrow) — the form says so', (tester) async {
+  testWidgets('born today: the form says so; her litter can still be recorded (all died / gone early)', (tester) async {
     final api = await _openAndSubmit(tester, [_farrowed('s1', todayString())]);
     expect(
       find.text(_en('breedBlockedBornToday', {'sow': 'AUG 31', 'date': formatDate(todayString())})),
       findsOneWidget,
     );
-    expect(find.byKey(const Key('breedRecordWeaning')), findsNothing);
+    expect(find.byKey(const Key('breedRecordWeaning')), findsOneWidget);
     expect(api.creates, 0);
   });
 
-  testWidgets('"Record weaning" saves her weaning (today); then she can be bred', (tester) async {
+  testWidgets('"Record weaning" → Weaned → Save saves her weaning (today); then she can be bred', (tester) async {
     final api = await _openAndSubmit(tester, [_farrowed('s1', _plusDays(-25))]);
     final record = find.byKey(const Key('breedRecordWeaning'));
     await tester.ensureVisible(record);
     await tester.tap(record);
+    await tester.pumpAndSettle();
+    // The litter window: what happened to all her piglets?
+    await tester.tap(find.byKey(const Key('afterFarrowingReason-weaned')));
+    await tester.pumpAndSettle();
+    // How many weaned is needed to save.
+    final count = find.byKey(const Key('afterFarrowingCount'));
+    await tester.ensureVisible(count);
+    await tester.enterText(count, '9');
+    await tester.pumpAndSettle();
+    final save = find.byKey(const Key('afterFarrowingWeanSave'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
     await tester.pumpAndSettle();
     expect(api.weaned, [('f-${_plusDays(-25)}', todayString())]);
     expect(find.byKey(const Key('breedStillNursing')), findsNothing);

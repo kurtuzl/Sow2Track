@@ -261,9 +261,18 @@ export interface Breeding {
   /** The day her litter was weaned (or her piglets died / were moved); null
    *  = not yet. Weaning ends her After Farrowing stage. */
   weanedOn?: string | null
-  /** Why her litter ended that day: weaned, all piglets died, or moved to
-   *  another sow. */
+  /** Why her litter ended that day: weaned, all died, gone early, or (older
+   *  records) moved to another sow. */
   litterEndReason?: LitterEndReason | null
+  /** How many piglets were weaned (null = not said). */
+  weanedCount?: number | null
+  /** Taken from her: where the piglets went, the other sow (id + tag), why. */
+  litterTakenTo?: LitterTakenTo | null
+  litterTakenSowId?: string | null
+  litterTakenSowTag?: string | null
+  litterEndWhy?: LitterEndWhy | null
+  /** What the farmer typed: the "Other" reason (all died) or what happened (gone early). */
+  litterEndNote?: string | null
   /** Who confirmed the pregnancy / marked the breeding unsuccessful (null:
    *  not decided yet, or decided before this was recorded). */
   decidedBy?: { role: 'Owner' | 'Caretaker'; userId: string | null; name: string; at: string | null } | null
@@ -786,6 +795,7 @@ export type NotificationType =
   | 'caretakerLeaveRequested'
   | 'taskCompleted'
   | 'farrowingRecorded'
+  | 'litterEndRecorded'
   // Requirement 17 — the rest of the Caretaker actions that materially
   // affect the Owner. Web is Owner-only, so only this Owner-facing half of
   // the two-way notification set is represented here — the Caretaker-facing
@@ -844,6 +854,9 @@ export interface AppNotification {
     activeTaskCount?: number
     bornAlive?: number
     totalBorn?: number
+    /** litterEndRecorded: how her litter ended, and whether "Sow died" was picked. */
+    reason?: LitterEndReason
+    sowDied?: boolean
     /** careUpdatedByCaretaker: what they did, to what, and how many. */
     action?: 'recorded' | 'planned' | 'changed' | 'deleted' | 'cleaned' | 'moved' | 'undone'
     /** Task reminders: its time ("09:00") — Overdue once it passes. */
@@ -917,5 +930,24 @@ export interface AssessmentRecheckInput {
   description: string
 }
 
-/** Why her litter ended: weaned (normal), all piglets died, or moved to another sow. */
-export type LitterEndReason = 'weaned' | 'died' | 'fostered'
+/** Why her litter ended: weaned (normal), all piglets died, all gone early
+ *  (sold or moved), or fostered (older records, and archiving a nursing sow). */
+export type LitterEndReason = 'weaned' | 'died' | 'gone' | 'fostered'
+/** Taken from her: where the piglets went. */
+export type LitterTakenTo = 'bottle' | 'sow' | 'farm' | 'with-her'
+/** Why: taken from her (no-milk, sick, sow-died, crushing); all died
+ *  (crushed, diarrhea, sick, weak, cold, other); gone early (sold, to-sow,
+ *  bottle, other). "other" is typed in the note. */
+export type LitterEndWhy =
+  | 'no-milk'
+  | 'sick'
+  | 'sow-died'
+  | 'crushing'
+  | 'weak'
+  | 'other'
+  | 'crushed'
+  | 'diarrhea'
+  | 'cold'
+  | 'sold'
+  | 'to-sow'
+  | 'bottle'

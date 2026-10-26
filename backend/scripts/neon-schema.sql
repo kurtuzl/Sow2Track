@@ -239,8 +239,22 @@ CREATE TABLE breedings (
   -- The day her litter was weaned (2026-10-17 weaning): one cycle at a time —
   -- she's bred again only after it (or 37 days after farrowing).
   weaned_on               DATE,
-  -- Why her litter ended that day (2026-10-17): weaned / died / fostered.
-  litter_end_reason       TEXT CHECK (litter_end_reason IN ('weaned', 'died', 'fostered')),
+  -- Why her litter ended that day (2026-10-17): weaned / died / fostered;
+  -- gone = all left her early, sold or moved (2026-10-27).
+  litter_end_reason       TEXT CHECK (litter_end_reason IN ('weaned', 'died', 'fostered', 'gone')),
+  -- How it ended, in more detail (2026-10-26): how many weaned; taken from
+  -- her — where to (bottle / another sow here / another farm / with her) and
+  -- why; the other sow's id + tag (kept as text so the history survives).
+  weaned_count            INTEGER CHECK (weaned_count IS NULL OR weaned_count BETWEEN 0 AND 99),
+  litter_taken_to         TEXT CHECK (litter_taken_to IN ('bottle', 'sow', 'farm', 'with-her')),
+  litter_taken_sow_id     TEXT,
+  litter_taken_sow_tag    TEXT,
+  -- All died (2026-10-27): crushed / diarrhea / sick / weak / cold / other;
+  -- gone early: sold / to-sow / bottle / other.
+  litter_end_why          TEXT CHECK (litter_end_why IN ('no-milk', 'sick', 'sow-died', 'crushing', 'weak', 'other',
+                            'crushed', 'diarrhea', 'cold', 'sold', 'to-sow', 'bottle')),
+  -- What the farmer typed (2026-10-27): the "Other" reason, or the Gone early note.
+  litter_end_note         TEXT CHECK (litter_end_note IS NULL OR char_length(litter_end_note) <= 120),
   created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
   -- Behavior-preserving: only checked once a litter has actually been
@@ -250,7 +264,7 @@ CREATE TABLE breedings (
     total_born IS NULL OR (born_alive + stillborn + mummified = total_born)
   ),
   CONSTRAINT chk_weaned_after_farrowing CHECK (
-    weaned_on IS NULL OR (farrowing_date IS NOT NULL AND weaned_on > farrowing_date)
+    weaned_on IS NULL OR (farrowing_date IS NOT NULL AND weaned_on >= farrowing_date)
   )
 );
 
@@ -451,7 +465,7 @@ CREATE TABLE notifications (
                            -- 2026-10-15 Decide her pregnancy.
                            'pregnancyDecisionDue',
                            -- 2026-10-19 A caretaker's note on a task they finished.
-                           'taskNoteAdded'
+                           'taskNoteAdded', 'litterEndRecorded'
                          )),
   farm_id               TEXT NOT NULL REFERENCES farms(id) ON DELETE CASCADE,
   -- owner_id / caretaker_id: deliberately nullable, no CHECK requiring one of

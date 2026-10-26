@@ -15,6 +15,7 @@ const KNOWN_TYPES = {
   taskCompleted: true,
   taskNoteAdded: true,
   farrowingRecorded: true,
+  litterEndRecorded: true,
   taskReopened: true,
   taskCreated: true,
   taskEdited: true,
@@ -96,6 +97,7 @@ export function notificationDestination(
   switch (notification.type) {
     case 'farrowingReminder':
     case 'farrowingRecorded':
+    case 'litterEndRecorded':
       return { path: notification.sowId ? `/sows/${notification.sowId}` : '/gestation' }
     case 'sowAttention':
     case 'healthAssessmentCreated':

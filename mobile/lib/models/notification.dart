@@ -19,6 +19,7 @@ enum AppNotificationType {
   // A caretaker added a note to a task they finished (the Owner is told).
   taskNoteAdded('taskNoteAdded'),
   farrowingRecorded('farrowingRecorded'),
+  litterEndRecorded('litterEndRecorded'),
   // Owner-assigns-task-to-Caretaker (see taskController.js's
   // `notifyCaretaker`) — a one-shot action event, not regenerated on poll,
   // surfaced only in the Caretaker's own notification center.

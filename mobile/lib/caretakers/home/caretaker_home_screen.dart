@@ -353,6 +353,7 @@ class _BodyState extends State<_Body> {
                 breeding: a.breeding,
                 sow: a.sow,
                 readOnly: true,
+                caretakerRecords: true,
                 caredBy: _farrowerName(context, a.breeding, me),
               ),
               const SizedBox(height: 12),

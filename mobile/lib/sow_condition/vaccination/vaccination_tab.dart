@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+
 import '../../shared/widgets/rise_in.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
@@ -19,7 +21,11 @@ import '../../models/notification.dart' show HealthVaccinationLaunch;
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/caretaker_controller.dart';
+import '../../home/widgets/litter_end_sheet.dart';
+import '../../home/widgets/litter_end_words.dart';
 import '../../state/auth_controller.dart';
+import '../../state/breeding_controller.dart';
+import '../../state/my_home_controller.dart';
 import '../../state/my_caretaker_controller.dart';
 import '../../state/task_controller.dart';
 import '../../core/care_summary.dart';
@@ -34,6 +40,7 @@ import '../../shared/widgets/lucide_icons.dart';
 import '../../shared/widgets/highlight_frame.dart';
 import '../../core/owner_work.dart' show planWritable;
 import '../../shared/widgets/task_banner.dart';
+import 'litter_ended_line.dart';
 import '../../shared/widgets/view_all_sows_button.dart';
 import '../../core/litter_care.dart'
     show flushingKey, flushingNotNeeded, litterWeanedOn, litterWeaningDate;
@@ -227,13 +234,16 @@ class _VaccinationTabState extends State<VaccinationTab> {
     String successKey,
     String failureKey, {
     String? doneRecordId,
+    String? successText,
   }) async {
     try {
       await action();
-      if (mounted) showSnack(context, context.tRead(successKey));
+      if (mounted) showSnack(context, successText ?? context.tRead(successKey));
       // Ticked off: the plan outlined with "✓ Done".
       if (mounted && doneRecordId != null) {
-        JustDone.mark([JustDone.record(doneRecordId)], context.tRead('flashDone'));
+        JustDone.mark([
+          JustDone.record(doneRecordId),
+        ], context.tRead('flashDone'));
       }
     } catch (error) {
       if (!mounted) return;
@@ -247,7 +257,8 @@ class _VaccinationTabState extends State<VaccinationTab> {
   }
 
   void _complete(VaccinationRecord r) {
-    // Weaning: a farm event — asks the day her piglets were weaned.
+    // Weaning: a farm event — the same litter window as her After Farrowing
+    // card (Weaned picked), so how many is asked here too. Same as Web.
     if (isWeaningPlan(type: r.type, timingKey: r.timingKey, name: r.name)) {
       _recordWeaning(r);
       return;
@@ -260,28 +271,64 @@ class _VaccinationTabState extends State<VaccinationTab> {
     );
   }
 
-  /// Her Weaning: the day (any day after she farrowed); saved on her
-  /// farrowing by the server, so the breedings reload.
+  /// Her Weaning's Mark done: her litter window (Weaned picked). The server
+  /// marks her Weaning done (or not needed) and ends her litter — the same as
+  /// from her card — so her plans and breedings reload.
   Future<void> _recordWeaning(VaccinationRecord r) async {
     final litter = widget.breedings
         .where((b) => b.id == r.breedingId)
         .firstOrNull;
-    final farrowed = litter?.farrowingDate;
-    final picked = await showRecordDoneSheet(
+    if (litter == null || litter.farrowingDate == null) return;
+    final sowTag =
+        widget.sows.where((s) => s.id == litter.sowId).firstOrNull?.tagId ??
+        litter.sowNumber;
+    final picked = await openLitterEndSheet(
       context,
-      r,
-      weaning: true,
-      minDate: farrowed == null ? null : vaxAddDays(farrowed, 1),
+      breeding: litter,
+      sowTag: sowTag,
+      startWeaned: true,
     );
     if (picked == null || !mounted) return;
+    final heat = heatAfterLitter(
+      picked.weanedOn,
+      vaxDaysBetween(litter.farrowingDate!, picked.weanedOn).clamp(0, 999),
+      (iso) => context.fmtDateRead(iso).replaceFirst(RegExp(r',? \d{4}$'), ''),
+    );
+    final message =
+        '${context.tRead('litterSavedFor', {'sow': sowTag})} '
+        '${context.tRead(heat.soon ? 'litterHeatLine' : 'litterHeatSecondLine', {'date': heat.date})}';
+    final caretaker = context.read<AuthController?>()?.isCaretaker ?? false;
+    final mine = context.read<MyHomeController?>();
+    final breedings = context.read<BreedingController?>();
+    final vax = context.read<VaccinationController>();
     await _run(
       () async {
-        await context.read<VaccinationController>().recordDone(r, picked);
+        if (caretaker && mine != null) {
+          await mine.recordWeaning(
+            litter.id,
+            weanedOn: picked.weanedOn,
+            reason: picked.reason,
+            weanedCount: picked.weanedCount,
+            why: picked.why,
+            note: picked.note,
+          );
+        } else if (breedings != null) {
+          await breedings.recordWeaning(
+            litter.id,
+            picked.weanedOn,
+            reason: picked.reason,
+            weanedCount: picked.weanedCount,
+            why: picked.why,
+            note: picked.note,
+          );
+        }
+        await vax.load(silent: true);
         await widget.onWeaned?.call();
       },
-      'weaningRecorded',
+      'litterEndRecorded',
       'couldNotRecordWeaning',
       doneRecordId: r.id,
+      successText: message,
     );
   }
 
@@ -1317,6 +1364,9 @@ class _VaccinationTabState extends State<VaccinationTab> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Her litter has ended: weaned (early?) or Weaning not needed.
+                  if (sec.key == 'after' || sec.key == 'piglets')
+                    LitterEndedLine(breeding: viewingBreeding),
                   VaxTimeline(
                     bare: true,
                     cols: sec.cols,

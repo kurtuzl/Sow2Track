@@ -9,6 +9,8 @@ import '../../models/breeding.dart';
 import '../../core/gestation.dart' show gestationTagOf, lostReasonKeys;
 import '../../core/vaccination_timeline.dart' show vaxDaysBetween;
 import '../../state/auth_controller.dart';
+import '../../state/breeding_controller.dart';
+import '../../home/widgets/litter_end_words.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import '../../shared/widgets/health_icon.dart';
 
@@ -38,7 +40,12 @@ class ReproductiveHistory extends StatelessWidget {
     this.checksOf,
     this.onEditFarrowing,
     this.onDeleteCycle,
+    this.onFixLitter,
   });
+
+  /// Owner only: "Fix this record" under her latest litter end (before she's
+  /// bred again). Null = not shown. Same as Web.
+  final void Function(Breeding breeding)? onFixLitter;
 
   /// Owner only: a visible "Delete cycle" on every cycle (warning + code
   /// first). Null = not shown (the Caretaker's view). Same as Web.
@@ -118,6 +125,18 @@ class ReproductiveHistory extends StatelessWidget {
                 checks: checksOf?.call(ordered[i]) ?? const [],
                 onEditFarrowing: onEditFarrowing,
                 onDeleteCycle: onDeleteCycle,
+                // Her latest litter, before she's bred again: fixable.
+                onFixLitter:
+                    breedings.any(
+                      (x) =>
+                          x.id != ordered[i].id &&
+                          x.breedingDate.compareTo(
+                                ordered[i].farrowingDate ?? '',
+                              ) >
+                              0,
+                    )
+                    ? null
+                    : onFixLitter,
               ),
               if (i != ordered.length - 1) const SizedBox(height: 12),
             ],
@@ -140,8 +159,10 @@ class _CycleBlock extends StatelessWidget {
     this.checks = const [],
     this.onEditFarrowing,
     this.onDeleteCycle,
+    this.onFixLitter,
   });
 
+  final void Function(Breeding breeding)? onFixLitter;
   final void Function(Breeding breeding)? onEditFarrowing;
   final void Function(Breeding breeding, int cycleNumber)? onDeleteCycle;
   final Breeding breeding;
@@ -214,20 +235,32 @@ class _CycleBlock extends StatelessWidget {
         ),
         _Cell(label: context.t('stillborn'), value: '${b.stillborn ?? 0}'),
         _Cell(label: context.t('mummified'), value: '${b.mummified ?? 0}'),
-        // How her litter ended: weaned, all died, or moved.
+        // How her litter ended: weaned, all died, gone early (or, older, moved).
         if ((b.weanedOn ?? '').isNotEmpty)
           _Cell(
             label: context.t('litterEndedLabel'),
-            value: context.t(
-              b.litterEndReason == 'died'
-                  ? 'litterEndSummaryDied'
-                  : b.litterEndReason == 'fostered'
-                  ? 'litterEndSummaryFostered'
-                  : 'litterEndSummaryWeaned',
-              {'date': context.fmtDate(b.weanedOn!)},
-            ),
+            value: context.t(litterEndSummaryKey(b.litterEndReason), {
+              'date': context.fmtDate(b.weanedOn!),
+            }),
+            sub: litterEndDetails(context, b),
             bold: true,
           ),
+        // Another sow's piglets taken to her during this litter.
+        for (final g in context.watch<BreedingController>().breedings)
+          if (g.litterTakenSowId == b.sowId &&
+              (g.weanedOn ?? '').isNotEmpty &&
+              b.farrowingDate != null &&
+              g.weanedOn!.compareTo(b.farrowingDate!) >= 0 &&
+              ((b.weanedOn ?? '').isEmpty ||
+                  g.weanedOn!.compareTo(b.weanedOn!) <= 0))
+            _Cell(
+              label: context.t('litterHistGotLabel'),
+              value: context.t('litterHistGot', {
+                'sow': g.sowNumber,
+                'date': context.fmtDate(g.weanedOn!),
+              }),
+              bold: true,
+            ),
       ],
     ];
 
@@ -290,6 +323,26 @@ class _CycleBlock extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           _CellGrid(cells: cells),
+          if (onFixLitter != null && (b.weanedOn ?? '').isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                key: Key('litterFix-${b.id}'),
+                onPressed: () => onFixLitter!(b),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.neutral500,
+                  textStyle: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    decoration: TextDecoration.underline,
+                  ),
+                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, 32),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                child: Text(context.t('litterFixLink')),
+              ),
+            ),
           if (isActive && b.pregnancyStatus == Breeding.statusConfirmed) ...[
             const SizedBox(height: 12),
             _Progress(day: dayOf(b), total: b.gestationDays, percent: progressOf(b)),
@@ -541,6 +594,7 @@ class _Cell extends StatelessWidget {
     this.valueColor = AppColors.neutral900,
     this.tag,
     this.tagGood = true,
+    this.sub,
   });
 
   final String label;
@@ -552,6 +606,9 @@ class _Cell extends StatelessWidget {
   /// A small chip after the value (e.g. Normal / Early / Late).
   final String? tag;
   final bool tagGood;
+
+  /// A small grey line under the value (empty = none).
+  final String? sub;
 
   @override
   Widget build(BuildContext context) {
@@ -590,6 +647,11 @@ class _Cell extends StatelessWidget {
               ),
           ],
         ),
+        if ((sub ?? '').isNotEmpty)
+          Text(
+            sub!,
+            style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+          ),
       ],
     );
   }

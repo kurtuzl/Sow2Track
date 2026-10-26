@@ -272,4 +272,33 @@ class MyHomeController extends ChangeNotifier {
     await load(silent: true);
     return updated;
   }
+
+  /// How her litter ended — the caretaker records it, the Owner is told.
+  Future<void> recordWeaning(
+    String breedingId, {
+    required String weanedOn,
+    required String reason,
+    int? weanedCount,
+    String? takenTo,
+    String? takenSowId,
+    String? why,
+    String? note,
+    VoidCallback? onSaved,
+    Duration? keepFor,
+  }) async {
+    await api.recordWeaning(
+      breedingId,
+      weanedOn: weanedOn,
+      reason: reason,
+      weanedCount: weanedCount,
+      takenTo: takenTo,
+      takenSowId: takenSowId,
+      why: why,
+      note: note,
+    );
+    // Her card says "✓ Weaned" for a moment before she leaves the list.
+    onSaved?.call();
+    if (keepFor != null) await Future<void>.delayed(keepFor);
+    await load(silent: true);
+  }
 }

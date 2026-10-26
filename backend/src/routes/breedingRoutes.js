@@ -17,6 +17,8 @@ const {
   getMyBreedings,
   farrowMyBreeding,
   recordWeaning,
+  recordMyWeaning,
+  clearWeaning,
 } = require("../controllers/breedingController");
 const {
   listChecks,
@@ -35,6 +37,7 @@ const router = express.Router();
 // below so it never passes through that gate or `resolveFarm`.
 router.get("/mine", verifyToken, requireRole(["Caretaker"]), getMyBreedings);
 router.post("/mine/:id/farrow", verifyToken, requireRole(["Caretaker"]), farrowMyBreeding);
+router.post("/mine/:id/wean", verifyToken, requireRole(["Caretaker"]), recordMyWeaning);
 // Heat checks on the caretaker's own sows — the Owner decides.
 router.get("/mine/pregnancy-checks", verifyToken, requireRole(["Caretaker"]), listMyChecks);
 router.post("/mine/:id/pregnancy-checks", verifyToken, requireRole(["Caretaker"]), recordMyCheck);
@@ -59,6 +62,7 @@ router.post("/:id/lost", markPregnancyLost);
 router.post("/:id/rebreed", rebreed);
 router.post("/:id/farrow", farrowBreeding);
 router.post("/:id/wean", recordWeaning);
+router.delete("/:id/wean", clearWeaning);
 router.post("/:id/farrowing-handler", setFarrowingHandler);
 router.delete("/:id/farrow", deleteFarrowingRecord);
 router.delete("/:id", deleteBreeding);

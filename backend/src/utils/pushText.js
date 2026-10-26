@@ -185,6 +185,19 @@ const bodyOf = (t, row, now) => {
       return t("notifTaskCompletedBody", { name: data.caretakerName || "", task });
     case "taskNoteAdded":
       return t("notifTaskNoteAddedBody", { name: data.caretakerName || "", task, note: data.note || "" });
+    case "litterEndRecorded":
+      return t(
+        data.sowDied
+          ? "notifLitterEndSowDiedBody"
+          : data.reason === "died"
+            ? "notifLitterEndDiedBody"
+            : data.reason === "fostered"
+              ? "notifLitterEndTakenBody"
+              : data.reason === "gone"
+                ? "notifLitterEndGoneBody"
+                : "notifLitterEndWeanedBody",
+        { name: data.caretakerName || "", sow }
+      );
     case "farrowingRecorded":
       return t("notifFarrowingRecordedBody", {
         name: data.caretakerName || "",

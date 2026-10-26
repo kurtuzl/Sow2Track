@@ -30,6 +30,7 @@ import '../../tasks/sheets/edit_task_sheet.dart';
 import 'delete_breeding_flow.dart';
 import 'previous_plan_sheet.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../../breeding/widgets/breeding_form_parts.dart';
 import '../../shared/widgets/highlight_frame.dart';
 
 /// Figma `Home.tsx` "Awaiting Confirmation" card: pending → Confirm Pregnant /
@@ -135,10 +136,18 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
         ? context.tRead('confirmWithoutCheckBody', {'sow': b.sowNumber})
         : checksDisagree([
             for (final c in thisAttempt)
-              (checkDate: c.checkDate, result: c.result, createdAt: c.createdAt),
+              (
+                checkDate: c.checkDate,
+                result: c.result,
+                createdAt: c.createdAt,
+              ),
           ])
         ? context.tRead('heatMeaningDisagree')
-        : const {'waiting-second', 'second-due', 'second-missed'}.contains(status.phase)
+        : const {
+            'waiting-second',
+            'second-due',
+            'second-missed',
+          }.contains(status.phase)
         ? context.tRead('confirmAfterFirstNote', {
             'date': short(status.windows.second.from),
           })
@@ -205,7 +214,10 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
         context,
         context.tRead('breedingMarkedNotPregnant', {'sow': b.sowNumber}),
         actionLabel: context.tRead('undoAction'),
-        onAction: () => c.undoUnsuccessful(id).then((_) => JustDone.mark([sowKey], moved)).catchError((_) {}),
+        onAction: () => c
+            .undoUnsuccessful(id)
+            .then((_) => JustDone.mark([sowKey], moved))
+            .catchError((_) {}),
       );
     } catch (error) {
       if (mounted) {
@@ -249,8 +261,12 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
     final okMessage = context.tRead('rebreedingRecordedAwaitingConfirmation');
     final result = await showAppBottomSheet<({String date, String? boarId})>(
       context,
-      title: '${context.tRead('rebreedSow')} · ${b.sowNumber}',
-      child: _RebreedSheet(breeding: b, failedAttemptDate: _failedAttemptDate),
+      title: context.tRead('rebreedTitle', {'sow': b.sowNumber}),
+      child: _RebreedSheet(
+        breeding: b,
+        failedAttemptDate: _failedAttemptDate,
+        lost: _lost != null,
+      ),
     );
     if (result == null || !mounted) return;
     await _run(
@@ -279,6 +295,58 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
   /// Quick "Delete?" when nothing is recorded on it (e.g. no heat check
   /// yet); else the same warning + code as deleting a sow.
   Future<void> _delete() => deleteBreedingFromCard(context, b);
+
+  /// "Mar 19" — a date without its year.
+  String _short(BuildContext context, String iso) =>
+      context.fmtDate(iso).replaceFirst(RegExp(r',? \d{4}$'), '');
+
+  /// The one red line: lost (date · why) or not pregnant.
+  String _statusLine(BuildContext context) {
+    final lost = _lost;
+    if (lost == null) return context.t('cardNotPregnant');
+    return context.t('cardLostLine', {
+      'date': _short(context, lost.lostDate ?? ''),
+      'reason':
+          context.t(lostReasonKeys[lost.lostReason] ?? 'lostReasonOther') +
+          (lost.lostNote != null ? ': ${lost.lostNote}' : ''),
+    });
+  }
+
+  Widget _heatBox(BuildContext context) {
+    final heat = returnToHeatStatus(_failedAttemptDate);
+    final from = _short(context, heat.windowStart);
+    final to = _short(context, heat.windowEnd);
+    final today = parseDate(todayString());
+    final start = parseDate(heat.windowStart);
+    final toGo = today == null || start == null
+        ? 0
+        : calendarDaysBetween(today, start);
+    return RebreedHeatBox(
+      phase: heat.phase,
+      title: switch (heat.phase) {
+        ReturnToHeatPhase.window => context.t('heatNowTitle'),
+        ReturnToHeatPhase.before => context.t('heatSoonTitle', {
+          'from': from,
+          'to': to,
+        }),
+        ReturnToHeatPhase.beyond => context.t('heatPastTitle'),
+      },
+      body: switch (heat.phase) {
+        ReturnToHeatPhase.window => context.t('heatNowBody', {
+          'from': from,
+          'to': to,
+        }),
+        ReturnToHeatPhase.before =>
+          toGo == 1
+              ? context.t('heatSoonBodyOne')
+              : context.t('heatSoonBody', {'n': toGo}),
+        ReturnToHeatPhase.beyond => context.t('heatPastBody', {
+          'from': from,
+          'to': to,
+        }),
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -316,9 +384,9 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
         children: [
           Container(
             key: const Key('awaitingCardStrip'),
-            height: 4,
+            height: _isUnsuccessful ? 3 : 4,
             width: double.infinity,
-            color: _isUnsuccessful ? AppColors.red600 : AppColors.amber500,
+            color: _isUnsuccessful ? AppColors.red500 : AppColors.amber500,
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
@@ -364,7 +432,8 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                                   const SizedBox(width: 4),
                                   Flexible(
                                     child: Text(
-                                      context.t('breedingUnsuccessful'),
+                                      _statusLine(context),
+                                      key: const Key('cardStatusLine'),
                                       style: const TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w600,
@@ -378,20 +447,34 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                         ],
                       ),
                     ),
-                    CardIconButton(
-                      icon: Lucide.pencil,
-                      onPressed: _busy
-                          ? null
-                          : () => openEditBreedingSheet(context, b),
-                    ),
+                    // Not pregnant: nothing left to fix — Rebreed is the
+                    // next step (Delete stays for a real mistake).
+                    if (!_isUnsuccessful)
+                      CardIconButton(
+                        icon: Lucide.pencil,
+                        onPressed: _busy
+                            ? null
+                            : () => openEditBreedingSheet(context, b),
+                      ),
                     CardIconButton(
                       icon: Lucide.trash2,
                       onPressed: _busy ? null : _delete,
                     ),
                   ],
                 ),
+                if (_isUnsuccessful) ...[
+                  const SizedBox(height: 8),
+                  _BredLine(
+                    text: context.t('cardBredLine', {
+                      'date': context.fmtDate(b.breedingDate),
+                    }),
+                    boar: b.boarId.isEmpty
+                        ? null
+                        : context.watch<BoarController>().labelFor(b.boarId),
+                  ),
+                ],
                 // With the heat check box, the bred date sits in it.
-                if (!showChecks) ...[
+                if (!showChecks && !_isUnsuccessful) ...[
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -416,7 +499,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                     ],
                   ),
                 ],
-                if (b.boarId.isNotEmpty) ...[
+                if (b.boarId.isNotEmpty && !_isUnsuccessful) ...[
                   const SizedBox(height: 4),
                   Text(
                     context.t('boarLabel', {
@@ -430,42 +513,10 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                     ),
                   ),
                 ],
-                // At-a-glance return-to-heat status (counted to today).
-                if (_lost != null) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    key: const Key('cardLostChip'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.red50,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: AppColors.red200),
-                    ),
-                    child: Text(
-                      context.t('pregnancyLostChip', {
-                        'date': context.fmtDate(_lost!.lostDate),
-                        'reason':
-                            context.t(
-                              lostReasonKeys[_lost!.lostReason] ??
-                                  'lostReasonOther',
-                            ) +
-                            (_lost!.lostNote != null
-                                ? ': ${_lost!.lostNote}'
-                                : ''),
-                      }),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.red700,
-                      ),
-                    ),
-                  ),
-                ] else if (_isUnsuccessful) ...[
-                  const SizedBox(height: 8),
-                  _CardHeatChip(failedAttemptDate: _failedAttemptDate),
+                // Her heat days (counted to today): now / coming / passed.
+                if (_isUnsuccessful) ...[
+                  const SizedBox(height: 12),
+                  _heatBox(context),
                 ],
                 if (showChecks)
                   PregnancyCheckPanel(
@@ -514,7 +565,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             child: _isUnsuccessful
                 ? _FullButton(
-                    label: context.t('rebreedSow'),
+                    label: context.t('rebreedTitle', {'sow': b.sowNumber}),
                     icon: Lucide.refreshCw,
                     onPressed: _busy ? null : _openRebreedSheet,
                   )
@@ -751,6 +802,8 @@ class _FullButton extends StatelessWidget {
 
 class _RebreedForm extends StatelessWidget {
   const _RebreedForm({
+    required this.breed,
+    required this.lost,
     required this.boars,
     required this.currentBoarLabel,
     required this.selectedBoarId,
@@ -763,6 +816,10 @@ class _RebreedForm extends StatelessWidget {
     required this.onCancel,
   });
 
+  final String breed;
+
+  /// The pregnancy was lost (the heat days count from that day).
+  final bool lost;
   final List<Boar> boars;
 
   /// The previous attempt's boar — named in the "Same as before" option.
@@ -770,7 +827,8 @@ class _RebreedForm extends StatelessWidget {
   final String? selectedBoarId;
   final String date;
 
-  /// The unsuccessful attempt's date — the new attempt can't precede it.
+  /// The unsuccessful attempt's date — the new attempt can't precede it, and
+  /// her 18–24 heat days count from it.
   final String minDate;
   final bool busy;
   final ValueChanged<String?> onBoar;
@@ -783,39 +841,61 @@ class _RebreedForm extends StatelessWidget {
     final sameAsBefore = currentBoarLabel != null
         ? context.t('sameAsBeforeWithBoar', {'name': currentBoarLabel!})
         : context.t('sameAsBefore');
+    String short(String iso) =>
+        context.fmtDate(iso).replaceFirst(RegExp(r',? \d{4}$'), '');
+    // Her heat days, and where the picked date falls — guidance only, it
+    // never blocks a date (same as before).
+    final heat = returnToHeatStatus(minDate);
+    final from = parseDate(minDate);
+    final to = parseDate(date);
+    final gap = from == null || to == null
+        ? null
+        : calendarDaysBetween(from, to);
+    final early = gap != null && gap >= 0 && gap < returnToHeatMinDays;
+    final inHeat =
+        gap != null && gap >= returnToHeatMinDays && gap <= returnToHeatMaxDays;
+    const label = TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      color: AppColors.neutral700,
+    );
     return SizedBox(
       width: double.infinity,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            context.t('enterNewBreedingDetails'),
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: AppColors.neutral700,
-            ),
+          if (breed.isNotEmpty) ...[
+            BreedingSubtitle(breed),
+            const SizedBox(height: 12),
+          ],
+          BreedingInfoLine(
+            '${context.t(lost ? 'rebreedLostOn' : 'rebreedLastBredOn', {'date': short(minDate)})} '
+            '${context.t('rebreedHeatLine', {'from': short(heat.windowStart), 'to': short(heat.windowEnd)})}',
+            key: const Key('rebreedHeatInfo'),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           DateField(
-            label: context.t('newBreedingDate'),
+            label: context.t('bredAgainOn'),
             value: date,
             enabled: !busy,
             minDate: minDate,
             maxDate: todayString(),
             onChanged: onDate,
           ),
-          const SizedBox(height: 10),
-          _HeatGuidance(failedAttemptDate: minDate, selectedDate: date),
-          const SizedBox(height: 12),
-          Text(
-            context.t('boarOptional'),
-            style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-              color: AppColors.neutral700,
+          if (early)
+            BreedingDateNote(
+              context.t('rebreedEarlyNote', {'from': short(heat.windowStart)}),
+              key: const Key('rebreedGap'),
+              tone: BreedingNoteTone.warn,
+            )
+          else if (inHeat)
+            BreedingDateNote(
+              context.t('rebreedInHeatDays'),
+              key: const Key('rebreedGap'),
+              tone: BreedingNoteTone.ok,
             ),
-          ),
+          const SizedBox(height: 14),
+          Text(context.t('boar'), style: label),
           const SizedBox(height: 6),
           DropdownButtonFormField<String?>(
             initialValue: selectedBoarId,
@@ -837,413 +917,15 @@ class _RebreedForm extends StatelessWidget {
             ],
             onChanged: busy ? null : onBoar,
           ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(44),
-                  ),
-                  onPressed: busy ? null : onConfirm,
-                  child: Text(context.t('confirmRebreed')),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(44),
-                  ),
-                  onPressed: busy ? null : onCancel,
-                  child: Text(context.t('cancel')),
-                ),
-              ),
-            ],
+          const SizedBox(height: 18),
+          BreedingButtons(
+            saveLabel: context.t('saveBreeding'),
+            saving: busy,
+            onSave: onConfirm,
+            onCancel: onCancel,
           ),
         ],
       ),
-    );
-  }
-}
-
-/// Rebreed-form guidance under the date field — informational only, it never
-/// blocks a date. Two different values, shown separately (same as Web):
-///  * the SELECTED rebreeding date's gap from the unsuccessful attempt
-///    (amber when earlier than the usual 18–24 day window), and
-///  * the return-to-heat guide: days elapsed from the unsuccessful attempt
-///    to TODAY (Philippine time) with a status chip, the expected 18–24 day
-///    window, a 0 → 24 day timeline (window highlighted, dot = today) and a
-///    status message.
-class _HeatGuidance extends StatelessWidget {
-  const _HeatGuidance({
-    required this.failedAttemptDate,
-    required this.selectedDate,
-  });
-
-  final String failedAttemptDate;
-  final String selectedDate;
-
-  static const double _dot = 14;
-  static const double _windowStartFraction =
-      returnToHeatMinDays / returnToHeatMaxDays;
-
-  @override
-  Widget build(BuildContext context) {
-    final language = context.watch<AuthController>().language;
-    final from = parseDate(failedAttemptDate);
-    final to = parseDate(selectedDate);
-    final gap = from == null || to == null
-        ? null
-        : calendarDaysBetween(from, to);
-    final early = gap != null && gap >= 0 && gap < returnToHeatMinDays;
-    final gapText = gap == null || gap < 0
-        ? null
-        : gap == 0
-        ? context.t('rebreedGapSameDay')
-        : gap == 1
-        ? context.t('rebreedGapOneDay')
-        : context.t('rebreedGapDays', {'n': gap});
-
-    final heat = returnToHeatStatus(failedAttemptDate);
-    final (
-      Color tone,
-      Color soft,
-      Color softBorder,
-      Color softText,
-      String chipKey,
-      String messageKey,
-    ) = switch (heat.phase) {
-      ReturnToHeatPhase.before => (
-        AppColors.blue600,
-        AppColors.blue50,
-        AppColors.blue200,
-        AppColors.blue800,
-        'heatChipBefore',
-        'heatPhaseBefore',
-      ),
-      ReturnToHeatPhase.window => (
-        AppColors.emerald600,
-        AppColors.emerald50,
-        AppColors.emerald200,
-        AppColors.emerald800,
-        'heatChipWindow',
-        'heatPhaseWindow',
-      ),
-      ReturnToHeatPhase.beyond => (
-        AppColors.amber600,
-        AppColors.amber50,
-        AppColors.amber200,
-        AppColors.amber900,
-        'heatChipBeyond',
-        'heatPhaseBeyond',
-      ),
-    };
-    const muted = TextStyle(fontSize: 12, color: AppColors.neutral500);
-    final gapColor = early ? AppColors.amber700 : AppColors.neutral500;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (gapText != null) ...[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 1),
-                child: LucideIcon(
-                  Lucide.calendarCheck,
-                  size: 14,
-                  color: gapColor,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: '${context.t('selectedRebreedDateLabel')}: ',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      TextSpan(text: gapText),
-                    ],
-                  ),
-                  key: const Key('rebreedGap'),
-                  style: TextStyle(fontSize: 12, color: gapColor),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-        ],
-        Container(
-          key: const Key('rebreedHeatInfo'),
-          width: double.infinity,
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: AppColors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.neutral200),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x0A000000),
-                blurRadius: 3,
-                offset: Offset(0, 1),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Title + status chip.
-              Row(
-                children: [
-                  const LucideIcon(
-                    Lucide.info,
-                    size: 16,
-                    color: AppColors.neutral400,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      context.t('heatIndicatorTitle'),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.neutral700,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    key: const Key('heatChip'),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: soft,
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: softBorder),
-                    ),
-                    child: Text(
-                      context.t(chipKey),
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: tone,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              // Big day count + expected window.
-              Wrap(
-                spacing: 24,
-                runSpacing: 10,
-                crossAxisAlignment: WrapCrossAlignment.end,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text.rich(
-                        TextSpan(
-                          children: [
-                            TextSpan(
-                              text: context.t('heatDayValue', {
-                                'day': heat.daysElapsed,
-                              }),
-                              style: TextStyle(
-                                fontSize: 24,
-                                fontWeight: FontWeight.w700,
-                                color: tone,
-                              ),
-                            ),
-                            const TextSpan(text: ' '),
-                            TextSpan(
-                              text: context.t('heatOfWindow'),
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
-                                color: AppColors.neutral500,
-                              ),
-                            ),
-                          ],
-                        ),
-                        key: const Key('heatDay'),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(context.t('heatDaysSinceLabel'), style: muted),
-                    ],
-                  ),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(context.t('heatExpectedLabel'), style: muted),
-                      const SizedBox(height: 2),
-                      Text(
-                        '${formatReadableDate(heat.windowStart, language)} – '
-                        '${formatReadableDate(heat.windowEnd, language)}',
-                        key: const Key('heatWindow'),
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.neutral800,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              // Timeline 0 → 24 days: window highlighted, dot = today.
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final w = constraints.maxWidth;
-                  final fill = w * heat.progress / 100;
-                  final dotLeft = (fill - _dot / 2).clamp(0.0, w - _dot);
-                  return Column(
-                    children: [
-                      SizedBox(
-                        height: _dot,
-                        child: Stack(
-                          alignment: Alignment.centerLeft,
-                          children: [
-                            Container(
-                              height: 8,
-                              decoration: BoxDecoration(
-                                color: AppColors.neutral100,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                            ),
-                            Positioned(
-                              left: w * _windowStartFraction,
-                              right: 0,
-                              child: Container(
-                                height: 8,
-                                decoration: const BoxDecoration(
-                                  color: AppColors.emerald100,
-                                  borderRadius: BorderRadius.horizontal(
-                                    right: Radius.circular(999),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            Container(
-                              key: const Key('heatProgress'),
-                              width: fill,
-                              height: 8,
-                              decoration: BoxDecoration(
-                                color: tone,
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                            ),
-                            Positioned(
-                              left: dotLeft,
-                              child: Container(
-                                width: _dot,
-                                height: _dot,
-                                decoration: BoxDecoration(
-                                  color: tone,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: AppColors.white,
-                                    width: 2,
-                                  ),
-                                  boxShadow: const [
-                                    BoxShadow(
-                                      color: Color(0x26000000),
-                                      blurRadius: 3,
-                                      offset: Offset(0, 1),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      SizedBox(
-                        height: 14,
-                        child: Stack(
-                          children: [
-                            const Positioned(
-                              left: 0,
-                              child: Text(
-                                '0',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.neutral400,
-                                ),
-                              ),
-                            ),
-                            Positioned(
-                              left: w * _windowStartFraction - 7,
-                              child: const Text(
-                                '18',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                  color: AppColors.emerald600,
-                                ),
-                              ),
-                            ),
-                            const Positioned(
-                              right: 0,
-                              child: Text(
-                                '24',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                  color: AppColors.emerald600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 10),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: soft,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  context.t(messageKey),
-                  key: const Key('heatStatus'),
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: softText,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                context.t('rebreedHeatInfo'),
-                style: const TextStyle(
-                  fontSize: 11,
-                  height: 1.4,
-                  color: AppColors.neutral400,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }
@@ -1254,10 +936,12 @@ class _RebreedSheet extends StatefulWidget {
   const _RebreedSheet({
     required this.breeding,
     required this.failedAttemptDate,
+    required this.lost,
   });
 
   final Breeding breeding;
   final String failedAttemptDate;
+  final bool lost;
 
   @override
   State<_RebreedSheet> createState() => _RebreedSheetState();
@@ -1272,6 +956,8 @@ class _RebreedSheetState extends State<_RebreedSheet> {
     final boars = context.watch<BoarController>();
     final boarId = widget.breeding.boarId;
     return _RebreedForm(
+      breed: widget.breeding.breed,
+      lost: widget.lost,
       boars: boars.activeBoars,
       currentBoarLabel: boarId.isEmpty ? null : boars.labelFor(boarId),
       selectedBoarId: _boarId,
@@ -1287,53 +973,46 @@ class _RebreedSheetState extends State<_RebreedSheet> {
   }
 }
 
-/// "Day N · Before window / In heat window / Past window" on a closed
-/// unsuccessful card — same as Web's card chip.
-class _CardHeatChip extends StatelessWidget {
-  const _CardHeatChip({required this.failedAttemptDate});
+/// "Bred Aug 6, 2026 · DUROC-2" — one quiet line on a Needs rebreeding card.
+class _BredLine extends StatelessWidget {
+  const _BredLine({required this.text, required this.boar});
 
-  final String failedAttemptDate;
+  final String text;
+  final String? boar;
 
   @override
   Widget build(BuildContext context) {
-    final heat = returnToHeatStatus(failedAttemptDate);
-    final (
-      Color fg,
-      Color bg,
-      Color border,
-      String chipKey,
-    ) = switch (heat.phase) {
-      ReturnToHeatPhase.before => (
-        AppColors.blue700,
-        AppColors.blue50,
-        AppColors.blue200,
-        'heatChipBefore',
-      ),
-      ReturnToHeatPhase.window => (
-        AppColors.emerald700,
-        AppColors.emerald50,
-        AppColors.emerald200,
-        'heatChipWindow',
-      ),
-      ReturnToHeatPhase.beyond => (
-        AppColors.amber700,
-        AppColors.amber50,
-        AppColors.amber200,
-        'heatChipBeyond',
-      ),
-    };
-    return Container(
-      key: const Key('cardHeatChip'),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: border),
-      ),
-      child: Text(
-        '${context.t('heatDayValue', {'day': heat.daysElapsed})} · ${context.t(chipKey)}',
-        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: fg),
-      ),
+    final parts = text.split('**');
+    return Row(
+      key: const Key('cardBredLine'),
+      children: [
+        const LucideIcon(
+          Lucide.calendar,
+          size: 16,
+          color: AppColors.neutral500,
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                for (var i = 0; i < parts.length; i++)
+                  TextSpan(
+                    text: parts[i],
+                    style: i.isOdd
+                        ? const TextStyle(
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.neutral700,
+                          )
+                        : null,
+                  ),
+                if (boar != null) TextSpan(text: ' · $boar'),
+              ],
+            ),
+            style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -1353,22 +1032,34 @@ class _NotPregnantReason extends StatelessWidget {
         children: [
           Text(
             context.t('notPregnantWhy'),
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.neutral700),
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.neutral700,
+            ),
           ),
           const SizedBox(height: 6),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final (v, key) in const [('heat-seen', 'notPregnantReasonHeat'), ('other', 'notPregnantReasonOther')])
+              for (final (v, key) in const [
+                ('heat-seen', 'notPregnantReasonHeat'),
+                ('other', 'notPregnantReasonOther'),
+              ])
                 ChoiceChip(
                   key: Key('notPregnantReason-$v'),
                   label: Text(context.t(key)),
                   selected: value == v,
                   onSelected: (_) => reason.value = v,
                   selectedColor: AppColors.red50,
-                  side: BorderSide(color: value == v ? AppColors.red200 : AppColors.neutral200),
-                  labelStyle: TextStyle(fontSize: 13, color: value == v ? AppColors.red700 : AppColors.neutral700),
+                  side: BorderSide(
+                    color: value == v ? AppColors.red200 : AppColors.neutral200,
+                  ),
+                  labelStyle: TextStyle(
+                    fontSize: 13,
+                    color: value == v ? AppColors.red700 : AppColors.neutral700,
+                  ),
                   showCheckmark: false,
                 ),
             ],

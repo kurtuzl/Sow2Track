@@ -101,12 +101,29 @@ class BreedingApi {
     String id,
     String weanedOn, {
     String reason = 'weaned',
+    int? weanedCount,
+    String? takenTo,
+    String? takenSowId,
+    String? why,
+    String? note,
   }) => _one(
     _client.post(
       '/api/breedings/$id/wean',
-      body: {'weanedOn': weanedOn, 'reason': reason},
+      body: {
+        'weanedOn': weanedOn,
+        'reason': reason,
+        'weanedCount': ?weanedCount,
+        'takenTo': ?takenTo,
+        'takenSowId': ?takenSowId,
+        'why': ?why,
+        'note': ?note,
+      },
     ),
   );
+
+  /// Remove her litter's end (a mistake): nursing again, Weaning plan back.
+  Future<Breeding> clearWean(String id) =>
+      _one(_client.delete('/api/breedings/$id/wean'));
 
   Future<Breeding> recordFarrowing(
     String id, {
@@ -171,8 +188,16 @@ class BreedingApi {
 
   /// [outcome]: 'still-pregnant' (back to In Gestation, up to Day 125) or
   /// 'not-farrowed' (Needs Rebreeding from [lostDate]).
-  Future<Breeding> deleteFarrowingRecord(String id, {String outcome = 'still-pregnant', String? lostDate}) =>
-      _one(_client.delete('/api/breedings/$id/farrow', body: {'outcome': outcome, 'lostDate': ?lostDate}));
+  Future<Breeding> deleteFarrowingRecord(
+    String id, {
+    String outcome = 'still-pregnant',
+    String? lostDate,
+  }) => _one(
+    _client.delete(
+      '/api/breedings/$id/farrow',
+      body: {'outcome': outcome, 'lostDate': ?lostDate},
+    ),
+  );
 
   Future<void> delete(String id) => _client.delete('/api/breedings/$id');
 

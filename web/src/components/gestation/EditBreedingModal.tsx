@@ -1,13 +1,13 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Modal, ModalFooter } from '../ui/Modal'
-import { Button } from '../ui/Button'
 import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
 import { breedingApi } from '../../lib/api/breedings'
-import { formatDisplayDate, getTodayString } from '../../lib/dates'
-import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate, lastFarrowingOf } from '../../lib/gestation'
-import { FieldError, FieldNote } from '../ui/FormNotes'
+import { formatDisplayDate, formatReadableDate, getTodayString } from '../../lib/dates'
+import { expectedFarrowingDate, lastFarrowingOf } from '../../lib/gestation'
+import { FieldError } from '../ui/FormNotes'
+import { BreedingButtons, BreedingDateNote, BreedingInfoLine } from './BreedingFormParts'
 import { REQUIRED_MARK, selectClass } from '../../lib/formStyles'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, VaccinationRecord } from '../../lib/types'
@@ -126,6 +126,9 @@ export function EditBreedingModal({
       : null
   const [askSave, setAskSave] = useState(false)
 
+  /** "Mar 19" — a date without its year. */
+  const shortDate = (iso: string) => formatReadableDate(iso, language).replace(/,? \d{4}$/, '')
+
   const efdPreview =
     breedingDate && /^\d{4}-\d{2}-\d{2}$/.test(breedingDate)
       ? expectedFarrowingDate(breedingDate, gestationDays)
@@ -164,7 +167,12 @@ export function EditBreedingModal({
   }
 
   return (
-    <Modal open onClose={onClose} title={t('editBreedingTitle')}>
+    <Modal
+      open
+      onClose={onClose}
+      title={t('editBreedingOf', { sow: breeding.sowNumber })}
+      description={breeding.breed || undefined}
+    >
       {askSave && (
         <ConfirmDialog
           icon={AlertCircle}
@@ -179,60 +187,51 @@ export function EditBreedingModal({
         />
       )}
       <form onSubmit={handleSubmit} className="space-y-4 p-6" noValidate>
-        <div>
-          <span className="mb-1.5 block text-sm font-medium text-neutral-700">
-            {t('sowLabel')}
-          </span>
-          <div className="rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 text-sm text-neutral-700">
-            {breeding.sowNumber} - {breeding.breed || t('unknownBreed')}
-          </div>
-        </div>
-
-        <DateField
-          label={t('breedingDate')}
-          required
-          value={breedingDate}
-          onChange={setBreedingDate}
-          minDate={
-            canBreedFrom && (!previousAttemptDate || canBreedFrom > previousAttemptDate)
-              ? canBreedFrom
-              : previousAttemptDate
-          }
-          maxDate={latestBreedingDate}
-        />
-        {/* Why the date can't go earlier — said up front (red if it does). */}
+        {/* From when she can be bred — one blue line up front. */}
         {otherLastFarrowing && canBreedFrom && (
-          <FieldNote tone={dateTooEarly ? 'error' : 'info'} testId="edit-breeding-date-note">
-            {t('canBreedFrom', {
-              sow: breeding.sowNumber,
+          <BreedingInfoLine
+            testId="edit-breeding-date-note"
+            text={t('farrowedCanBreedLine', {
               date: formatDisplayDate(otherLastFarrowing, language),
-              from: formatDisplayDate(canBreedFrom, language),
+              from: shortDate(canBreedFrom),
             })}
-          </FieldNote>
+          />
         )}
 
-        <BreedingEditNotes preview={preview} />
-
         <div>
-          <span className="mb-1.5 block text-sm font-medium text-neutral-700">
-            {t('gestationDaysLabel')}
-          </span>
-          <div className="flex items-center justify-between rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3">
-            <span className="text-sm text-neutral-700">
-              {t('daysLeftShort', { n: gestationDays })}
-            </span>
-            {gestationDays === DEFAULT_GESTATION_DAYS && (
-              <span className="text-xs text-neutral-500">{t('standard')}</span>
-            )}
-          </div>
+          <DateField
+            label={t('bredOnField')}
+            required
+            value={breedingDate}
+            onChange={setBreedingDate}
+            minDate={
+              canBreedFrom && (!previousAttemptDate || canBreedFrom > previousAttemptDate)
+                ? canBreedFrom
+                : previousAttemptDate
+            }
+            maxDate={latestBreedingDate}
+          />
+          {/* Too early: red, and Save waits. Otherwise her due date (the
+              gestation days are fixed). */}
+          {dateTooEarly && canBreedFrom ? (
+            <BreedingDateNote tone="error" text={t('breedTooEarlyLine', { from: shortDate(canBreedFrom) })} />
+          ) : (
+            <BreedingDateNote
+              tone="muted"
+              testId="edit-breeding-due"
+              text={t('dueWithDays', { date: formatDisplayDate(efdPreview, language), n: gestationDays })}
+            />
+          )}
         </div>
+
+        <BreedingEditNotes preview={preview} />
 
         <div>
           <label
             htmlFor={boarSelectId}
             className={`mb-1.5 block text-sm font-medium text-neutral-700 ${REQUIRED_MARK}`}
           >
-            {t('selectBoar')}
+            {t('boar')}
           </label>
           <select
             id={boarSelectId}
@@ -261,22 +260,21 @@ export function EditBreedingModal({
 
         <TextArea
           label={`${t('notes')} (${t('optional')})`}
-          rows={3}
+          rows={2}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           placeholder={t('notesPlaceholder')}
         />
 
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
-          {t('expectedFarrowingDate')}{' '}
-          <span className="font-semibold">{formatDisplayDate(efdPreview, language)}</span>
-          <span className="text-emerald-600"> ({gestationDays} {t('daysAfterBreeding')})</span>
-        </div>
-
         <ModalFooter>
-          <Button type="submit" fullWidth size="lg" loading={submitting} disabled={dateTooEarly || Boolean(preview?.block)}>
-            {t('updateBreeding')}
-          </Button>
+          <BreedingButtons
+            submit
+            cancelLabel={t('cancel')}
+            saveLabel={t('saveChanges')}
+            onCancel={onClose}
+            saving={submitting}
+            disabled={dateTooEarly || Boolean(preview?.block)}
+          />
         </ModalFooter>
       </form>
     </Modal>

@@ -6,12 +6,12 @@ import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../core/vaccination_timeline.dart'
     show plannedWeaningDays, vaxAddDays, vaxDaysBetween;
+import '../../breeding/sheets/create_breeding_sheet.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../models/sow.dart';
-import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/card_info_row.dart';
-import '../../shared/widgets/date_field.dart';
+import '../../shared/widgets/highlight_frame.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import '../../shared/widgets/pig_icons.dart';
 import '../../shared/widgets/primary_button.dart';
@@ -20,9 +20,11 @@ import '../../sow_condition/vaccination/farrowing_day_plan.dart'
     show readVaxController;
 import '../../state/breeding_controller.dart';
 import '../../state/caretaker_controller.dart';
+import '../../state/my_home_controller.dart';
 import '../../state/vaccination_controller.dart';
 import 'care_row.dart';
-import 'litter_end_choice.dart';
+import 'litter_end_sheet.dart';
+import 'litter_end_words.dart';
 
 typedef _Tone = ({Color strip, Color box, Color boxBorder, Color big});
 
@@ -60,8 +62,13 @@ class AfterFarrowingCard extends StatelessWidget {
     required this.breeding,
     required this.sow,
     this.readOnly = false,
+    this.caretakerRecords = false,
     this.caredBy,
   });
+
+  /// A caretaker's card: they record how her litter ended too (the Owner is
+  /// told; fixing it stays the Owner's).
+  final bool caretakerRecords;
 
   /// Her farrowed breeding (the litter she's nursing).
   final Breeding breeding;
@@ -76,55 +83,68 @@ class AfterFarrowingCard extends StatelessWidget {
   final String? caredBy;
 
   Future<void> _recordWeaning(BuildContext context) async {
-    final today = todayString();
-    final farrowed = breeding.farrowingDate!;
-    var date = today;
-    var reason = 'weaned';
-    final picked = await showAppBottomSheet<String>(
+    final picked = await openLitterEndSheet(
       context,
-      title: context.tRead('litterEndTitle', {'sow': sow.tagId}),
-      child: StatefulBuilder(
-        builder: (context, setSheet) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // What happened: weaned, all piglets died, or moved.
-            LitterEndChoice(
-              value: reason,
-              keyPrefix: 'afterFarrowingReason',
-              onChanged: (v) => setSheet(() => reason = v),
-            ),
-            const SizedBox(height: 10),
-            DateField(
-              label: context.t('litterEndDateLabel'),
-              value: date,
-              minDate: vaxAddDays(farrowed, 1),
-              maxDate: today,
-              onChanged: (v) => setSheet(() => date = v),
-            ),
-            const SizedBox(height: 20),
-            PrimaryButton(
-              key: const Key('afterFarrowingWeanSave'),
-              label: context.t(litterEndButtonKey(reason)),
-              onPressed: () => Navigator.of(context).pop(date),
-            ),
-          ],
-        ),
-      ),
+      breeding: breeding,
+      sowTag: sow.tagId,
     );
     if (picked == null || !context.mounted) return;
     final breedings = context.read<BreedingController>();
+    final mine = context.read<MyHomeController?>();
     final vax = readVaxController<VaccinationController>(context);
+    // Taken now: her card (and this context) leaves the list after the save.
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final nav = Navigator.of(context, rootNavigator: true);
+    final weanedTag = context.tRead('flashWeaned');
+    final heat = heatAfterLitter(
+      picked.weanedOn,
+      vaxDaysBetween(breeding.farrowingDate!, picked.weanedOn).clamp(0, 999),
+      (iso) => context.fmtDateRead(iso).replaceFirst(RegExp(r',? \d{4}$'), ''),
+    );
+    final message =
+        '${context.tRead('litterSavedFor', {'sow': sow.tagId})} '
+        '${context.tRead(heat.soon ? 'litterHeatLine' : 'litterHeatSecondLine', {'date': heat.date})}';
+    final breedHer = context.tRead('litterBreedHer');
+    // Saved: her card says "✓ Weaned" for a moment, then leaves After
+    // Farrowing (she's Open now); the message names her. Same as Web.
+    void onSaved() {
+      JustDone.mark([JustDone.sow(sow.id)], weanedTag);
+      showSnackIn(
+        overlay,
+        message,
+        // Breeding her is the Owner's.
+        actionLabel: caretakerRecords ? null : breedHer,
+        onAction: caretakerRecords
+            ? null
+            : () => openCreateBreedingSheet(nav.context, sowId: sow.id),
+      );
+    }
+
     try {
-      await breedings.recordWeaning(breeding.id, picked, reason: reason);
-      // Her Weaning plan is done (or gone); her litter's leftovers have ended.
-      await vax?.load(silent: true);
-      if (context.mounted) {
-        showSnack(
-          context,
-          context.tRead(
-            reason == 'weaned' ? 'weaningRecorded' : 'litterEndRecorded',
-          ),
+      if (caretakerRecords && mine != null) {
+        await mine.recordWeaning(
+          breeding.id,
+          weanedOn: picked.weanedOn,
+          reason: picked.reason,
+          weanedCount: picked.weanedCount,
+          why: picked.why,
+          note: picked.note,
+          onSaved: onSaved,
+          keepFor: JustDone.duration,
         );
+      } else {
+        await breedings.recordWeaning(
+          breeding.id,
+          picked.weanedOn,
+          reason: picked.reason,
+          weanedCount: picked.weanedCount,
+          why: picked.why,
+          note: picked.note,
+          onSaved: onSaved,
+          keepFor: JustDone.duration,
+        );
+        // Her Weaning plan is done (or gone); her litter's leftovers have ended.
+        await vax?.load(silent: true);
       }
     } catch (error) {
       if (!context.mounted) return;
@@ -170,7 +190,6 @@ class AfterFarrowingCard extends StatelessWidget {
             .firstOrNull
             ?.name;
     // Born today: piglets can't be weaned on the day they're born.
-    final bornToday = farrowed.compareTo(today) >= 0;
     return Container(
       key: Key('afterFarrowingCard-${breeding.id}'),
       clipBehavior: Clip.antiAlias,
@@ -371,26 +390,16 @@ class AfterFarrowingCard extends StatelessWidget {
                 if (!readOnly) CareRow(breedingId: breeding.id, sowId: sow.id),
                 const SizedBox(height: 12),
                 // The weaning: a small link before its day, the button from it.
-                if (readOnly)
+                if (readOnly && !caretakerRecords)
                   Text(
-                    context.t('afWeaningOwnerRecords', {'date': short(weaning)}),
+                    context.t('afWeaningOwnerRecords', {
+                      'date': short(weaning),
+                    }),
                     key: Key('afterFarrowingOwnerWeans-${breeding.id}'),
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-                  )
-                else if (bornToday)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Text(
-                      context.t('afWeaningFrom', {
-                        'date': short(vaxAddDays(farrowed, 1)),
-                      }),
-                      key: Key('afterFarrowingBornToday-${breeding.id}'),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.neutral500,
-                      ),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.neutral500,
                     ),
                   )
                 else if (daysToWeaning <= 0)
@@ -400,27 +409,25 @@ class AfterFarrowingCard extends StatelessWidget {
                     onPressed: () => _recordWeaning(context),
                   )
                 else ...[
-                  // Before her weaning day: the button shows (greyed, with
-                  // its day) so it's never a surprise; early stays a link.
-                  PrimaryButton(
-                    key: Key('afterFarrowingWeanLater-${breeding.id}'),
-                    label: context.t('recordWeaningFrom', {'date': short(weaning)}),
-                    onPressed: null,
-                  ),
-                  Center(
-                    child: TextButton(
-                      key: Key('afterFarrowingWean-${breeding.id}'),
-                      onPressed: () => _recordWeaning(context),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.neutral500,
-                        textStyle: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          decoration: TextDecoration.underline,
-                        ),
+                  // Before her weaning day: the button works (weaned early /
+                  // lost piglets) with a warning above it. Farrowing day:
+                  // greyed — nothing can be recorded the same day.
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      context.t('afEarlyWarning', {'date': short(weaning)}),
+                      key: Key('afterFarrowingEarly-${breeding.id}'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.amber700,
                       ),
-                      child: Text(context.t('afWeanedEarly')),
                     ),
+                  ),
+                  PrimaryButton(
+                    key: Key('afterFarrowingWean-${breeding.id}'),
+                    label: context.t('recordWeaningButton'),
+                    onPressed: () => _recordWeaning(context),
                   ),
                 ],
               ],

@@ -43,13 +43,15 @@ import {
 import { useLanguage } from '../../hooks/useLanguage'
 import { useAuth } from '../../hooks/useAuth'
 import type { TranslationKey } from '../../lib/i18n/translations'
-import type { ArchiveReason, Boar, Breeding, HealthAssessment, Sow, VaccinationRecord } from '../../lib/types'
+import type { ArchiveReason, Boar, Breeding, HealthAssessment, LitterTakenTo, Sow, VaccinationRecord } from '../../lib/types'
 import { ARCHIVE_REASONS, ARCHIVE_REASON_KEY } from '../../lib/archiveReason'
 import { compareChronology } from '../../lib/cycles'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { IdTypeBadge } from '../../components/sows/IdentificationFields'
 import { useFlash } from '../../hooks/useFlash'
 import { useLiveRefresh } from '../../hooks/useLiveRefresh'
+import { litterEndDetails, litterEndSummaryKey } from '../../lib/litterEnd'
+import { LitterFixDialog } from '../../components/gestation/LitterFixDialog'
 
 // Cycle numbers: lib/cycles.ts compareChronology (when each cycle was entered,
 // breeding date as tie-breaker) — the same rule on every page. The list is
@@ -75,6 +77,10 @@ export function SowDetailsPage() {
 
   const [sow, setSow] = useState<Sow | null>(null)
   const [breedings, setBreedings] = useState<Breeding[]>([])
+  // Other sows' litters taken to her ("Got LW-21's piglets").
+  const [gotPiglets, setGotPiglets] = useState<Breeding[]>([])
+  // Fix litter record: which litter.
+  const [fixingLitter, setFixingLitter] = useState<Breeding | null>(null)
   const [boars, setBoars] = useState<Boar[]>([])
   const [assessments, setAssessments] = useState<HealthAssessment[]>([])
   // Her vaccination / medication / practice records (all cycles).
@@ -93,6 +99,9 @@ export function SowDetailsPage() {
     null,
   )
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(false)
+  // Archiving while she's nursing: what happened to her piglets (her litter
+  // ends with it). Sold / culled: "went with her" first.
+  const [archivePiglets, setArchivePiglets] = useState<LitterTakenTo | 'died' | null>(null)
   /** "Why is she leaving?" — Archive waits until one is picked. */
   const [archiveReason, setArchiveReason] = useState<ArchiveReason | null>(null)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
@@ -120,6 +129,7 @@ export function SowDetailsPage() {
       setPregnancyChecks((checkList ?? []).filter((c) => c.sowId === id))
       setSow(sowData)
       setBreedings(breedingList.filter((b) => b.sowId === id))
+      setGotPiglets(breedingList.filter((b) => b.litterTakenSowId === id && b.weanedOn))
       setAssessments(assessmentList.filter((a) => a.sowId === id))
       setBoars(boarList)
       setStatus('ready')
@@ -222,6 +232,16 @@ export function SowDetailsPage() {
     if (!sow || !archiveReason) return
     setBusy(true)
     try {
+      // Nursing: her litter ends first (today), with where the piglets went.
+      const nursing = breedings.find((b) => b.completed && b.farrowingDate && !b.weanedOn)
+      if (nursing && archivePiglets) {
+        await breedingApi.wean(nursing.id, {
+          weanedOn: getTodayString(),
+          reason: archivePiglets === 'died' ? 'died' : 'fostered',
+          takenTo: archivePiglets === 'died' ? null : archivePiglets,
+          why: archiveReason === 'died' ? 'sow-died' : null,
+        })
+      }
       await sowApi.update(sow.id, { archived: true, archiveReason })
       toast.success(t('sowArchivedToast', { tag: sow.tagId }))
       navigate('/sows')
@@ -349,6 +369,14 @@ export function SowDetailsPage() {
 
   return (
     <div className="min-h-full bg-neutral-50">
+      {fixingLitter && (
+        <LitterFixDialog
+          breeding={fixingLitter}
+          sowTag={sow.tagId}
+          onClose={() => setFixingLitter(null)}
+          onUpdated={(updated) => setBreedings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))}
+        />
+      )}
       {/* Header band */}
       <div className="border-b border-neutral-200 bg-white px-8 pb-6 pt-6">
         <button
@@ -683,22 +711,48 @@ export function SowDetailsPage() {
                               {breeding.mummified ?? 0}
                             </div>
                           </div>
-                          {/* How her litter ended: weaned, all died, or moved. */}
+                          {/* How her litter ended: weaned, all died, gone early (or, older, moved). */}
                           {breeding.weanedOn && (
                             <div data-testid={`litter-ended-${breeding.id}`}>
                               <div className="text-xs text-neutral-500">{t('litterEndedLabel')}</div>
                               <div className="text-sm font-semibold text-neutral-900">
-                                {t(
-                                  breeding.litterEndReason === 'died'
-                                    ? 'litterEndSummaryDied'
-                                    : breeding.litterEndReason === 'fostered'
-                                      ? 'litterEndSummaryFostered'
-                                      : 'litterEndSummaryWeaned',
-                                  { date: formatDisplayDate(breeding.weanedOn, language) },
-                                )}
+                                {t(litterEndSummaryKey(breeding.litterEndReason), {
+                                  date: formatDisplayDate(breeding.weanedOn, language),
+                                })}
                               </div>
+                              {litterEndDetails(breeding, t) && (
+                                <div className="text-xs text-neutral-500">{litterEndDetails(breeding, t)}</div>
+                              )}
+                              {/* Her latest litter, before she's bred again: fixable. */}
+                              {!sow.archived &&
+                                !breedings.some((b) => b.id !== breeding.id && b.breedingDate > (breeding.farrowingDate ?? '')) && (
+                                  <button
+                                    type="button"
+                                    data-testid={`litter-fix-link-${breeding.id}`}
+                                    onClick={() => setFixingLitter(breeding)}
+                                    className="mt-0.5 text-xs font-medium text-neutral-500 underline-offset-2 hover:text-emerald-700 hover:underline"
+                                  >
+                                    {t('litterFixLink')}
+                                  </button>
+                                )}
                             </div>
                           )}
+                          {/* Another sow's piglets taken to her during this litter. */}
+                          {gotPiglets
+                            .filter(
+                              (g) =>
+                                breeding.farrowingDate &&
+                                g.weanedOn! >= breeding.farrowingDate &&
+                                (!breeding.weanedOn || g.weanedOn! <= breeding.weanedOn),
+                            )
+                            .map((g) => (
+                              <div key={g.id} data-testid={`got-piglets-${g.id}`}>
+                                <div className="text-xs text-neutral-500">{t('litterHistGotLabel')}</div>
+                                <div className="text-sm font-semibold text-neutral-900">
+                                  {t('litterHistGot', { sow: g.sowNumber, date: formatDisplayDate(g.weanedOn!, language) })}
+                                </div>
+                              </div>
+                            ))}
                         </>
                       )}
                     </div>
@@ -950,10 +1004,14 @@ export function SowDetailsPage() {
           confirmLabel={t('archive')}
           confirmTestId="archive-confirm"
           busy={busy}
-          confirmDisabled={!archiveReason}
+          confirmDisabled={
+            !archiveReason ||
+            (breedings.some((b) => b.completed && b.farrowingDate && !b.weanedOn) && !archivePiglets)
+          }
           onCancel={() => {
             setShowArchiveConfirm(false)
             setArchiveReason(null)
+            setArchivePiglets(null)
           }}
           onConfirm={handleArchive}
         >
@@ -986,7 +1044,10 @@ export function SowDetailsPage() {
                 type="button"
                 data-testid={`archive-reason-${reason}`}
                 aria-pressed={archiveReason === reason}
-                onClick={() => setArchiveReason(reason)}
+                onClick={() => {
+                  setArchiveReason(reason)
+                  setArchivePiglets(reason === 'sold' || reason === 'culled' ? 'with-her' : null)
+                }}
                 className={`rounded-xl border px-3 py-2 text-sm font-medium transition-colors ${
                   archiveReason === reason
                     ? 'border-amber-500 bg-amber-50 text-amber-800'
@@ -997,6 +1058,50 @@ export function SowDetailsPage() {
               </button>
             ))}
           </div>
+          {/* Nursing: what happened to her piglets — her litter ends too. */}
+          {(() => {
+            const nursing = breedings.find((b) => b.completed && b.farrowingDate && !b.weanedOn)
+            if (!nursing || !archiveReason) return null
+            const options: { value: LitterTakenTo | 'died'; key: TranslationKey }[] = [
+              ...(archiveReason === 'sold' || archiveReason === 'culled'
+                ? [{ value: 'with-her' as const, key: 'litterTakenWithHer' as const }]
+                : []),
+              { value: 'bottle', key: 'litterTakenBottle' },
+              { value: 'sow', key: 'litterTakenSow' },
+              { value: 'farm', key: 'litterTakenFarm' },
+              { value: 'died', key: 'litterEndDied' },
+            ]
+            return (
+              <div data-testid="archive-piglets">
+                <p className="mb-1 mt-4 text-sm font-semibold text-neutral-800">{t('archivePigletsQuestion')}</p>
+                <p className="mb-2 text-xs text-neutral-500">
+                  {t('archiveNursingSub', {
+                    n: nursing.bornAlive ?? 0,
+                    day: Math.max(0, daysBetweenDates(nursing.farrowingDate!, today)),
+                  })}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {options.map((o) => (
+                    <button
+                      key={o.value}
+                      type="button"
+                      data-testid={`archive-piglets-${o.value}`}
+                      aria-pressed={archivePiglets === o.value}
+                      onClick={() => setArchivePiglets(o.value)}
+                      className={`rounded-xl border px-3 py-2 text-sm font-medium transition-colors ${
+                        archivePiglets === o.value
+                          ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                          : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
+                      }`}
+                    >
+                      {t(o.key)}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-2 text-xs text-neutral-500">{t('archiveLitterEnds')}</p>
+              </div>
+            )
+          })()}
         </ConfirmDialog>
       )}
 

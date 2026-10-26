@@ -327,6 +327,7 @@ NotifLook _baseLook(AppNotification n) {
     case AppNotificationType.taskDeletedByOwner:
     case AppNotificationType.taskUnassigned:
       return look(task.glyph, task.colour);
+    case AppNotificationType.litterEndRecorded:
     case AppNotificationType.farrowingRecorded:
     case AppNotificationType.farrowingRecordedByOwner:
       return look(pigGlyph(PigIconKind.sowWithPiglet), NotifColour.litter);

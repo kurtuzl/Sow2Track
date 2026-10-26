@@ -109,6 +109,12 @@ class Breeding {
     this.farrowingCaretakerName,
     this.weanedOn,
     this.litterEndReason,
+    this.weanedCount,
+    this.litterTakenTo,
+    this.litterTakenSowId,
+    this.litterTakenSowTag,
+    this.litterEndWhy,
+    this.litterEndNote,
     this.actualGestationDays,
     this.createdAt,
   });
@@ -159,8 +165,24 @@ class Breeding {
   /// = not yet. Weaning ends her After Farrowing stage. Same as Web.
   final String? weanedOn;
 
-  /// Why her litter ended that day: 'weaned', 'died' or 'fostered'.
+  /// Why her litter ended that day: 'weaned', 'died', 'gone' (all left her
+  /// early) or 'fostered' (older records, and archiving a nursing sow).
   final String? litterEndReason;
+
+  /// How many piglets were weaned (null = not said).
+  final int? weanedCount;
+
+  /// Taken from her: where the piglets went ('bottle' / 'sow' / 'farm' /
+  /// 'with-her'), the other sow (id + tag), and why ('no-milk' / 'sick' /
+  /// 'sow-died' / 'crushing'). Same as Web.
+  final String? litterTakenTo;
+  final String? litterTakenSowId;
+  final String? litterTakenSowTag;
+  final String? litterEndWhy;
+
+  /// What the farmer typed: the "Other" reason (all died) or what happened
+  /// (gone early). Same as Web.
+  final String? litterEndNote;
 
   /// Whole days from breedingDate to farrowingDate, computed by the backend.
   /// Null while not completed.
@@ -239,6 +261,12 @@ class Breeding {
         farrowingCaretakerName: json['farrowingCaretakerName'] as String?,
         weanedOn: json['weanedOn'] as String?,
         litterEndReason: json['litterEndReason'] as String?,
+        weanedCount: (json['weanedCount'] as num?)?.toInt(),
+        litterTakenTo: json['litterTakenTo'] as String?,
+        litterTakenSowId: json['litterTakenSowId'] as String?,
+        litterTakenSowTag: json['litterTakenSowTag'] as String?,
+        litterEndWhy: json['litterEndWhy'] as String?,
+        litterEndNote: json['litterEndNote'] as String?,
         actualGestationDays: (json['actualGestationDays'] as num?)?.toInt(),
         createdAt: json['createdAt'] is String
             ? DateTime.tryParse(json['createdAt'] as String)

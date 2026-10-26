@@ -18,11 +18,16 @@ import { AuthContext, type AuthContextValue } from '../../../context/auth-contex
 import { translations, formatTranslation, type TranslationKey } from '../../../lib/i18n/translations'
 import * as vaxApi from '../../../lib/api/vaccinationRecords'
 import * as tasksApi from '../../../lib/api/tasks'
+import * as breedingsApi from '../../../lib/api/breedings'
 import type { Breeding, Sow, VaccinationRecord } from '../../../lib/types'
 import { formatDate, formatShortDate, getTodayString } from '../../../lib/dates'
 import { addDaysToDate, SOW_AFTER_COLS, SOW_GESTATION_COLS } from '../../../lib/vaccinationTimeline'
 import { RECOMMENDED_SOW_SCHEDULE, RECOMMENDED_PIGLET_SCHEDULE } from '../../../lib/vaccinationRecommendations'
 
+vi.mock('../../../lib/api/breedings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../lib/api/breedings')>()
+  return { ...actual, breedingApi: { ...actual.breedingApi, wean: vi.fn() } }
+})
 vi.mock('../../../lib/api/tasks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../lib/api/tasks')>()
   return { ...actual, taskApi: { ...actual.taskApi, remove: vi.fn() } }
@@ -1614,7 +1619,7 @@ describe('VaccinationTab — an ended cycle and her last litter', () => {
     expect(screen.getByTestId('vax-sow-picker').textContent).toContain(translations.en.vaxPigletsNursing)
   })
 
-  it('Weaning: Mark done asks the day her piglets were weaned — any day after farrowing, even before its planned day', async () => {
+  it('Weaning: Mark done opens her litter window (Weaned picked) — how many is asked, and it saves her litter', async () => {
     const litter: Breeding = { ...BREEDING_FARROWED, sowId: 's1', sowNumber: 'S-001', farrowingDate: addDaysToDate(today(), -24), expectedFarrowingDate: addDaysToDate(today(), -24), bornAlive: 9 }
     vi.mocked(vaxApi.vaccinationRecordApi.list).mockResolvedValue([
       vaxRecord({ id: 'wean', sowId: 's1', breedingId: 'b2', type: 'sow', timingKey: '30d-af', category: 'practice', name: 'Weaning', scheduledDate: addDaysToDate(today(), 6) }),
@@ -1629,13 +1634,20 @@ describe('VaccinationTab — an ended cycle and her last litter', () => {
     expect(screen.getByTestId('vax-record-added-by').textContent).toBe(t('careAddedAuto'))
     expect(screen.getByTestId('vax-record-locked').textContent).toContain(t('weaningLocked'))
     expect(screen.queryByRole('button', { name: new RegExp(`^${t('delete')}$`) })).toBeNull()
+    vi.mocked(breedingsApi.breedingApi.wean).mockResolvedValue({ ...litter, weanedOn: today(), litterEndReason: 'weaned' })
     fireEvent.click(screen.getByTestId('vax-mark-done'))
-    expect(await screen.findByText(t('weaningWhenTitle'))).toBeTruthy()
-    expect(screen.getByText(t('weaningHint'))).toBeTruthy()
-    fireEvent.click(screen.getAllByRole('button', { name: t('recordWeaningButton') }).pop()!)
+    // The same window as her After Farrowing card, Weaned already picked.
+    expect(await screen.findByText(t('litterEndTitle', { sow: 'S-001' }))).toBeTruthy()
+    expect(screen.getByTestId(`after-farrowing-reason-${litter.id}-weaned`).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.change(screen.getByTestId(`after-farrowing-count-${litter.id}`), { target: { value: '8' } })
+    fireEvent.click(screen.getByTestId(`after-farrowing-wean-save-${litter.id}`))
     await waitFor(() =>
-      expect(vaxApi.vaccinationRecordApi.complete).toHaveBeenCalledWith('wean', { completedDate: today() }),
+      expect(breedingsApi.breedingApi.wean).toHaveBeenCalledWith(
+        litter.id,
+        expect.objectContaining({ weanedOn: today(), reason: 'weaned', weanedCount: 8 }),
+      ),
     )
+    expect(vaxApi.vaccinationRecordApi.complete).not.toHaveBeenCalled()
   })
 
   it("bred again while nursing: her litter's care (hers and the piglets') is listed on her current cycle, Flushing not needed", async () => {

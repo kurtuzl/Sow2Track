@@ -230,4 +230,30 @@ class MyHomeApi {
     }) as Map<String, dynamic>;
     return HealthAssessment.fromJson(data['assessment'] as Map<String, dynamic>);
   }
+
+  /// How her litter ended (weaned / all piglets died / taken from her) —
+  /// recorded by a caretaker; the Owner is told.
+  Future<void> recordWeaning(
+    String breedingId, {
+    required String weanedOn,
+    required String reason,
+    int? weanedCount,
+    String? takenTo,
+    String? takenSowId,
+    String? why,
+    String? note,
+  }) async {
+    await _client.post(
+      '/api/breedings/mine/$breedingId/wean',
+      body: {
+        'weanedOn': weanedOn,
+        'reason': reason,
+        'weanedCount': ?weanedCount,
+        'takenTo': ?takenTo,
+        'takenSowId': ?takenSowId,
+        'why': ?why,
+        'note': ?note,
+      },
+    );
+  }
 }

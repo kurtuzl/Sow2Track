@@ -75,6 +75,7 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
       case AppNotificationType.careOverdue:
         return '/tasks';
       case AppNotificationType.farrowingReminder:
+      case AppNotificationType.litterEndRecorded:
       case AppNotificationType.farrowingRecorded:
         return notification.sowId != null ? '/sow/${notification.sowId}' : '/';
       case AppNotificationType.sowAttention:
@@ -380,6 +381,8 @@ class _NotificationRow extends StatelessWidget {
         return context.t('taskCompletedLabel');
       case AppNotificationType.taskNoteAdded:
         return context.t('taskNoteAddedLabel');
+      case AppNotificationType.litterEndRecorded:
+        return context.t('litterEndRecordedLabel');
       case AppNotificationType.farrowingRecorded:
         return context.t('farrowingRecordedLabel');
       case AppNotificationType.taskReopened:
@@ -581,6 +584,22 @@ class _NotificationRow extends StatelessWidget {
           'task': notification.taskTitle ?? '',
           'note': notification.note ?? '',
         });
+      case AppNotificationType.litterEndRecorded:
+        return context.t(
+          notification.data['sowDied'] == true
+              ? 'notifLitterEndSowDiedBody'
+              : notification.data['reason'] == 'died'
+              ? 'notifLitterEndDiedBody'
+              : notification.data['reason'] == 'fostered'
+              ? 'notifLitterEndTakenBody'
+              : notification.data['reason'] == 'gone'
+              ? 'notifLitterEndGoneBody'
+              : 'notifLitterEndWeanedBody',
+          {
+            'name': notification.caretakerName ?? '',
+            'sow': notification.sowNumber ?? '',
+          },
+        );
       case AppNotificationType.farrowingRecorded:
         return context.t('notifFarrowingRecordedBody', {
           'name': notification.caretakerName ?? '',

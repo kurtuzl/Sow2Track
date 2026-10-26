@@ -1495,6 +1495,51 @@ test("recordWeaning — all piglets died: saved as 'died', and the Weaning plan 
   assert.equal(tx.some((c) => /UPDATE vaccination_records/.test(c.sql)), false);
 });
 
+test("recordWeaning — gone early → Other: saved as 'gone' with the typed note, and the Weaning plan goes", async () => {
+  queuePool([{ rows: [FARROWED_ROW] }, { rows: [] }]);
+  const tx = queueTransaction([{}, { rows: [{ ...FARROWED_ROW, weaned_on: "2026-10-03", litter_end_reason: "gone" }] }, {}, {}]);
+  const res = makeRes();
+  await recordWeaning(
+    {
+      ...REQ,
+      params: { id: "b1" },
+      body: { weanedOn: "2026-10-03", reason: "gone", why: "other", note: "  Sold for lechon  " },
+      userProfile: { displayName: "Kurt" },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 200);
+  const params = tx.find((c) => /UPDATE breedings SET weaned_on/.test(c.sql)).params;
+  assert.equal(params[2], "gone");
+  assert.equal(params[7], "other");
+  assert.equal(params[8], "Sold for lechon");
+  assert.ok(tx.some((c) => /DELETE FROM vaccination_records/.test(c.sql)), "Weaning plan removed");
+});
+
+test("recordWeaning — all died: why is one of its own reasons; the note is kept only for other", async () => {
+  const refused = makeRes();
+  queuePool([{ rows: [FARROWED_ROW] }]);
+  await recordWeaning({ ...REQ, params: { id: "b1" }, body: { weanedOn: "2026-10-03", reason: "died", why: "no-milk" } }, refused);
+  assert.equal(refused.statusCode, 400);
+
+  queuePool([{ rows: [FARROWED_ROW] }, { rows: [] }]);
+  const tx = queueTransaction([{}, { rows: [{ ...FARROWED_ROW, weaned_on: "2026-10-03", litter_end_reason: "died" }] }, {}, {}]);
+  const res = makeRes();
+  await recordWeaning(
+    {
+      ...REQ,
+      params: { id: "b1" },
+      body: { weanedOn: "2026-10-03", reason: "died", why: "weak", note: "ignored" },
+      userProfile: { displayName: "Kurt" },
+    },
+    res
+  );
+  assert.equal(res.statusCode, 200);
+  const params = tx.find((c) => /UPDATE breedings SET weaned_on/.test(c.sql)).params;
+  assert.equal(params[7], "weak");
+  assert.equal(params[8], null);
+});
+
 test("recordWeaning — an unknown reason is refused", async () => {
   const res = makeRes();
   await recordWeaning({ ...REQ, params: { id: "b1" }, body: { weanedOn: "2026-10-03", reason: "sold" } }, res);

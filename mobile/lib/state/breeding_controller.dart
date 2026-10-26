@@ -241,11 +241,37 @@ class BreedingController extends ChangeNotifier {
   }
 
   /// Her litter's weaning (Breed Sow's "Record weaning"): she can be bred.
+  /// [onSaved] runs once the server has it; with [keepFor], the list still
+  /// shows her that long (her card says "✓ Weaned") before she leaves it.
   Future<void> recordWeaning(
     String id,
     String weanedOn, {
     String reason = 'weaned',
-  }) => _mutate(() async => breedingApi.wean(id, weanedOn, reason: reason));
+    int? weanedCount,
+    String? takenTo,
+    String? takenSowId,
+    String? why,
+    String? note,
+    VoidCallback? onSaved,
+    Duration? keepFor,
+  }) => _mutate(() async {
+    await breedingApi.wean(
+      id,
+      weanedOn,
+      reason: reason,
+      weanedCount: weanedCount,
+      takenTo: takenTo,
+      takenSowId: takenSowId,
+      why: why,
+      note: note,
+    );
+    onSaved?.call();
+    if (keepFor != null) await Future<void>.delayed(keepFor);
+  });
+
+  /// Remove her litter's end (a mistake): nursing again, Weaning plan back.
+  Future<void> clearWeaning(String id) =>
+      _mutate(() async => breedingApi.clearWean(id));
 
   Future<void> confirmPregnancy(String id) =>
       _mutate(() async => breedingApi.confirmPregnancy(id));
@@ -340,9 +366,17 @@ class BreedingController extends ChangeNotifier {
   Future<void> setFarrowingHandler(String id, String? caretakerId) =>
       _mutate(() => breedingApi.setFarrowingHandler(id, caretakerId));
 
-  Future<void> removeFarrowing(String id, {String outcome = 'still-pregnant', String? lostDate}) async {
+  Future<void> removeFarrowing(
+    String id, {
+    String outcome = 'still-pregnant',
+    String? lostDate,
+  }) async {
     await _mutate(() async {
-      await breedingApi.deleteFarrowingRecord(id, outcome: outcome, lostDate: lostDate);
+      await breedingApi.deleteFarrowingRecord(
+        id,
+        outcome: outcome,
+        lostDate: lostDate,
+      );
     });
     await onFarrowingSynced?.call();
   }

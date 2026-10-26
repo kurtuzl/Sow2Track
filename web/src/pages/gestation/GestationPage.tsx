@@ -17,10 +17,12 @@ import { sowLifecycleOf } from '../../lib/vaccinationTimeline'
 import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
 import { UsePreviousPlanModal } from '../../components/gestation/UsePreviousPlanModal'
 import { PregnancyLostModal } from '../../components/gestation/PregnancyLostModal'
-import { breedingApi, type NotPregnantReason, type RebreedInput } from '../../lib/api/breedings'
+import { breedingApi, type LitterEndInput, type NotPregnantReason, type RebreedInput } from '../../lib/api/breedings'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
+import { heatAfterLitter } from '../../lib/litterEnd'
 import {
   addDaysToDate,
+  daysBetween,
   farrowingDayPlanOf,
   PEN_CLEANING,
   PEN_TRANSFER,
@@ -33,11 +35,11 @@ import { boarApi } from '../../lib/api/boars'
 import { daysUntilFarrowing, gestationDay } from '../../lib/gestation'
 import { formatDisplayDate, formatTimeString12h, getTodayString } from '../../lib/dates'
 import { attemptChecks, checkRowsOf, checkStatusOf, recordBlockOf } from '../../lib/pregnancyCheck'
-import { flashElement } from '../../lib/flash'
+import { FLASH_MS, flashElement } from '../../lib/flash'
 import { sowCard, useFlash } from '../../hooks/useFlash'
 import { TaskBanner } from '../../components/ui/TaskBanner'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Boar, Breeding, Caretaker, LitterEndReason, LostReason, PreviousPlan, PreviousPlanItem, Sow, Task, VaccinationRecord } from '../../lib/types'
+import type { Boar, Breeding, Caretaker, LostReason, PreviousPlan, PreviousPlanItem, Sow, Task, VaccinationRecord } from '../../lib/types'
 import { FarrowingHandlerLine } from '../../components/gestation/FarrowingHandlerLine'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { taskApi } from '../../lib/api/tasks'
@@ -86,6 +88,8 @@ export function GestationPage() {
   const [errorMessage, setErrorMessage] = useState('')
 
   const [createOpen, setCreateOpen] = useState(false)
+  // "Breed her" (after her piglets were recorded): the form opens with her picked.
+  const [breedFor, setBreedFor] = useState<string | null>(null)
   const location = useLocation()
   // Opened from a caretaker's details: back reopens them on that task.
   const backToCaretaker = (location.state as { backToCaretaker?: BackToCaretaker } | null)?.backToCaretaker ?? null
@@ -458,21 +462,51 @@ export function GestationPage() {
     navigate('/care', { state: { vaxSowId: sowId, focusSow: true, backView: shownView } })
   }
 
-  async function handleWean(breeding: Breeding, weanedOn: string, reason: LitterEndReason = 'weaned') {
+  async function handleWean(breeding: Breeding, input: LitterEndInput) {
     setBusyId(breeding.id)
+    let updated: Breeding
     try {
-      const updated = await breedingApi.wean(breeding.id, weanedOn, reason)
-      setBreedings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
-      // Her Weaning plan is done; her litter's leftovers have ended.
-      loadVaccinationRecords()
-      toast.success(t(reason === 'weaned' ? 'weaningRecorded' : 'litterEndRecorded'))
-      return true
+      updated = await breedingApi.wean(breeding.id, input)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotRecordWeaning'))
+      setBusyId(null)
       return false
-    } finally {
+    }
+    // Her Weaning plan is done; her litter's leftovers have ended.
+    loadVaccinationRecords()
+    // Her card says "✓ Weaned" for a moment (still disabled), then fades out
+    // of After Farrowing — she's Open now.
+    flash(sowCard(breeding.sowId), t('flashWeaned'))
+    let left = false
+    const leave = () => {
+      if (left) return
+      left = true
+      clearTimeout(timer)
+      setBreedings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
       setBusyId(null)
     }
+    const timer = setTimeout(() => {
+      document.querySelector(sowCard(breeding.sowId))?.classList.add('transition-opacity', 'duration-300', 'opacity-0')
+      setTimeout(leave, 300)
+    }, FLASH_MS)
+    const tag = afterFarrowing.find((a) => a.breeding.id === breeding.id)?.sow.tagId ?? breeding.sowNumber
+    const heat = heatAfterLitter(
+      input.weanedOn,
+      Math.max(0, daysBetween(breeding.farrowingDate!, input.weanedOn)),
+      (iso) => formatDisplayDate(iso, language).replace(/,? \d{4}$/, ''),
+    )
+    const heatLine = heat.soon ? t('litterHeatLine', { date: heat.date }) : t('litterHeatSecondLine', { date: heat.date })
+    toast.success(`${t('litterSavedFor', { sow: tag })} ${heatLine}`, {
+      action: {
+        label: t('litterBreedHer'),
+        onClick: () => {
+          leave()
+          setBreedFor(breeding.sowId)
+          setCreateOpen(true)
+        },
+      },
+    })
+    return true
   }
 
   const counts = useMemo(() => {
@@ -943,7 +977,7 @@ export function GestationPage() {
                         records={vaccinationRecords}
                         breedings={breedings}
                         busy={busyId === breeding.id}
-                        onRecordWeaning={(date, reason) => handleWean(breeding, date, reason)}
+                        onRecordWeaning={(input) => handleWean(breeding, input)}
                         onOpenCare={() => openCareFor(sow.id)}
                       />
                     ))}
@@ -1130,8 +1164,13 @@ export function GestationPage() {
       </div>
 
       <BreedingFormModal
+        key={breedFor ?? 'new'}
+        initialSowId={breedFor ?? undefined}
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          setCreateOpen(false)
+          setBreedFor(null)
+        }}
         availableSows={availableSows}
         availableBoars={availableBoars}
         onCreated={handleCreated}

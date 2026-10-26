@@ -5,18 +5,18 @@ import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { TextArea } from '../ui/TextArea'
 import { DateField } from '../ui/DateField'
-import { breedingApi } from '../../lib/api/breedings'
+import { breedingApi, type LitterEndInput } from '../../lib/api/breedings'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
-import { addDaysToDate, daysBetween } from '../../lib/vaccinationTimeline'
+import { daysBetween } from '../../lib/vaccinationTimeline'
 import { DEFAULT_GESTATION_DAYS, expectedFarrowingDate, lastFarrowingOf } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Boar, Breeding, LitterEndReason, Sow } from '../../lib/types'
-import { LitterEndChoice } from './LitterEndChoice'
-import { litterEndButtonKey } from '../../lib/litterEnd'
+import type { Boar, Breeding, Sow } from '../../lib/types'
+import { LitterEndWindow } from './LitterEndWindow'
 import { FieldError, FieldNote, StillNeeded } from '../ui/FormNotes'
 import { REQUIRED_MARK, selectClass } from '../../lib/formStyles'
 import { useFormCheck } from '../../hooks/useFormCheck'
 import { breedBlockOf } from '../../lib/litterCare'
+import { heatAfterLitter } from '../../lib/litterEnd'
 
 interface BreedingFormModalProps {
   open: boolean
@@ -30,6 +30,9 @@ interface BreedingFormModalProps {
   breedings?: Breeding[]
   /** Her litter's weaning recorded here (the farrowed breeding, updated). */
   onBreedingUpdated?: (breeding: Breeding) => void
+  /** Opens with this sow already picked ("Breed her" after her piglets were
+   *  recorded). The page remounts the form (key) to apply it. */
+  initialSowId?: string
 }
 
 export function BreedingFormModal({
@@ -40,20 +43,20 @@ export function BreedingFormModal({
   onCreated,
   breedings = [],
   onBreedingUpdated,
+  initialSowId,
 }: BreedingFormModalProps) {
   const { t, language } = useLanguage()
   const sowSelectId = useId()
   const boarSelectId = useId()
 
-  const [sowId, setSowId] = useState('')
+  const [sowId, setSowId] = useState(initialSowId ?? '')
   const [breedingDate, setBreedingDate] = useState(getTodayString())
   const [boarId, setBoarId] = useState('')
   const [notes, setNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  // "Record weaning" (her piglets still nursing): the day, and saving.
-  const [weanedOn, setWeanedOn] = useState(getTodayString())
+  // "Record how her litter ended" (her piglets still nursing): the window, and saving.
+  const [litterWindow, setLitterWindow] = useState(false)
   const [weaning, setWeaning] = useState(false)
-  const [reason, setReason] = useState<LitterEndReason>('weaned')
 
   const today = getTodayString()
   const pickedSow = availableSows.find((s) => s.id === sowId)
@@ -70,6 +73,23 @@ export function BreedingFormModal({
         .sort((x, y) => (x.farrowingDate! < y.farrowingDate! ? 1 : -1))[0]
     : undefined
   const weanedOnDate = weanedLitter?.weanedOn ?? null
+  // Her heat after her piglets were done (weaned / all died / gone — or, 0
+  // born alive, the day she farrowed), until she's bred again: nursed 21+
+  // days → her heat comes 4–7 days after; less → bred at her first heat she
+  // may give a smaller litter, many farmers wait for her second (a warning
+  // only).
+  const litterEndedOn =
+    weanedLitter?.weanedOn ?? (weanedLitter?.bornAlive === 0 ? weanedLitter.farrowingDate! : null)
+  const nursedDays =
+    litterEndedOn && weanedLitter?.farrowingDate ? Math.max(0, daysBetween(weanedLitter.farrowingDate, litterEndedOn)) : null
+  const bredSince =
+    nursedDays !== null &&
+    breedings.some((b) => b.sowId === weanedLitter!.sowId && b.breedingDate > weanedLitter!.farrowingDate!)
+  const heat =
+    nursedDays !== null && !bredSince
+      ? heatAfterLitter(litterEndedOn!, nursedDays, (iso) => formatDisplayDate(iso, language).replace(/,? \d{4}$/, ''))
+      : null
+  const shortNursing = heat !== null && !heat.soon
   // The earliest breeding date: after her farrowing, and on or after her weaning.
   const minBreedDate = [canBreedFrom, weanedOnDate].filter(Boolean).sort().pop() ?? undefined
   /** The note under Breeding Date: a date too early (the only hard rule), or
@@ -112,22 +132,23 @@ export function BreedingFormModal({
   // (e.g. she farrowed today — no date can be right yet).
   function pickSow(id: string) {
     setSowId(id)
-    setWeanedOn(today)
     const last = id ? lastFarrowingOf(breedings, id) : null
     if (last && breedingDate && breedingDate <= last) setBreedingDate('')
   }
 
-  async function recordWeaning() {
-    if (!litter || !weanedOn) return
+  async function recordWeaning(input: LitterEndInput) {
+    if (!litter) return false
     setWeaning(true)
     try {
-      const updated = await breedingApi.wean(litter.id, weanedOn, reason)
-      toast.success(t(reason === 'weaned' ? 'weaningRecorded' : 'litterEndRecorded'))
+      const updated = await breedingApi.wean(litter.id, input)
+      toast.success(t('litterEndRecorded'))
       onBreedingUpdated?.(updated)
       // Bred on or after her weaning.
-      if (breedingDate && breedingDate < weanedOn) setBreedingDate(weanedOn)
+      if (breedingDate && breedingDate < input.weanedOn) setBreedingDate(input.weanedOn)
+      return true
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotRecordWeaning'))
+      return false
     } finally {
       setWeaning(false)
     }
@@ -146,7 +167,7 @@ export function BreedingFormModal({
     setBreedingDate(getTodayString())
     setBoarId('')
     setNotes('')
-    setWeanedOn(getTodayString())
+    setLitterWindow(false)
   }
 
   function handleClose() {
@@ -249,36 +270,30 @@ export function BreedingFormModal({
                 <p>{t('breedOnlyAfterWeaning')}</p>
               </div>
             </div>
-            {litter.farrowingDate < today && (
-              <div
-                data-testid="breed-weaning-record"
-                className="space-y-2 rounded-lg border border-neutral-200 bg-white px-3 py-3 text-neutral-700"
+            {/* Her litter ended already (weaned, died, taken from her)? Record it here. */}
+            <div
+              data-testid="breed-weaning-record"
+              className="space-y-2 rounded-lg border border-neutral-200 bg-white px-3 py-3 text-neutral-700"
+            >
+              <p className="text-xs">{t('breedRecordWeaningIfDone')}</p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setLitterWindow(true)}
+                loading={weaning}
+                data-testid="breed-record-weaning"
               >
-                <p className="text-xs">{t('breedRecordWeaningIfDone')}</p>
-                <LitterEndChoice value={reason} onChange={setReason} testId="breed-litter-reason" />
-                <div className="flex flex-wrap items-end gap-2">
-                  <div className="min-w-[180px] flex-1">
-                    <DateField
-                      label={t('litterEndDateLabel')}
-                      required
-                      value={weanedOn}
-                      onChange={setWeanedOn}
-                      maxDate={today}
-                      minDate={addDaysToDate(litter.farrowingDate, 1)}
-                    />
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => void recordWeaning()}
-                    loading={weaning}
-                    disabled={!weanedOn}
-                    data-testid="breed-record-weaning"
-                  >
-                    {t(litterEndButtonKey(reason))}
-                  </Button>
-                </div>
-              </div>
+                {t('breedRecordLitterEnd')}
+              </Button>
+            </div>
+            {litterWindow && (
+              <LitterEndWindow
+                breeding={litter}
+                sowTag={pickedSow.tagId}
+                busy={weaning}
+                onClose={() => setLitterWindow(false)}
+                onSave={recordWeaning}
+              />
             )}
           </div>
         ) : canBreedFrom && canBreedFrom > today ? (
@@ -309,6 +324,24 @@ export function BreedingFormModal({
         {dateNote && (
           <FieldNote tone={dateTooEarly ? 'error' : 'info'} testId="breeding-date-note">
             {dateNote}
+          </FieldNote>
+        )}
+        {shortNursing && !block && (
+          <FieldNote tone="tip" testId="breed-short-nursing">
+            <b className="font-semibold">
+              {nursedDays === 0
+                ? t('breedShortNursingZero')
+                : nursedDays === 1
+                  ? t('breedShortNursingOne')
+                  : t('breedShortNursing', { n: nursedDays! })}
+            </b>
+            <br />
+            {t('breedHeatSecond')}
+          </FieldNote>
+        )}
+        {heat?.soon && !block && (
+          <FieldNote tone="tip" testId="breed-heat-soon">
+            {t('breedHeatSoon')}
           </FieldNote>
         )}
         {block?.reason === 'BEFORE_WEANING' && weanedOnDate && (

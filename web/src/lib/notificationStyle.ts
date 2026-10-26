@@ -171,6 +171,7 @@ function baseStyle(notification: AppNotification): {
     case 'taskDeleted':
       return { ...task, urgency: null }
     case 'farrowingRecorded':
+    case 'litterEndRecorded':
       return { Icon: SowWithPigletIcon, colour: 'litter', urgency: null }
     case 'healthAssessmentCreated':
     case 'healthAssessmentUpdated':

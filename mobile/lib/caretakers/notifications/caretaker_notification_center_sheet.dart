@@ -209,6 +209,7 @@ class _CaretakerNotificationCenterSheetState
       case AppNotificationType.caretakerLeaveRequested:
       case AppNotificationType.taskCompleted:
       case AppNotificationType.taskNoteAdded:
+      case AppNotificationType.litterEndRecorded:
       case AppNotificationType.farrowingRecorded:
       case AppNotificationType.taskReopened:
       case AppNotificationType.taskCreated:
@@ -443,6 +444,7 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.caretakerLeaveRequested:
       case AppNotificationType.taskCompleted:
       case AppNotificationType.taskNoteAdded:
+      case AppNotificationType.litterEndRecorded:
       case AppNotificationType.farrowingRecorded:
       case AppNotificationType.taskReopened:
       case AppNotificationType.taskCreated:
@@ -712,6 +714,7 @@ class _NotificationRow extends StatelessWidget {
       case AppNotificationType.caretakerLeaveRequested:
       case AppNotificationType.taskCompleted:
       case AppNotificationType.taskNoteAdded:
+      case AppNotificationType.litterEndRecorded:
       case AppNotificationType.farrowingRecorded:
       case AppNotificationType.taskReopened:
       case AppNotificationType.taskCreated:

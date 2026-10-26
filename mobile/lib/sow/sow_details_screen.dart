@@ -36,6 +36,8 @@ import '../breeding/sheets/farrowing_result_sheet.dart';
 import '../shared/widgets/lucide_icons.dart';
 import 'widgets/identification_fields.dart';
 import '../shared/widgets/highlight_frame.dart';
+import '../home/widgets/litter_fix_sheet.dart';
+import 'widgets/archive_piglets_sheet.dart';
 
 /// Sow Details — Figma `pages/SowDetails.tsx`. Sow Information + Reproductive
 /// History, with Edit / Archive / Restore / Delete (Owner-only).
@@ -166,7 +168,39 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
     // "Why is she leaving?" — Archive waits for an answer.
     final reason = await showArchiveSowDialog(context, warning: warning);
     if (reason == null || !mounted) return;
+    // Nursing: what happened to her piglets — her litter ends first (today).
+    final nursing = context
+        .read<BreedingController>()
+        .breedings
+        .where(
+          (b) =>
+              b.sowId == sow.id &&
+              b.completed &&
+              b.farrowingDate != null &&
+              (b.weanedOn ?? '').isEmpty,
+        )
+        .firstOrNull;
+    String? piglets;
+    if (nursing != null) {
+      piglets = await showArchivePigletsSheet(
+        context,
+        reason: reason,
+        piglets: nursing.bornAlive ?? 0,
+        day: vaxDaysBetween(nursing.farrowingDate!, todayString()).clamp(0, 999),
+      );
+      if (piglets == null || !mounted) return;
+    }
     try {
+      if (nursing != null && piglets != null) {
+        await context.read<BreedingController>().recordWeaning(
+          nursing.id,
+          todayString(),
+          reason: piglets == 'died' ? 'died' : 'fostered',
+          takenTo: piglets == 'died' ? null : piglets,
+          why: reason == 'died' ? 'sow-died' : null,
+        );
+        if (!mounted) return;
+      }
       await context.read<SowController>().archiveSow(sow.id, reason: reason);
       if (!mounted) return;
       showSnack(context, context.tRead('sowArchivedToast', {'tag': sow.tagId}));
@@ -439,6 +473,13 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
                         ReproductiveHistory(
                           onEditFarrowing: (b) =>
                               openFarrowingResultSheet(context, b, edit: true),
+                          onFixLitter: isOwner && !sow.archived
+                              ? (b) => openLitterFixSheet(
+                                  context,
+                                  breeding: b,
+                                  sowTag: sow.tagId,
+                                )
+                              : null,
                           onDeleteCycle: isOwner
                               ? (b, n) => _deleteCycle(b, n, care)
                               : null,

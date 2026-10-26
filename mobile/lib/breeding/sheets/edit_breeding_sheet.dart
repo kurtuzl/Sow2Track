@@ -10,8 +10,6 @@ import '../../models/breeding.dart';
 import '../../models/vaccination_record.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/date_field.dart';
-import '../../shared/widgets/form_notes.dart';
-import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/boar_controller.dart';
 import '../../state/breeding_controller.dart';
@@ -23,17 +21,16 @@ import '../../state/pregnancy_check_controller.dart';
 import '../../state/health_assessment_controller.dart';
 import '../../models/health_assessment.dart';
 import '../../state/vaccination_controller.dart';
+import '../widgets/breeding_form_parts.dart';
 import '../widgets/edit_consequences_notes.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import '../../shared/widgets/highlight_frame.dart';
-
-const _standardGestationDays = 114;
 
 /// Figma `modals/EditBreedingModal.tsx` → `PATCH /api/breedings/:id`.
 Future<void> openEditBreedingSheet(BuildContext context, Breeding breeding) {
   return showAppBottomSheet<void>(
     context,
-    title: context.tRead('editBreedingTitle'),
+    title: context.tRead('editBreedingOf', {'sow': breeding.sowNumber}),
     child: _EditBreedingForm(breeding: breeding),
   );
 }
@@ -90,6 +87,17 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
         _breedingDate.compareTo(from) < 0;
   }
 
+  /// Her due date for the picked date (the fixed gestation days).
+  String? get _dueDate {
+    final d = parseDate(_breedingDate);
+    if (d == null) return null;
+    return dateString(DateTime(d.year, d.month, d.day + _gestationDays));
+  }
+
+  /// "Mar 19" — a date without its year.
+  String _short(BuildContext context, String iso) =>
+      context.fmtDate(iso).replaceFirst(RegExp(r',? \d{4}$'), '');
+
   String? _minDate(BuildContext context) {
     final from = _canBreedFrom(context);
     final prev = _previousAttemptDate;
@@ -128,7 +136,8 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
 
   /// What a corrected date changes (null when nothing does).
   BreedingEditPreview? _preview(BuildContext context, {bool listen = true}) {
-    if (_breedingDate == widget.breeding.breedingDate || _dateTooEarly(context)) {
+    if (_breedingDate == widget.breeding.breedingDate ||
+        _dateTooEarly(context)) {
       return null;
     }
     final vax = listen
@@ -193,7 +202,9 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
         context,
         movedSnack(context, moved) ?? context.tRead('breedingUpdatedMessage'),
       );
-      JustDone.mark([JustDone.sow(widget.breeding.sowId)], context.tRead('flashUpdated'));
+      JustDone.mark([
+        JustDone.sow(widget.breeding.sowId),
+      ], context.tRead('flashUpdated'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -228,76 +239,50 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Label(context.t('sowLabel')),
-          const SizedBox(height: 6),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              color: AppColors.neutral50,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.neutral200),
+          if (widget.breeding.breed.isNotEmpty) ...[
+            BreedingSubtitle(widget.breeding.breed),
+            const SizedBox(height: 12),
+          ],
+          // From when she can be bred — one blue line up front.
+          if (_canBreedFrom(context) != null) ...[
+            BreedingInfoLine(
+              key: const Key('editBreedingDateNote'),
+              context.t('farrowedCanBreedLine', {
+                'date': context.fmtDate(_otherLastFarrowing(context)),
+                'from': _short(context, _canBreedFrom(context)!),
+              }),
             ),
-            child: Text(
-              '${widget.breeding.sowNumber} - ${widget.breeding.breed}',
-              style: const TextStyle(color: AppColors.neutral700),
-            ),
-          ),
-          const SizedBox(height: 16),
+            const SizedBox(height: 14),
+          ],
           DateField(
-            label: context.t('breedingDate'),
+            label: context.t('bredOnField'),
             value: _breedingDate,
             enabled: !_saving,
             minDate: _minDate(context),
             maxDate: _latestBreedingDate,
             onChanged: (v) => setState(() => _breedingDate = v),
           ),
+          // Too early: red, and Save waits. Otherwise her due date (the
+          // 114 days are fixed).
+          if (_dateTooEarly(context))
+            BreedingDateNote(
+              context.t('breedTooEarlyLine', {
+                'from': _short(context, _canBreedFrom(context)!),
+              }),
+              tone: BreedingNoteTone.error,
+            )
+          else if (_dueDate != null)
+            BreedingDateNote(
+              context.t('dueWithDays', {
+                'date': context.fmtDate(_dueDate),
+                'n': _gestationDays,
+              }),
+              tone: BreedingNoteTone.muted,
+            ),
           // What a corrected date changes — before saving.
           BreedingEditNotes(preview: _preview(context)),
-          // Why the date can't go earlier — said up front (red if it does).
-          if (_canBreedFrom(context) != null) ...[
-            const SizedBox(height: 8),
-            FieldNote(
-              key: const Key('editBreedingDateNote'),
-              tone: _dateTooEarly(context) ? NoteTone.error : NoteTone.info,
-              text: context.t('canBreedFrom', {
-                'sow': widget.breeding.sowNumber,
-                'date': context.fmtDate(_otherLastFarrowing(context)),
-                'from': context.fmtDate(_canBreedFrom(context)),
-              }),
-            ),
-          ],
-          const SizedBox(height: 16),
-          _Label(context.t('gestationDaysLabel')),
-          const SizedBox(height: 6),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            decoration: BoxDecoration(
-              color: AppColors.neutral50,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.neutral200),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '$_gestationDays days',
-                  style: const TextStyle(color: AppColors.neutral700),
-                ),
-                if (_gestationDays == _standardGestationDays)
-                  Text(
-                    context.t('standard'),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.neutral500,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          _Label(context.t('selectBoar')),
+          const SizedBox(height: 14),
+          _Label(context.t('boar')),
           const SizedBox(height: 6),
           if (options.isEmpty)
             Container(
@@ -330,22 +315,23 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
               ],
               onChanged: _saving ? null : (v) => setState(() => _boarId = v),
             ),
-          const SizedBox(height: 16),
-          _Label(context.t('notes')),
+          const SizedBox(height: 14),
+          _Label('${context.t('notes')} (${context.t('optional')})'),
           const SizedBox(height: 6),
           TextFormField(
             controller: _notes,
             enabled: !_saving,
-            maxLines: 3,
+            maxLines: 2,
             decoration: InputDecoration(
               hintText: context.t('notesPlaceholder'),
             ),
           ),
-          const SizedBox(height: 24),
-          PrimaryButton(
-            label: context.t('updateBreeding'),
-            loading: _saving,
-            onPressed:
+          const SizedBox(height: 18),
+          BreedingButtons(
+            saveLabel: context.t('saveChanges'),
+            saving: _saving,
+            onCancel: () => Navigator.of(context).pop(),
+            onSave:
                 options.isEmpty ||
                     _dateTooEarly(context) ||
                     _preview(context)?.block != null

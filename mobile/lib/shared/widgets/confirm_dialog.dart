@@ -18,6 +18,7 @@ Future<bool> showConfirmDialog(
   required String confirmLabel,
   required Color confirmColor,
   Widget? extra,
+  String? cancelLabel,
 }) async {
   final result = await showDialog<bool>(
     context: context,
@@ -79,7 +80,7 @@ Future<bool> showConfirmDialog(
                 Expanded(
                   child: OutlinedButton(
                     onPressed: () => Navigator.pop(dialogContext, false),
-                    child: const Text('Cancel'),
+                    child: Text(cancelLabel ?? 'Cancel'),
                   ),
                 ),
                 const SizedBox(width: 12),

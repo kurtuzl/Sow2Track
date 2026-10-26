@@ -1,15 +1,13 @@
 import { useState } from 'react'
 import { User } from 'lucide-react'
-import type { Breeding, LitterEndReason, VaccinationRecord } from '../../lib/types'
-import { LitterEndChoice } from './LitterEndChoice'
-import { litterEndButtonKey } from '../../lib/litterEnd'
+import type { Breeding, VaccinationRecord } from '../../lib/types'
+import type { LitterEndInput } from '../../lib/api/breedings'
+import { LitterEndWindow } from './LitterEndWindow'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
 import { addDaysToDate, daysBetween, PLANNED_WEANING_DAYS } from '../../lib/vaccinationTimeline'
 import { CareRow } from './CareRow'
 import { useLanguage } from '../../hooks/useLanguage'
 import { SowWithPigletIcon } from '../icons/PigIcons'
-import { Modal, ModalFooter } from '../ui/Modal'
-import { DateField } from '../ui/DateField'
 import { Button } from '../ui/Button'
 
 interface Props {
@@ -23,8 +21,8 @@ interface Props {
   records: VaccinationRecord[]
   breedings: Breeding[]
   busy: boolean
-  /** Her litter ended that day — weaned, died or moved. */
-  onRecordWeaning: (weanedOn: string, reason: LitterEndReason) => Promise<boolean>
+  /** Her litter ended that day — weaned, all died or gone early. */
+  onRecordWeaning: (input: LitterEndInput) => Promise<boolean>
   /** Opens her care (Vaccination & Care, After Farrowing / Piglets). */
   onOpenCare: () => void
 }
@@ -62,17 +60,9 @@ export function AfterFarrowingCard({
   const daysToWeaning = daysBetween(today, weaning)
   const tone = TONE[daysToWeaning < 0 ? 'late' : daysToWeaning === 0 ? 'today' : 'onTrack']
   const progress = Math.min(100, Math.round((day / total) * 100))
-  // Born today: piglets can't be weaned on the day they're born.
-  const bornToday = farrowed >= today
 
   const [asking, setAsking] = useState(false)
-  const [weanedOn, setWeanedOn] = useState(today)
-  const [reason, setReason] = useState<LitterEndReason>('weaned')
-  const askWeaning = () => {
-    setWeanedOn(today)
-    setReason('weaned')
-    setAsking(true)
-  }
+  const askWeaning = () => setAsking(true)
 
   return (
     <div
@@ -145,61 +135,37 @@ export function AfterFarrowingCard({
       {/* Pushed to the bottom so it lines up across a row — like Farrowed.
           A small link before her weaning day, the button from it on. */}
       <div className="mt-auto pt-3">
-        {bornToday ? (
-          <p data-testid={`after-farrowing-born-today-${breeding.id}`} className="py-2 text-center text-xs text-neutral-500">
-            {t('afWeaningFrom', { date: short(addDaysToDate(farrowed, 1)) })}
-          </p>
-        ) : daysToWeaning <= 0 ? (
+        {daysToWeaning <= 0 ? (
           <Button fullWidth data-testid={`after-farrowing-wean-${breeding.id}`} onClick={askWeaning} disabled={busy}>
             {t('recordWeaningButton')}
           </Button>
         ) : (
           <>
-          {/* Before her weaning day: the button shows (greyed, with its day);
-              early weaning / lost piglets stays a link under it. */}
-          <Button fullWidth disabled data-testid={`after-farrowing-wean-later-${breeding.id}`}>
-            {t('recordWeaningFrom', { date: short(weaning) })}
-          </Button>
-          <button
-            type="button"
+          {/* Before her weaning day: the button works (died / taken from
+              her any day, weaned from 3 weeks) with a warning above it. */}
+          <p data-testid={`after-farrowing-early-${breeding.id}`} className="pb-2 text-center text-xs text-amber-700">
+            {t('afEarlyWarning', { date: short(weaning) })}
+          </p>
+          <Button
+            fullWidth
             data-testid={`after-farrowing-wean-${breeding.id}`}
             onClick={askWeaning}
             disabled={busy}
-            className="w-full py-2 text-center text-sm font-medium text-neutral-500 underline-offset-2 transition-colors hover:text-emerald-700 hover:underline disabled:opacity-60"
           >
-            {t('afWeanedEarly')}
-          </button>
+            {t('recordWeaningButton')}
+          </Button>
           </>
         )}
       </div>
 
       {asking && (
-        <Modal open onClose={() => setAsking(false)} title={t('litterEndTitle', { sow: sowTag })}>
-          <div className="space-y-4 p-6">
-            <LitterEndChoice value={reason} onChange={setReason} testId={`after-farrowing-reason-${breeding.id}`} />
-            <DateField
-              label={t('litterEndDateLabel')}
-              value={weanedOn}
-              onChange={setWeanedOn}
-              minDate={addDaysToDate(farrowed, 1)}
-              maxDate={today}
-            />
-            <ModalFooter>
-              <Button
-                fullWidth
-                size="lg"
-                loading={busy}
-                disabled={!weanedOn}
-                data-testid={`after-farrowing-wean-save-${breeding.id}`}
-                onClick={async () => {
-                  if (await onRecordWeaning(weanedOn, reason)) setAsking(false)
-                }}
-              >
-                {t(litterEndButtonKey(reason))}
-              </Button>
-            </ModalFooter>
-          </div>
-        </Modal>
+        <LitterEndWindow
+          breeding={breeding}
+          sowTag={sowTag}
+          busy={busy}
+          onClose={() => setAsking(false)}
+          onSave={onRecordWeaning}
+        />
       )}
     </div>
   )

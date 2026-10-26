@@ -9,15 +9,46 @@ import 'package:mobile/models/breeding.dart';
 import 'package:mobile/models/notification.dart' show HealthVaccinationLaunch;
 import 'package:mobile/models/sow.dart';
 import 'package:mobile/models/vaccination_record.dart';
+import 'package:mobile/services/breeding_api.dart';
+import 'package:mobile/services/sow_api.dart';
 import 'package:mobile/services/vaccination_record_api.dart';
 import 'package:mobile/sow_condition/vaccination/vaccination_tab.dart';
 import 'package:mobile/sow_condition/vaccination/vax_sow_picker.dart';
 import 'package:mobile/sow_condition/vaccination/vax_record_card.dart';
 import 'package:mobile/state/auth_controller.dart';
+import 'package:mobile/state/breeding_controller.dart';
 import 'package:mobile/state/vaccination_controller.dart';
 import 'package:provider/provider.dart';
 
 import 'test_helpers/fake_auth.dart';
+
+/// Her litter's end from the Weaning Mark done (the same call as her card).
+class _WeanBreedingApi extends BreedingApi {
+  _WeanBreedingApi() : super(ApiClient(tokenProvider: _noToken));
+  final weaned = <(String, String, String, int?)>[];
+  @override
+  Future<List<Breeding>> list() async => const [];
+  @override
+  Future<Breeding> wean(
+    String id,
+    String weanedOn, {
+    String reason = 'weaned',
+    int? weanedCount,
+    String? takenTo,
+    String? takenSowId,
+    String? why,
+    String? note,
+  }) async {
+    weaned.add((id, weanedOn, reason, weanedCount));
+    return Breeding.fromJson({'id': id});
+  }
+}
+
+class _NoSowApi extends SowApi {
+  _NoSowApi() : super(ApiClient(tokenProvider: _noToken));
+  @override
+  Future<List<Sow>> list() async => const [];
+}
 
 Future<String?> _noToken() async => null;
 
@@ -1452,9 +1483,14 @@ void main() {
   });
 
   group('An ended cycle and her last litter', () {
-    Breeding litter(String id, int farrowedDaysAgo, {bool completed = true}) =>
-        Breeding.fromJson({
+    Breeding litter(
+      String id,
+      int farrowedDaysAgo, {
+      bool completed = true,
+      int? bornAlive,
+    }) => Breeding.fromJson({
           'id': id,
+          'bornAlive': ?bornAlive,
           'sowId': 's1',
           'sowNumber': 'SW-001',
           'breed': 'Landrace',
@@ -1487,7 +1523,7 @@ void main() {
     });
 
     testWidgets(
-      'Weaning: Mark done asks the day her piglets were weaned — any day after farrowing, even before its planned day',
+      'Weaning: Mark done opens her litter window (Weaned picked) — how many is asked, and it saves her litter',
       (tester) async {
         final weaning = VaccinationRecord.fromJson({
           'id': 'wean',
@@ -1501,6 +1537,7 @@ void main() {
           'completed': false,
         });
         final api = _FakeVaxApi([weaning]);
+        final breedingApi = _WeanBreedingApi();
         var weaned = 0;
         await tester.pumpWidget(
           MultiProvider(
@@ -1511,13 +1548,19 @@ void main() {
               ChangeNotifierProvider<VaccinationController>.value(
                 value: VaccinationController(api: api),
               ),
+              ChangeNotifierProvider<BreedingController>.value(
+                value: BreedingController(
+                  sowApi: _NoSowApi(),
+                  breedingApi: breedingApi,
+                ),
+              ),
             ],
             child: MaterialApp(
               home: Scaffold(
                 body: SingleChildScrollView(
                   child: VaccinationTab(
                     sows: [_sow('s1')],
-                    breedings: [litter('bL', 24, completed: true)],
+                    breedings: [litter('bL', 24, completed: true, bornAlive: 9)],
                     onWeaned: () async => weaned++,
                   ),
                 ),
@@ -1536,11 +1579,19 @@ void main() {
         await tester.ensureVisible(find.byKey(const Key('vaxMarkDone')));
         await tester.tap(find.byKey(const Key('vaxMarkDone')));
         await tester.pumpAndSettle();
-        expect(find.text(_en('weaningWhenTitle')), findsOneWidget);
-        expect(find.text(_en('weaningHint')), findsOneWidget);
-        await tester.tap(find.byKey(const Key('vaxRecordDoneSave')));
+        // The same window as her After Farrowing card, Weaned picked: how
+        // many is needed to save.
+        expect(find.text("SW-001's piglets"), findsOneWidget);
+        final count = find.byKey(const Key('afterFarrowingCount'));
+        await tester.ensureVisible(count);
+        await tester.enterText(count, '8');
         await tester.pumpAndSettle();
-        expect(api.recordedDone, [('wean', todayString())]);
+        final save = find.byKey(const Key('afterFarrowingWeanSave'));
+        await tester.ensureVisible(save);
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        expect(breedingApi.weaned, [('bL', todayString(), 'weaned', 8)]);
+        expect(api.recordedDone, isEmpty);
         expect(weaned, 1);
       },
     );

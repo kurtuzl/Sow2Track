@@ -157,6 +157,12 @@ abstract final class Lucide {
     LucidePart.path('m9 12 2 2 4-4'),
   ]);
 
+  /// Lucide `circle-minus`.
+  static const circleMinus = LucideGlyph([
+    LucidePart.circle(12, 12, 10),
+    LucidePart.path('M8 12h8'),
+  ]);
+
   /// Lucide `circle`.
   static const circle = LucideGlyph([LucidePart.circle(12, 12, 10)]);
 
@@ -855,6 +861,15 @@ abstract final class Lucide {
       'M19.38 6.813A9 9 0 0 1 20.8 10.2a2 2 0 0 1 0 3.6 9 9 0 0 1-17.6 0 2 2 0 0 1 0-3.6A9 9 0 0 1 12 3c2 0 3.5 1.1 3.5 2.5s-.9 2.5-2 2.5c-.8 0-1.5-.4-1.5-1',
     ),
     LucidePart.path('M9 12h.01'),
+  ]);
+
+  /// Lucide `milk`.
+  static const milk = LucideGlyph([
+    LucidePart.path('M8 2h8'),
+    LucidePart.path(
+      'M9 2v2.789a4 4 0 0 1-.672 2.219l-.656.984A4 4 0 0 0 7 10.212V20a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-9.789a4 4 0 0 0-.672-2.219l-.656-.984A4 4 0 0 1 15 4.788V2',
+    ),
+    LucidePart.path('M7 15a6.472 6.472 0 0 1 5 0 6.47 6.47 0 0 0 5 0'),
   ]);
 
   /// Lucide `sparkles`.

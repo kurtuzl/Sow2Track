@@ -105,22 +105,30 @@ describe('New Breeding — one cycle at a time', () => {
     expect(breedingsApi.breedingApi.create).not.toHaveBeenCalled()
   })
 
-  it('born today: no "Record weaning" (it can only be recorded from tomorrow) — the form says so', () => {
+  it('born today: the form says so; her litter can still be recorded (all died / gone early)', () => {
     renderModal([farrowed('s1', today)])
     expect(screen.getByTestId('breed-still-nursing').textContent).toContain(
       t('breedBlockedBornToday', { sow: 'AUG 31', date: formatDisplayDate(today, 'en') }),
     )
-    expect(screen.queryByTestId('breed-record-weaning')).toBeNull()
+    expect(screen.getByTestId('breed-record-weaning')).toBeTruthy()
     expect(createButton().disabled).toBe(true)
   })
 
-  it('"Record weaning" saves her weaning (today) and hands back the updated litter', async () => {
+  it('"Record weaning" → Weaned → how many → Save saves her weaning (today) and hands back the updated litter', async () => {
     const litter = farrowed('s1', addDaysToDate(today, -25))
     vi.mocked(breedingsApi.breedingApi.wean).mockResolvedValue({ ...litter, weanedOn: today })
     const { onBreedingUpdated } = renderModal([litter])
     fireEvent.click(screen.getByTestId('breed-record-weaning'))
-    // Weaned (the default answer to "what happened?").
-    await waitFor(() => expect(breedingsApi.breedingApi.wean).toHaveBeenCalledWith(litter.id, today, 'weaned'))
+    // The litter window: Weaned, then how many (needed to save).
+    fireEvent.click(await screen.findByTestId(`after-farrowing-reason-${litter.id}-weaned`))
+    fireEvent.change(screen.getByTestId(`after-farrowing-count-${litter.id}`), { target: { value: '9' } })
+    fireEvent.click(screen.getByTestId(`after-farrowing-wean-save-${litter.id}`))
+    await waitFor(() =>
+      expect(breedingsApi.breedingApi.wean).toHaveBeenCalledWith(
+        litter.id,
+        expect.objectContaining({ weanedOn: today, reason: 'weaned', weanedCount: 9 }),
+      ),
+    )
     await waitFor(() => expect(onBreedingUpdated).toHaveBeenCalledWith({ ...litter, weanedOn: today }))
   })
 
@@ -131,6 +139,9 @@ describe('New Breeding — one cycle at a time', () => {
     expect(screen.getByTestId('breeding-date-note').textContent).toBe(
       t('breedWeanedOn', { date: formatDisplayDate(weanedOn, 'en') }),
     )
+    // Nursed 25 days: breed her by her heat signs (a tip, no dates).
+    expect(screen.getByTestId('breed-heat-soon').textContent).toBe(t('breedHeatSoon'))
+    expect(screen.queryByTestId('breed-short-nursing')).toBeNull()
     submit()
     await waitFor(() => expect(breedingsApi.breedingApi.create).toHaveBeenCalledTimes(1))
   })

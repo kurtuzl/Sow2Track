@@ -49,7 +49,8 @@ const SELECT_COLUMNS = `id, sow_id, sow_number, breed,
   mummified, farrowing_notes, farrowed_by_role, farrowed_by_user_id,
   farrowed_by_name, pregnancy_decided_by_uid, pregnancy_decided_by_name,
   pregnancy_decided_by_role, pregnancy_decided_at, farrowing_caretaker_id,
-  weaned_on::text AS weaned_on, litter_end_reason, farm_id, owner_id, created_at, updated_at`;
+  weaned_on::text AS weaned_on, litter_end_reason, weaned_count, litter_taken_to,
+  litter_taken_sow_id, litter_taken_sow_tag, litter_end_why, litter_end_note, farm_id, owner_id, created_at, updated_at`;
 
 // Runs `fn(client)` inside BEGIN/COMMIT, rolling back and rethrowing on any
 // failure. Used by every handler that changes more than one PostgreSQL row
@@ -242,8 +243,18 @@ const serializeBreeding = (row) => ({
   farrowingCaretakerId: row.farrowing_caretaker_id ?? null,
   // The day her litter was weaned (null = not yet).
   weanedOn: row.weaned_on ?? null,
-  // Why her litter ended that day: 'weaned', 'died' or 'fostered'.
+  // Why her litter ended that day: 'weaned', 'died', 'gone' (all left her
+  // early) or 'fostered' (older records, and archiving a nursing sow).
   litterEndReason: row.litter_end_reason ?? null,
+  // How many piglets were weaned (null = not said).
+  weanedCount: row.weaned_count ?? null,
+  // Taken from her: where the piglets went, the other sow, and why.
+  litterTakenTo: row.litter_taken_to ?? null,
+  litterTakenSowId: row.litter_taken_sow_id ?? null,
+  litterTakenSowTag: row.litter_taken_sow_tag ?? null,
+  litterEndWhy: row.litter_end_why ?? null,
+  // What the farmer typed: All died → "Other" reason; Gone early → what happened.
+  litterEndNote: row.litter_end_note ?? null,
   farrowedBy: row.farrowed_by_role
     ? { role: row.farrowed_by_role, userId: row.farrowed_by_user_id, name: row.farrowed_by_name }
     : null,
@@ -321,6 +332,22 @@ const buildFarrowedBy = (role, uid, profile) => ({
 /** Pure: builds the {type, sowId, breedingId, taskId, healthAssessmentId,
  *  data} notification payload for a recorded farrowing. Exported for tests. */
 const buildOwnerNotification = (type, fields) => {
+  if (type === "litterEndRecorded") {
+    return {
+      type,
+      sowId: fields.sowId ?? null,
+      breedingId: fields.breedingId ?? null,
+      taskId: null,
+      healthAssessmentId: null,
+      data: {
+        caretakerName: fields.caretakerName || "",
+        sowNumber: fields.sowNumber || "",
+        reason: fields.reason || "weaned",
+        // "Sow died" picked: the Owner is asked to archive her.
+        sowDied: Boolean(fields.sowDied),
+      },
+    };
+  }
   if (type !== "farrowingRecorded") return null;
   return {
     type,
@@ -1972,11 +1999,88 @@ const setFarrowingHandler = async (req, res) => {
 // litter's weaning (also when her piglets died or were moved to another sow):
 // her litter's care ends and she can be bred again (one cycle at a time).
 // Her Weaning plan is marked done that day.
-/** Why her litter ended: weaned (normal), all piglets died, or moved to
- *  another sow (fostered). */
-const LITTER_END_REASONS = ["weaned", "died", "fostered"];
+/** Why her litter ended: weaned (normal), all piglets died, all gone early
+ *  (sold or moved), or fostered (older records, and archiving a nursing sow). */
+const LITTER_END_REASONS = ["weaned", "died", "gone", "fostered"];
+/** Taken from her: where the piglets went, and why (both optional). */
+const LITTER_TAKEN_TO = ["bottle", "sow", "farm", "with-her"];
+const LITTER_END_WHY = ["no-milk", "sick", "sow-died", "crushing"];
+/** All died: why (optional) — one reason each; "other" is typed. */
+const LITTER_DIED_WHY = ["crushed", "diarrhea", "sick", "weak", "cold", "other"];
+/** Gone early: what happened (optional) — sold, given to another sow, fed
+ *  by bottle, or other (typed). */
+const LITTER_GONE_WHY = ["sold", "to-sow", "bottle", "other"];
+/** The typed "Other" reason / Gone early note. */
+const LITTER_NOTE_MAX = 120;
+/** Piglets are weaned from 3 weeks old. */
+const WEAN_MIN_DAYS = 21;
+const addDaysIso = (iso, n) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
 
-const recordWeaning = async (req, res) => {
+/** Her litter open again: no end recorded, her Weaning plan back to planned
+ *  (or planned again if it was removed). Inside a transaction. */
+const reopenLitter = async (client, current) => {
+  await client.query(
+    `UPDATE breedings SET weaned_on = NULL, litter_end_reason = NULL, weaned_count = NULL,
+       litter_taken_to = NULL, litter_taken_sow_id = NULL, litter_taken_sow_tag = NULL,
+       litter_end_why = NULL, litter_end_note = NULL, updated_at = now()
+     WHERE id = $1`,
+    [current.id]
+  );
+  await client.query(
+    `UPDATE vaccination_records
+     SET completed = false, completed_date = NULL, completed_by = NULL, completion_notes = NULL,
+       completed_by_uid = NULL, updated_at = now()
+     WHERE breeding_id = $1 AND completed AND lower(trim(name)) = 'weaning'
+       AND ((type = 'sow' AND timing_key = $2) OR (type = 'piglet' AND timing_key = 'd30'))`,
+    [current.id, WEANING.timingKey]
+  );
+  await autoPlanWeaning(client, current.id, current.farrowing_date, current.born_alive);
+};
+
+/** Bred again since her farrowing: her litter record can't change anymore. */
+const bredSinceFarrowing = async (current) => {
+  const { rows } = await pool.query(
+    `SELECT 1 FROM breedings WHERE sow_id = $1 AND id <> $2 AND breeding_date > $3 LIMIT 1`,
+    [current.sow_id, current.id, current.farrowing_date]
+  );
+  return rows.length > 0;
+};
+const LITTER_LOCKED = "She has been bred again, so this litter record can't be changed.";
+
+// DELETE /api/breedings/:id/wean — Owner-scoped. Removes her litter's end
+// (a mistake): her litter is nursing again and her Weaning plan is back.
+const clearWeaning = async (req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [req.params.id]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+    if (!current.weaned_on) {
+      return res.status(409).json({ success: false, message: "Her litter hasn't ended — there's nothing to remove." });
+    }
+    if (await bredSinceFarrowing(current)) {
+      return res.status(409).json({ success: false, message: LITTER_LOCKED });
+    }
+    const saved = await withTransaction(async (client) => {
+      await reopenLitter(client, current);
+      const { rows: updated } = await client.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [current.id]);
+      return updated[0];
+    });
+    res.json({ success: true, breeding: serializeBreeding(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to remove the litter record." });
+  }
+};
+
+// Owner (`caretaker` null) or a Caretaker of her farm (any non-archived
+// sow of the farm — same rule as care and health checks).
+const saveLitterEnd = async (req, res, caretaker = null) => {
   try {
     const weanedOn = req.body?.weanedOn;
     const dateError = validateEventDate(weanedOn, "weanedOn");
@@ -1984,21 +2088,98 @@ const recordWeaning = async (req, res) => {
     // Why: weaned (normal), all piglets died, or moved to another sow.
     const reason = req.body?.reason ?? "weaned";
     if (!LITTER_END_REASONS.includes(reason)) {
-      return res.status(400).json({ success: false, message: "reason must be weaned, died or fostered." });
+      return res.status(400).json({ success: false, message: "reason must be weaned, died, gone or fostered." });
     }
     const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [req.params.id]);
     const current = rows[0];
-    if (!current || !inFarm(current, req)) {
+    let allowed = Boolean(current) && (caretaker ? current.farm_id === caretaker.farm_id : inFarm(current, req));
+    if (allowed && caretaker) {
+      const { rows: sowRows } = await pool.query(`SELECT archived FROM sows WHERE id = $1`, [current.sow_id]);
+      allowed = Boolean(sowRows[0]) && !sowRows[0].archived;
+    }
+    if (!allowed) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
     if (!current.completed || !current.farrowing_date) {
       return res.status(409).json({ success: false, message: "She hasn't farrowed in this cycle — there's no litter to wean." });
     }
-    if (weanedOn <= current.farrowing_date) {
+    // A caretaker records it once; fixing it is the Owner's.
+    if (caretaker && current.weaned_on) {
+      return res.status(409).json({ success: false, message: "Her litter has already ended. Ask the farm owner to fix it." });
+    }
+    // Already recorded (a fix): only while she hasn't been bred again.
+    if (current.weaned_on && (await bredSinceFarrowing(current))) {
+      return res.status(409).json({ success: false, message: LITTER_LOCKED });
+    }
+    // Weaned: from 3 weeks old. All died / taken from her: from her
+    // farrowing day itself (it often happens in the first days).
+    if (reason === "weaned") {
+      const from = addDaysIso(current.farrowing_date, WEAN_MIN_DAYS);
+      if (weanedOn < from) {
+        return res.status(400).json({
+          success: false,
+          message: `Piglets can be weaned from 3 weeks old (${readableDate(from)}).`,
+        });
+      }
+    } else if (weanedOn < current.farrowing_date) {
       return res.status(400).json({
         success: false,
-        message: `The weaning must be after she farrowed (${readableDate(current.farrowing_date)}).`,
+        message: `This can't be before she farrowed (${readableDate(current.farrowing_date)}).`,
       });
+    }
+    // How many weaned (weaned only, optional).
+    let weanedCount = null;
+    if (reason === "weaned" && req.body?.weanedCount != null && req.body.weanedCount !== "") {
+      weanedCount = Number(req.body.weanedCount);
+      if (!Number.isInteger(weanedCount) || weanedCount < 0 || weanedCount > 99) {
+        return res.status(400).json({ success: false, message: "How many weaned must be a whole number from 0 to 99." });
+      }
+    }
+    // Taken from her: where to and why (optional), and the other sow.
+    let takenTo = null;
+    let takenSowId = null;
+    let takenSowTag = null;
+    let why = null;
+    if (reason === "fostered") {
+      takenTo = req.body?.takenTo ?? null;
+      if (takenTo != null && !LITTER_TAKEN_TO.includes(takenTo)) {
+        return res.status(400).json({ success: false, message: "Where they went must be bottle, sow, farm or with-her." });
+      }
+      why = req.body?.why ?? null;
+      if (why != null && !LITTER_END_WHY.includes(why)) {
+        return res.status(400).json({ success: false, message: "Why must be no-milk, sick, sow-died or crushing." });
+      }
+      if (takenTo === "sow" && req.body?.takenSowId) {
+        // Only a sow nursing right now (After Farrowing) on this farm, not her.
+        const { rows: nursing } = await pool.query(
+          `SELECT s.id, s.tag_id FROM sows s
+           JOIN breedings b ON b.sow_id = s.id AND b.completed AND b.farrowing_date IS NOT NULL AND b.weaned_on IS NULL
+           WHERE s.id = $1 AND s.farm_id = $2 AND NOT s.archived AND s.id <> $3 LIMIT 1`,
+          [req.body.takenSowId, current.farm_id, current.sow_id]
+        );
+        if (!nursing[0]) {
+          return res.status(400).json({ success: false, message: "Pick a sow that is nursing her own litter now." });
+        }
+        takenSowId = nursing[0].id;
+        takenSowTag = nursing[0].tag_id;
+      }
+    }
+    // All died: why; gone early: what happened (both optional, one each),
+    // and the typed text when "Other".
+    let note = null;
+    if (reason === "died" || reason === "gone") {
+      const allowed = reason === "died" ? LITTER_DIED_WHY : LITTER_GONE_WHY;
+      why = req.body?.why ?? null;
+      if (why != null && !allowed.includes(why)) {
+        return res.status(400).json({ success: false, message: `Why must be ${allowed.join(", ")}.` });
+      }
+    }
+    if (why === "other" && (reason === "died" || reason === "gone")) {
+      const typed = typeof req.body?.note === "string" ? req.body.note.trim() : "";
+      if (typed.length > LITTER_NOTE_MAX) {
+        return res.status(400).json({ success: false, message: `Keep it to ${LITTER_NOTE_MAX} letters or fewer.` });
+      }
+      note = typed || null;
     }
     // Bred again already (older records): weaned on or before that breeding.
     const { rows: laterRows } = await pool.query(
@@ -2013,12 +2194,17 @@ const recordWeaning = async (req, res) => {
         message: `The weaning must be on or before her next breeding (${readableDate(next)}).`,
       });
     }
-    const by = buildFarrowedBy("Owner", req.user.uid, req.userProfile);
+    const role = caretaker ? "Caretaker" : "Owner";
+    const by = buildFarrowedBy(role, req.user.uid, req.userProfile);
     const saved = await withTransaction(async (client) => {
+      // A fix: undo the old record first (its Weaning plan back to planned).
+      if (current.weaned_on) await reopenLitter(client, current);
       const { rows: updated } = await client.query(
-        `UPDATE breedings SET weaned_on = $1::date, litter_end_reason = $3, updated_at = now()
+        `UPDATE breedings SET weaned_on = $1::date, litter_end_reason = $3, weaned_count = $4,
+           litter_taken_to = $5, litter_taken_sow_id = $6, litter_taken_sow_tag = $7, litter_end_why = $8,
+           litter_end_note = $9, updated_at = now()
          WHERE id = $2 RETURNING ${SELECT_COLUMNS}`,
-        [weanedOn, current.id, reason]
+        [weanedOn, current.id, reason, weanedCount, takenTo, takenSowId, takenSowTag, why, note]
       );
       if (reason === "weaned") {
         // Her Weaning plan (if she has one): done that day.
@@ -2027,7 +2213,7 @@ const recordWeaning = async (req, res) => {
            SET completed = true, completed_date = $1::date, completed_by = $2, completed_by_uid = $3, updated_at = now()
            WHERE breeding_id = $4 AND NOT completed AND lower(trim(name)) = 'weaning'
              AND ((type = 'sow' AND timing_key = $5) OR (type = 'piglet' AND timing_key = 'd30'))`,
-          [weanedOn, `${by.name} • Owner`, req.user.uid, current.id, WEANING.timingKey]
+          [weanedOn, `${by.name} • ${role}`, req.user.uid, current.id, WEANING.timingKey]
         );
       } else {
         // Her piglets died / were moved: there was no weaning — its open plan goes.
@@ -2040,6 +2226,20 @@ const recordWeaning = async (req, res) => {
       }
       return updated[0];
     });
+    if (caretaker) {
+      try {
+        await notifyOwner(current.owner_id, caretaker.farm_id, "litterEndRecorded", {
+          sowId: current.sow_id,
+          breedingId: current.id,
+          caretakerName: by.name,
+          sowNumber: current.sow_number,
+          reason,
+          sowDied: why === "sow-died",
+        });
+      } catch (notifyError) {
+        console.error(notifyError);
+      }
+    }
     res.json({ success: true, breeding: serializeBreeding(saved) });
   } catch (error) {
     console.error(error);
@@ -2047,8 +2247,21 @@ const recordWeaning = async (req, res) => {
   }
 };
 
+// POST /api/breedings/:id/wean — the Owner.
+const recordWeaning = (req, res) => saveLitterEnd(req, res);
+
+// POST /api/breedings/mine/:id/wean — a Caretaker; the Owner is told (and,
+// when "Sow died" was picked, asked to archive her).
+const recordMyWeaning = async (req, res) => {
+  const caretaker = await findMyActiveCaretaker(req.user.uid).catch(() => null);
+  if (!caretaker) return res.status(404).json({ success: false, message: "Breeding not found." });
+  return saveLitterEnd(req, res, caretaker);
+};
+
 module.exports = {
   recordWeaning,
+  recordMyWeaning,
+  clearWeaning,
   markPregnancyLost,
   setFarrowingHandler,
   listBreedings,

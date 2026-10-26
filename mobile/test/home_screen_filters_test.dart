@@ -38,7 +38,16 @@ class _BreedingApi extends BreedingApi {
   @override
   Future<List<Breeding>> list() async => items;
   @override
-  Future<Breeding> wean(String id, String weanedOn, {String reason = 'weaned'}) async {
+  Future<Breeding> wean(
+    String id,
+    String weanedOn, {
+    String reason = 'weaned',
+    int? weanedCount,
+    String? takenTo,
+    String? takenSowId,
+    String? why,
+    String? note,
+  }) async {
     weaned.add((id, weanedOn, reason));
     return items.firstWhere((b) => b.id == id);
   }
@@ -207,8 +216,11 @@ void main() {
     expect(find.text('18 days to weaning'), findsOneWidget);
     expect(find.textContaining('9 born alive'), findsOneWidget);
     expect(find.text('No care planned yet'), findsOneWidget);
-    // Before her weaning day: only a small link.
-    expect(find.text('Weaned early, or piglets lost? Record it'), findsOneWidget);
+    // Any day: "Record weaning" opens the litter window.
+    expect(
+      find.descendant(of: find.byKey(const Key('afterFarrowingWean-f1')), matching: find.text('Record weaning')),
+      findsOneWidget,
+    );
     // What happened: all piglets died — saved as that (not "weaned").
     final link = find.byKey(const Key('afterFarrowingWean-f1'));
     await tester.ensureVisible(link);
@@ -217,14 +229,22 @@ void main() {
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Her litter — what happened?'), findsOneWidget);
+    expect(find.text('What happened to all her piglets?'), findsOneWidget);
     await tester.tap(find.byKey(const Key('afterFarrowingReason-died')));
     await tester.pump();
-    expect(find.text('Record litter lost'), findsOneWidget);
+    expect(find.text('Save'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('afterFarrowingWeanSave')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('afterFarrowingWeanSave')));
     for (var i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
     expect(api.weaned, [('f1', todayString(), 'died')]);
+    // Her card says "✓ Weaned" for a moment and the message names her…
+    expect(find.text('✓ Weaned'), findsOneWidget);
+    expect(find.textContaining("piglets saved. She's now Open"), findsOneWidget);
+    // …then she leaves After Farrowing.
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 6));
   });
 }

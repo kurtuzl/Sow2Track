@@ -11,6 +11,8 @@ import '../../models/health_assessment.dart';
 import '../../models/sow.dart';
 import '../../state/health_assessment_controller.dart';
 import '../../state/task_controller.dart';
+import '../../state/vaccination_controller.dart';
+import 'assessment_view_sheet.dart';
 import '../widgets/assessment_audit_info.dart';
 import '../widgets/assessment_view_body.dart';
 import '../previous_action_prompt.dart';
@@ -31,10 +33,13 @@ Future<void> openHealthAssessmentSheet(
 }) async {
   // Her last risky check has nothing written: ask first (optional).
   final assessments = context.read<HealthAssessmentController>();
+  final careBreedingId = ownerCareBreedingId(context, sow.id);
   final go = await askPreviousAction(
     context,
     previousAssessment,
     save: (id, text) => assessments.updateAssessment(id, actionTaken: text),
+    careBreedingId: careBreedingId,
+    careApi: context.read<VaccinationController?>()?.api,
   );
   if (!go || !context.mounted) return;
   // Saved: once the sheet (with her result) closes, her card is outlined.
@@ -88,7 +93,10 @@ Future<void> openHealthAssessmentSheet(
             schedule: c.assessmentApi.scheduleRecheck,
             planFromCard: true,
           ),
-          footer: AssessmentResultFooter(onViewHistory: onViewHistory),
+          next: (ctx) => ownerNextCheck(ctx, saved),
+          onViewHistory: onViewHistory,
+          careBreedingId: careBreedingId,
+          careApi: sheetContext.read<VaccinationController?>()?.api,
         ),
       );
     },

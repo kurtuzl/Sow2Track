@@ -21,7 +21,7 @@ import { EditTaskModal } from '../../components/tasks/EditTaskModal'
 import { HeatCheckModal } from '../../components/gestation/HeatCheckModal'
 import { breedingApi } from '../../lib/api/breedings'
 import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
-import type { PregnancyCheckInput } from '../../lib/pregnancyCheck'
+import { attemptChecks, heatCheckErrorText, type PregnancyCheckInput } from '../../lib/pregnancyCheck'
 import { taskApi } from '../../lib/api/tasks'
 import { ApiError } from '../../lib/api/client'
 import { isHealthAssessmentTask } from '../../lib/healthAssessmentTasks'
@@ -590,7 +590,7 @@ export function TasksPage() {
       if (heat) doneThenLeave(`work-${heat.id}`, () => void loadData())
       else void loadData()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('couldNotSaveHeatCheck'))
+      toast.error(heatCheckErrorText(error, t, language))
     } finally {
       setSavingHeat(false)
     }
@@ -1163,6 +1163,7 @@ export function TasksPage() {
           onClose={() => setRecordingHeatFor(null)}
           sowNumber={recordingHeatFor.sowNumber}
           breedingDate={recordingHeatFor.breedingDate}
+          checks={attemptChecks(checks, recordingHeatFor.id, recordingHeatFor.breedingDate)}
           saving={savingHeat}
           onSave={(input) => void handleRecordHeat(input)}
         />

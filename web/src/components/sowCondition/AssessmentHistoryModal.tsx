@@ -1,8 +1,6 @@
+import { ScrollHint } from '../ui/ScrollHint'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   ClipboardList,
   Pencil,
   Save,
@@ -26,7 +24,8 @@ import { RISK_STYLES } from './riskStyles'
 import { groupBySection } from '../../lib/assessmentSections'
 import { AssessmentAuditInfo } from './AssessmentAuditInfo'
 import { ActionPicksAndNote, SavedActionText, SavedAsYouHint } from './ActionTaken'
-import { actionRecordedByText, assessmentDayText } from '../../lib/actionTaken'
+import { actionLine, actionRecordedByText, assessmentDayText } from '../../lib/actionTaken'
+import { BAND } from './checkWindowStyles'
 import {
   formFromAssessment,
   isFormV2Complete,
@@ -50,7 +49,11 @@ interface Props {
   onClose: () => void
   onChanged: (assessment: HealthAssessment) => void
   onDeleted: (id: string) => void
+  /** "Open this check ›" — the full check window. */
+  onOpen?: (assessment: HealthAssessment) => void
 }
+
+const RANK = { low: 0, medium: 1, high: 2 } as const
 
 function toForm(a: HealthAssessment): AssessmentForm {
   return {
@@ -109,10 +112,12 @@ export function AssessmentHistoryModal({
   onClose,
   onChanged,
   onDeleted,
+  onOpen,
 }: Props) {
   const { t } = useLanguage()
   const viewerUid = useViewerUid()
-  const [expandedId, setExpandedId] = useState<string | null>(null)
+  // undefined: nothing tapped yet (the newest is open).
+  const [expandedId, setExpandedId] = useState<string | null | undefined>(undefined)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editForm, setEditForm] = useState<AssessmentForm | null>(null)
   // Editing an assessment made with the stage-aware checklist (v2).
@@ -272,19 +277,21 @@ export function AssessmentHistoryModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 anim-fade">
-      <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl anim-pop">
-        <div className="flex items-center justify-between border-b border-neutral-200 bg-white px-6 py-4">
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl anim-pop">
+        <div className="flex flex-shrink-0 items-center justify-between border-b border-neutral-200 bg-white px-6 py-4">
           <div>
-            <h2 className="text-lg font-semibold text-neutral-900">
-              {t('conditionHistoryTitle')}
+            <h2 className="text-lg font-bold text-neutral-900">
+              {t('checkHistoryTitle')}
             </h2>
-            <p className="text-xs text-neutral-500" data-testid="history-cycle">
+            <p className="mt-[3px] text-xs text-neutral-500" data-testid="history-cycle">
               {sowNumber}
               {breedingId === null
                 ? ` · ${t('beforeFirstBreeding')}`
                 : cycleNumber
                   ? ` · ${t('cycleNumber', { n: cycleNumber })}`
                   : ''}
+              {rows.length > 0 &&
+                ` · ${rows.length === 1 ? t('checksCountOne') : t('checksCount', { n: rows.length })}`}
             </p>
           </div>
           <button
@@ -297,7 +304,7 @@ export function AssessmentHistoryModal({
           </button>
         </div>
 
-        <div className="p-6">
+        <ScrollHint className="p-6">
           {rows.length === 0 ? (
             <div className="py-12 text-center">
               <ClipboardList className="mx-auto mb-3 size-12 text-neutral-300" />
@@ -312,24 +319,47 @@ export function AssessmentHistoryModal({
             <div className="space-y-6">
               {groupBySection(rows).map((section) => (
                 <div key={section.key} data-testid={`history-section-${section.key}`} className="space-y-3">
-                  <div className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
-                    {t(section.labelKey)} ({section.items.length})
+                  <div className="flex justify-between text-[11px] font-bold uppercase tracking-[0.06em] text-neutral-500">
+                    <span>{t(section.labelKey)}</span>
+                    <span>{section.items.length}</span>
                   </div>
-                  {section.items.map((assessment) => {
+                  {section.items.map((assessment, index) => {
                 const cfg = RISK_STYLES[assessment.riskLevel]
-                const isExpanded = expandedId === assessment.id
+                // Until one is tapped, the newest check is open.
+                const isExpanded = (expandedId === undefined ? rows[0]?.id : expandedId) === assessment.id
                 const isEditing = editingId === assessment.id
                 // An undone assessment stays in History (never erased) but
                 // is read-only and no longer the current assessment.
                 const isUndone = Boolean(assessment.undone)
                 const entry = 'activities' in assessment ? assessment : null
                 const signs = signsOf(assessment, t)
-                const mainConcern = signs.length > 0 ? signs[0].label : t('noConcernsReported')
+                // "Not eating +5 more"
+                const mainConcern =
+                  signs.length === 0
+                    ? t('checkNoProblems')
+                    : signs.length === 1
+                      ? signs[0].label
+                      : t('signPlusMore', { sign: signs[0].label, n: signs.length - 1 })
+
+                // Against the older check below it: better / same / worse.
+                const older = section.items[index + 1]
+                const trend = older
+                  ? RANK[assessment.riskLevel] > RANK[older.riskLevel]
+                    ? { arrow: '↘', key: 'trendShortWorse' as const, color: 'text-red-700' }
+                    : RANK[assessment.riskLevel] < RANK[older.riskLevel]
+                      ? { arrow: '↗', key: 'trendShortBetter' as const, color: 'text-emerald-700' }
+                      : { arrow: '→', key: 'trendShortSame' as const, color: 'text-amber-700' }
+                  : null
+                const band = BAND[assessment.riskLevel]
+                // Risky, and nothing written about what was done.
+                const followUpTodo = !isUndone && assessment.riskLevel !== 'low' && !assessment.actionTaken?.trim()
+                const done = assessment.actionTaken?.trim() ? actionLine(assessment.actionTaken, t) : null
 
                 return (
                   <div
                     key={assessment.id}
-                    className="overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm"
+                    data-testid="history-row"
+                    className="overflow-hidden rounded-xl border border-neutral-200 bg-white px-3 py-2.5"
                   >
                     <button
                       type="button"
@@ -337,81 +367,77 @@ export function AssessmentHistoryModal({
                         if (!isEditing)
                           setExpandedId(isExpanded ? null : assessment.id)
                       }}
-                      className="flex w-full items-center gap-3 px-4 py-4 text-left transition-colors hover:bg-neutral-50"
+                      aria-expanded={isExpanded}
+                      className="flex w-full items-center gap-2.5 text-left"
                     >
-                      <span
-                        className={`size-3 flex-shrink-0 rounded-full ${cfg.dot}`}
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-neutral-900">
-                            {formatDate(assessment.assessmentDate)}
-                          </span>
-                          <span className="flex flex-shrink-0 items-center gap-1.5">
-                            {isUndone && (
-                              <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
-                                {t('historyUndoneBadge')}
-                              </span>
-                            )}
-                            {/* Risky, and nothing written about what was done. */}
-                            {!isUndone && assessment.riskLevel !== 'low' && !assessment.actionTaken?.trim() && (
-                              <span
-                                data-testid="history-no-action"
-                                className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700"
-                              >
-                                {t('historyNoActionTag')}
-                              </span>
-                            )}
-                            <span
-                              className={`rounded-full border px-2.5 py-1 text-xs font-medium ${cfg.bg} ${cfg.text} ${cfg.border} ${isUndone ? 'opacity-60' : ''}`}
-                            >
-                              {t(cfg.labelKey)}
-                            </span>
-                          </span>
-                        </div>
-                        <div className="mt-0.5 truncate text-xs text-neutral-500">
-                          {mainConcern}
-                        </div>
-                      </div>
-                      {isExpanded ? (
-                        <ChevronUp className="size-4 flex-shrink-0 text-neutral-400" />
-                      ) : (
-                        <ChevronDown className="size-4 flex-shrink-0 text-neutral-400" />
+                      <span className={`size-[9px] flex-shrink-0 rounded-full ${cfg.dot}`} />
+                      <span className="min-w-0 flex-1">
+                        <b className="text-[13.5px] font-semibold text-neutral-900">
+                          {formatDate(assessment.assessmentDate)}
+                        </b>
+                        <span className="block truncate text-xs text-neutral-500">{mainConcern}</span>
+                      </span>
+                      {isUndone && (
+                        <span className="flex-shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                          {t('historyUndoneBadge')}
+                        </span>
                       )}
+                      {trend && !isUndone && (
+                        <span data-testid="history-trend" className={`flex-shrink-0 text-[11.5px] font-semibold ${trend.color}`}>
+                          {trend.arrow} {t(trend.key)}
+                        </span>
+                      )}
+                      <span
+                        className={`flex-shrink-0 rounded-full border px-2 py-0.5 text-[11px] ${band.sign} ${isUndone ? 'opacity-60' : ''}`}
+                      >
+                        {t(cfg.labelKey)}
+                      </span>
                     </button>
 
                     {/* Expanded — details */}
                     {isExpanded && !isEditing && (
-                      <div className="space-y-3 border-t border-neutral-100 px-4 pb-4 pt-3">
+                      <div className="mt-[9px] flex flex-col gap-[7px] border-t border-neutral-100 pt-[9px] text-[12.5px] text-neutral-700">
                         {entry && <AssessmentAuditInfo entry={entry} />}
-                        <div className="text-xs text-neutral-500">
-                          {assessmentDayText(assessment, t)}
-                          {t('assessedByInline', { who: assessedByText(assessment, viewerUid, t) })}
-                        </div>
 
-                        {signs.length > 0 ? (
-                          <div>
-                            <div className="mb-1.5 text-xs font-semibold text-neutral-700">
-                              {t('signsNoticedLabel')}
-                            </div>
-                            <div className="space-y-1.5">
-                              {signs.map((sign) => (
-                                <div
-                                  key={sign.code}
-                                  className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-xs ${cfg.bg} ${cfg.text} ${cfg.border}`}
-                                >
-                                  <cfg.Icon className={`size-3.5 ${cfg.text}`} />
-                                  {sign.label}
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
-                            <CheckCircle2 className="size-3.5 text-emerald-600" />
-                            {t('noRiskIndicatorsObserved')}
+                        {signs.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {signs.map((sign) => (
+                              <span
+                                key={sign.code}
+                                className={`rounded-full border px-2 py-0.5 text-[11.5px] ${band.sign}`}
+                              >
+                                {sign.label}
+                              </span>
+                            ))}
                           </div>
                         )}
+
+                        <div>
+                          {t('checkedByWho', { who: '' })}
+                          <b className="font-semibold text-neutral-900">{assessedByText(assessment, viewerUid, t)}</b>
+                          <span className="text-neutral-500"> · {assessmentDayText(assessment, t)}</span>
+                          {done ? (
+                            <>
+                              {' · '}
+                              {t('historyFollowUp')}{' '}
+                              <b className="font-semibold text-emerald-700">
+                                {done.picks}
+                                {done.picks && done.note ? ' — ' : ''}
+                                {done.note}
+                              </b>
+                            </>
+                          ) : followUpTodo ? (
+                            <>
+                              {' · '}
+                              <span
+                                data-testid="history-no-action"
+                                className="rounded-full bg-amber-100 px-[7px] py-px text-[11px] font-semibold text-amber-800"
+                              >
+                                {t('historyFollowUpTodo')}
+                              </span>
+                            </>
+                          ) : null}
+                        </div>
 
                         <AssessmentPhotos
                           assessment={assessment}
@@ -492,6 +518,19 @@ export function AssessmentHistoryModal({
                             </p>
                           )}
                         </div>
+
+                        {onOpen && (
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              data-testid="history-open-check"
+                              onClick={() => onOpen(assessment)}
+                              className="rounded-[9px] border border-emerald-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
+                            >
+                              {t('openThisCheck')}
+                            </button>
+                          </div>
+                        )}
 
                         {!isUndone && (
                         <div className="flex gap-2 pt-1">
@@ -637,7 +676,7 @@ export function AssessmentHistoryModal({
               ))}
             </div>
           )}
-        </div>
+        </ScrollHint>
       </div>
 
       {/* Delete confirmation overlay */}

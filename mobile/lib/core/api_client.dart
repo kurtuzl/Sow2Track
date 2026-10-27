@@ -90,7 +90,12 @@ class ApiClient {
       final message = data is Map<String, dynamic> && data['message'] is String
           ? data['message'] as String
           : 'Request failed with status ${response.statusCode}.';
-      throw ApiException(message, statusCode: response.statusCode);
+      throw ApiException(
+        message,
+        statusCode: response.statusCode,
+        reason: data is Map<String, dynamic> && data['reason'] is String ? data['reason'] as String : null,
+        body: data is Map<String, dynamic> ? data : null,
+      );
     }
 
     return data;

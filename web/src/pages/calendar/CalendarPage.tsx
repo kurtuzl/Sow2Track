@@ -27,7 +27,7 @@ import { taskApi } from '../../lib/api/tasks'
 import { caretakerApi } from '../../lib/api/caretakers'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
 import { gestationDay, gestationProgress } from '../../lib/gestation'
-import { formatDate, formatReadableDate, formatTimeString12h, getManilaNow, parseISODate, toISODate } from '../../lib/dates'
+import { formatDate, formatReadableDate, formatTimeString12h, getManilaNow, getTodayString, parseISODate, toISODate } from '../../lib/dates'
 import type { BackToCalendar } from '../../lib/backToCalendar'
 import {
   CALENDAR_FILTER_TABS,
@@ -61,7 +61,14 @@ import type { Breeding, Caretaker, Sow, Task, VaccinationRecord } from '../../li
 import { isHealthAssessmentTask } from '../../lib/healthAssessmentTasks'
 import { isHeatCheckTask } from '../../lib/heatCheckTasks'
 import { heatTaskOpenUntil, heatTaskWindow, heatWindowEntries, type HeatWindowEntry } from '../../lib/heatCalendar'
-import { dayOf as checkDayOf, type PregnancyCheck, type PregnancyCheckInput } from '../../lib/pregnancyCheck'
+import {
+  attemptChecks,
+  dayOf as checkDayOf,
+  heatCheckErrorText,
+  sawHeatOf,
+  type PregnancyCheck,
+  type PregnancyCheckInput,
+} from '../../lib/pregnancyCheck'
 import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
 import { AssignHeatCheckModal } from '../../components/gestation/AssignHeatCheckModal'
 import { HeatCheckModal } from '../../components/gestation/HeatCheckModal'
@@ -220,6 +227,12 @@ export function CalendarPage() {
   // Someone else may change the farm meanwhile (a caretaker on the phone).
   useLiveRefresh(() => loadData(true))
 
+  // Her heat check already has "No heat": the button says "Saw heat?".
+  const recordLabel = (b: Breeding) =>
+    sawHeatOf(b.breedingDate, attemptChecks(pregnancyChecks, b.id, b.breedingDate), getTodayString())
+      ? t('sawHeatButton')
+      : t('recordHeatCheck')
+
   async function handleRecordHeat(input: PregnancyCheckInput) {
     if (!recordingHeatFor) return
     setSavingHeat(true)
@@ -230,7 +243,7 @@ export function CalendarPage() {
       // Her check shows done, and her Heat Check task (if any) is done too.
       void loadData()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('couldNotSaveHeatCheck'))
+      toast.error(heatCheckErrorText(error, t, language))
     } finally {
       setSavingHeat(false)
     }
@@ -1316,6 +1329,7 @@ export function CalendarPage() {
           onClose={() => setRecordingHeatFor(null)}
           sowNumber={recordingHeatFor.sowNumber}
           breedingDate={recordingHeatFor.breedingDate}
+          checks={attemptChecks(pregnancyChecks, recordingHeatFor.id, recordingHeatFor.breedingDate)}
           saving={savingHeat}
           onSave={(input) => void handleRecordHeat(input)}
         />
@@ -1406,7 +1420,7 @@ export function CalendarPage() {
                       }}
                       className={calBtn.primary}
                     >
-                      <ClipboardCheck className="size-4" /> {t('recordHeatCheck')}
+                      <ClipboardCheck className="size-4" /> {recordLabel(selHeatBreeding)}
                     </button>
                   )}
                 </>
@@ -1478,7 +1492,7 @@ export function CalendarPage() {
                       }}
                       className={calBtn.primary}
                     >
-                      <ClipboardCheck className="size-4" /> {t('recordHeatCheck')}
+                      <ClipboardCheck className="size-4" /> {recordLabel(selBreeding)}
                     </button>
                   )}
                 </>

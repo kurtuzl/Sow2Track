@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bell, BellOff, ClipboardCheck, Trash2 } from 'lucide-react'
+import { Bell, BellOff, ClipboardCheck, Flame, Trash2 } from 'lucide-react'
 import { HeatCheckModal } from './HeatCheckModal'
 import { HeatReminderQuick } from './HeatReminderQuick'
 import { Modal } from '../ui/Modal'
@@ -8,6 +8,7 @@ import { formatReadableDate, formatTimeString12h, getTodayString } from '../../l
 import {
   attemptChecks,
   checkRowsOf,
+  checksDoneOf,
   meaningOf,
   METHOD_KEYS,
   PHASE_DISPLAY,
@@ -15,6 +16,7 @@ import {
   reminderHourLabel,
   reminderLineOf,
   RESULT_KEYS,
+  sawHeatOf,
   SECOND_WINDOW,
   type CheckRowStatus,
   type OpenHeatTask,
@@ -94,6 +96,8 @@ export function PregnancyCheckPanel({
   const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
   const range = (w: { from: string; to: string }) => `${short(w.from)} – ${short(w.to)}`
   const block = recordBlockOf(status)
+  // This heat check already has "No heat": the button is "Saw heat?".
+  const saw = sawHeatOf(breeding.breedingDate, mine, today)
   // Her task's due date has passed: say how late (red), no past reminder.
   const lateDays = openTask && openTask.dueDate < today ? daysBetweenDates(openTask.dueDate, today) : 0
   // The next reminder: her task's (before its time), else the heat check one.
@@ -265,6 +269,17 @@ export function PregnancyCheckPanel({
       </div>
 
       <div className="mt-3 flex gap-2">
+        {saw ? (
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            data-testid="saw-heat"
+            className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-red-200 bg-white py-2 text-sm font-medium text-red-700 transition-colors hover:bg-red-50"
+          >
+            <Flame className="size-4" />
+            {t('sawHeatButton')}
+          </button>
+        ) : (
         <button
           type="button"
           onClick={() => setOpen(true)}
@@ -279,9 +294,21 @@ export function PregnancyCheckPanel({
           <ClipboardCheck className="size-4" />
           {t('recordHeatCheck')}
         </button>
+        )}
       </div>
 
       <div>
+        {/* "Saw heat?": which check is done (in this row — the card's rows are fixed). */}
+        {saw && (
+          <p data-testid="saw-heat-line" className="mt-1 text-center text-[11px] font-medium text-neutral-500">
+            {t(saw.late ? 'sawHeatLateLine' : 'sawHeatDoneLine', {
+              round: t(saw.round === 2 ? 'heatRowSecond' : 'heatRowFirst'),
+              date: short(saw.check.checkDate),
+              name: saw.check.checkedByName,
+              until: short(status.windows.second.to),
+            })}
+          </p>
+        )}
         {onAssign ? (
           // Owner: who checks her — you, unless you give it to a caretaker
           // (your own task moves to them — no second task).
@@ -373,7 +400,7 @@ export function PregnancyCheckPanel({
         )}
         </>
         )}
-        <span>· {mine.length ? t('heatChecksDoneCount', { n: Math.min(mine.length, 2) }) : t('heatNoResultShort')}</span>
+        <span>· {mine.length ? t('heatChecksDoneCount', { n: checksDoneOf(breeding.breedingDate, mine) }) : t('heatNoResultShort')}</span>
       </p>
 
       {editingReminder && (

@@ -187,7 +187,12 @@ class _HeatWindowDetail extends StatelessWidget {
               );
             },
             icon: const LucideIcon(Lucide.clipboardCheck, size: 16),
-            label: Text(context.t('recordHeatCheck')),
+            // Her heat check already has "No heat": the button says "Saw heat?".
+            label: Text(context.t(
+              sawHeatOf(b.breedingDate, attemptChecks(checks, b.id, b.breedingDate), todayString()) != null
+                  ? 'sawHeatButton'
+                  : 'recordHeatCheck',
+            )),
             style: calPrimaryStyle(),
           ),
       ],

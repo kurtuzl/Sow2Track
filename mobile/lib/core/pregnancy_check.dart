@@ -315,6 +315,8 @@ List<CheckRow> checkRowsOf(CheckStatus status, List<PregnancyCheck> checks) {
     return (key: 'recordAvailableFrom', date: status.windows.first.from);
   }
   if (status.phase == 'heat-seen') return (key: 'recordHeatSeen', date: null);
+  // After the 2nd "No heat", late heat can still be recorded until Day 45.
+  if (status.phase == 'no-return' && status.day <= secondWindowTo) return null;
   if (status.phase == 'no-return' || status.phase == 'scan-pregnant') {
     return (key: 'recordChecksDone', date: null);
   }
@@ -461,3 +463,68 @@ int checkRoundOf(String breedingDate, String checkDate) =>
 /// Heat was recorded for this attempt — "Not pregnant" may be chosen before Day 18.
 bool heatRecorded(List<PregnancyCheck> checks) =>
     checks.any((c) => c.result == 'heat' || c.result == 'not-pregnant');
+
+/// A check that already covers a new one — the same rules as the server:
+/// one record per day, one "No heat" per heat check ("Heat seen" stays
+/// open — heat can show a few days after "no heat"). Same as Web.
+typedef DuplicateCheck = ({
+  String reason,
+  ({String checkDate, String result, String checkedByName}) existing,
+  int? round,
+});
+
+DuplicateCheck? duplicateCheckOf({
+  required String checkDate,
+  required String result,
+  required List<PregnancyCheck> checks,
+  required String breedingDate,
+}) {
+  for (final c in checks) {
+    if (c.checkDate == checkDate) {
+      return (
+        reason: 'heatCheckSameDay',
+        existing: (checkDate: c.checkDate, result: c.result, checkedByName: c.checkedByName),
+        round: null,
+      );
+    }
+  }
+  if (result == 'no-heat') {
+    final round = checkRoundOf(breedingDate, checkDate);
+    for (final c in checks) {
+      if (c.result == 'no-heat' && checkRoundOf(breedingDate, c.checkDate) == round) {
+        return (
+          reason: 'heatCheckNoHeatDone',
+          existing: (checkDate: c.checkDate, result: c.result, checkedByName: c.checkedByName),
+          round: round,
+        );
+      }
+    }
+  }
+  return null;
+}
+
+/// "Saw heat?": this heat check (by today) already has "No heat", so only
+/// heat can still be recorded — until the Owner decides, and after the 2nd
+/// "No heat" until Day 45 (some sows come back into heat late). Same as Web.
+({PregnancyCheck check, int round, bool late})? sawHeatOf(
+  String breedingDate,
+  List<PregnancyCheck> checks,
+  String today,
+) {
+  final status = statusOfChecks(breedingDate, checks, today);
+  if (status.day < firstWindowFrom) return null;
+  final late = status.phase == 'no-return' && status.day <= secondWindowTo;
+  if (status.suggestion != null && !late) return null;
+  final round = status.day >= secondWindowFrom ? 2 : 1;
+  for (final c in checks) {
+    if (c.result == 'no-heat' && checkRoundOf(breedingDate, c.checkDate) == round) {
+      return (check: c, round: round, late: late);
+    }
+  }
+  return null;
+}
+
+/// How many of her 2 heat checks have something recorded (not how many
+/// records — two records in one check is still 1).
+int checksDoneOf(String breedingDate, List<PregnancyCheck> checks) =>
+    {for (final c in checks) checkRoundOf(breedingDate, c.checkDate)}.length;

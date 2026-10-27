@@ -404,7 +404,7 @@ class HealthTimeline extends StatelessWidget {
   }
 }
 
-/// A section header in a cycle's health history ("DURING GESTATION (2)").
+/// A section header in a cycle's health history ("DURING GESTATION ……… 2").
 class HistorySectionHeader extends StatelessWidget {
   const HistorySectionHeader({super.key, required this.section, required this.count});
 
@@ -415,9 +415,19 @@ class HistorySectionHeader extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
         key: Key('historySection-$section'),
         padding: const EdgeInsets.only(top: 4),
-        child: Text(
-          '${context.t(historySectionLabelKeys[section]!)} ($count)'.toUpperCase(),
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.4, color: AppColors.neutral500),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                context.t(historySectionLabelKeys[section]!).toUpperCase(),
+                style: _sectionStyle,
+              ),
+            ),
+            Text('$count', style: _sectionStyle),
+          ],
         ),
       );
+
+  static const _sectionStyle =
+      TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.66, color: AppColors.neutral500);
 }

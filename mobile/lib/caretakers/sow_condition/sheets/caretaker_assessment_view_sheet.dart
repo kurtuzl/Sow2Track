@@ -8,6 +8,15 @@ import '../../../models/health_assessment.dart';
 import '../../../sow_condition/widgets/assessment_audit_info.dart';
 import '../../../sow_condition/widgets/assessment_view_body.dart';
 import '../../../state/my_sow_condition_controller.dart';
+import '../../../state/vaccination_controller.dart';
+
+/// "Also add to her care records": her cycle, while she's In Gestation or
+/// After Farrowing (care records exist only then).
+String? caretakerCareBreedingId(BuildContext context, String sowId) {
+  final row = context.read<MySowConditionController>().rows.where((r) => r.sowId == sowId).firstOrNull;
+  if (row == null || (row.assessStage != 'gestation' && row.assessStage != 'lactating')) return null;
+  return row.breeding?.id;
+}
 
 /// Caretaker's own single-assessment view — the same [AssessmentViewBody] as
 /// the Owner's. Action Taken persists through
@@ -15,8 +24,10 @@ import '../../../state/my_sow_condition_controller.dart';
 /// the backend independently re-verifies the sow is assigned to the caller.
 Future<void> openCaretakerAssessmentViewSheet(
   BuildContext context,
-  HealthAssessment assessment,
-) {
+  HealthAssessment assessment, {
+  bool lastBadge = false,
+  VoidCallback? onViewHistory,
+}) {
   return showModalBottomSheet<void>(
     context: context,
     sheetAnimationStyle: sheetAnimation,
@@ -41,6 +52,10 @@ Future<void> openCaretakerAssessmentViewSheet(
           planFromCard: true,
           notPlannedKey: 'nextCheckOwnerPlans',
         ),
+        lastBadge: lastBadge,
+        onViewHistory: onViewHistory,
+        careBreedingId: caretakerCareBreedingId(sheetContext, assessment.sowId),
+        careApi: sheetContext.read<MyVaccinationController?>()?.api,
       );
     },
   );

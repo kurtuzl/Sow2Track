@@ -1,3 +1,4 @@
+import '../../pregnancy_check/heat_check_sheet.dart' show heatCheckErrorText;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -100,7 +101,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
       }
       return true;
     } catch (error) {
-      if (mounted) showSnack(context, describeError(error), isError: true);
+      if (mounted) showSnack(context, heatCheckErrorText(context, error), isError: true);
       return false;
     }
   }

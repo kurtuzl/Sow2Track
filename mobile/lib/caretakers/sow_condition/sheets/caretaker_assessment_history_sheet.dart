@@ -1,3 +1,6 @@
+import '../../../shared/widgets/scroll_hint.dart';
+import '../../../sow_condition/widgets/history_row_parts.dart';
+import 'caretaker_assessment_view_sheet.dart';
 import 'package:flutter/material.dart';
 import '../../../core/motion.dart';
 import 'package:provider/provider.dart';
@@ -18,7 +21,6 @@ import '../../../state/auth_controller.dart';
 import '../../../state/my_sow_condition_controller.dart';
 import '../../../sow_condition/widgets/assessment_common.dart';
 import '../../../sow_condition/action_taken.dart';
-import '../../../sow_condition/assessed_by.dart';
 import '../../../sow_condition/widgets/assessment_audit_info.dart';
 import '../../../shared/widgets/lucide_icons.dart';
 
@@ -79,6 +81,8 @@ class _CaretakerAssessmentHistorySheet extends StatefulWidget {
 
 class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHistorySheet> {
   String? _expandedId;
+  // Until one is tapped, the newest check is open.
+  bool _touched = false;
   String? _editingId;
   AssessmentForm? _editForm;
   // Editing an assessment made with the stage-aware checklist (v2).
@@ -87,6 +91,7 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
   String? _actionEditId;
   final TextEditingController _actionDraft = TextEditingController();
   bool _busy = false;
+  final ScrollController _scroll = ScrollController();
 
   /// The cycle's full history — incl. undone assessments (flagged), each
   /// with its task + audit trail. Loaded on open and after every change;
@@ -115,6 +120,7 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
   void dispose() {
     _editNotes.dispose();
     _actionDraft.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -123,6 +129,7 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
       setState(() {
         _editingId = a.id;
         _expandedId = a.id;
+        _touched = true;
         _editV2 = ChecklistForm.fromAssessment(a);
         _editNotes.text = a.notes;
       });
@@ -131,6 +138,7 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
     setState(() {
       _editingId = a.id;
       _expandedId = a.id;
+      _touched = true;
       _editForm = AssessmentForm(
         appetite: a.appetite,
         activityLevel: a.activityLevel,
@@ -269,7 +277,7 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        context.t('conditionHistoryTitle'),
+                        context.t('checkHistoryTitle'),
                         style: const TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w600,
@@ -278,11 +286,14 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        widget.breedingId.isEmpty
-                            ? '${widget.sowNumber} · ${context.t('beforeFirstBreeding')}'
-                            : widget.cycleNumber != null
-                                ? '${widget.sowNumber} · ${context.t('cycleNumber', {'n': widget.cycleNumber!})}'
-                                : widget.sowNumber,
+                        (widget.breedingId.isEmpty
+                                ? '${widget.sowNumber} · ${context.t('beforeFirstBreeding')}'
+                                : widget.cycleNumber != null
+                                    ? '${widget.sowNumber} · ${context.t('cycleNumber', {'n': widget.cycleNumber!})}'
+                                    : widget.sowNumber) +
+                            (rows.isEmpty
+                                ? ''
+                                : ' · ${rows.length == 1 ? context.t('checksCountOne') : context.t('checksCount', {'n': rows.length})}'),
                         key: const Key('historyCycle'),
                         style: const TextStyle(
                           fontSize: 12,
@@ -304,7 +315,10 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
           Flexible(
             child: rows.isEmpty
                 ? const _EmptyHistory()
-                : ListView.separated(
+                : ScrollHint(
+                  controller: _scroll,
+                  child: ListView.separated(
+                    controller: _scroll,
                     padding: const EdgeInsets.all(24),
                     itemCount: layout.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 12),
@@ -315,8 +329,13 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
                       }
                       return _HistoryCard(
                       assessment: rows[i],
+                      // The check below it in the same group.
+                      older: n + 1 < layout.length && layout[n + 1].index != null
+                          ? rows[layout[n + 1].index!]
+                          : null,
+                      onOpen: () => openCaretakerAssessmentViewSheet(context, rows[i]),
                       entry: entries[i],
-                      expanded: _expandedId == rows[i].id,
+                      expanded: (_touched ? _expandedId : rows.first.id) == rows[i].id,
                       editing: _editingId == rows[i].id,
                       editForm: _editingId == rows[i].id ? _editForm : null,
                       editV2: _editingId == rows[i].id ? _editV2 : null,
@@ -324,8 +343,9 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
                       editNotes: _editNotes,
                       busy: _busy,
                       onToggle: () => setState(() {
-                        _expandedId =
-                            _expandedId == rows[i].id ? null : rows[i].id;
+                        final open = (_touched ? _expandedId : rows.first.id) == rows[i].id;
+                        _touched = true;
+                        _expandedId = open ? null : rows[i].id;
                       }),
                       onStartEdit: () => _startEdit(rows[i]),
                       onCancelEdit: _cancelEdit,
@@ -339,6 +359,7 @@ class _CaretakerAssessmentHistorySheetState extends State<_CaretakerAssessmentHi
                     );
                     },
                   ),
+                ),
           ),
         ],
       ),
@@ -381,6 +402,8 @@ class _EmptyHistory extends StatelessWidget {
 class _HistoryCard extends StatelessWidget {
   const _HistoryCard({
     required this.assessment,
+    this.older,
+    this.onOpen,
     required this.entry,
     required this.expanded,
     required this.editing,
@@ -402,6 +425,12 @@ class _HistoryCard extends StatelessWidget {
   });
 
   final HealthAssessment assessment;
+
+  /// The check below it in the same group (better / same / worse).
+  final HealthAssessment? older;
+
+  /// "Open this check ›" — the full check window.
+  final VoidCallback? onOpen;
 
   /// History detail for this assessment (task, undone, audit trail).
   final AssessmentHistoryEntry entry;
@@ -445,18 +474,12 @@ class _HistoryCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final a = assessment;
-    final cfg = riskStyle(a.riskLevel);
-    final signs = assessmentSigns(context, a);
-    final mainConcern = signs.isNotEmpty ? signs.first.label : context.t('noConcernsReported');
 
     return Container(
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.neutral200),
-        boxShadow: const [
-          BoxShadow(color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1)),
-        ],
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -465,67 +488,8 @@ class _HistoryCard extends StatelessWidget {
           InkWell(
             onTap: editing ? null : onToggle,
             child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Container(
-                    width: 12,
-                    height: 12,
-                    decoration:
-                        BoxDecoration(color: cfg.dot, shape: BoxShape.circle),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                formatDate(a.assessmentDate),
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.neutral900,
-                                ),
-                              ),
-                            ),
-                            if (readOnly) ...[
-                              const HistoryUndoneChip(),
-                              const SizedBox(width: 6),
-                            ],
-                            // Risky, and nothing written about what was done.
-                            if (!readOnly &&
-                                a.riskLevel != 'low' &&
-                                a.actionTaken.trim().isEmpty) ...[
-                              const HistoryNoActionChip(),
-                              const SizedBox(width: 6),
-                            ],
-                            RiskBadge(riskLevel: a.riskLevel),
-                          ],
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          mainConcern,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.neutral500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  LucideIcon(
-                    expanded ? Lucide.chevronUp : Lucide.chevronDown,
-                    size: 18,
-                    color: AppColors.neutral400,
-                  ),
-                ],
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: HistoryRowHeader(assessment: a, older: older, undone: readOnly),
             ),
           ),
           if (expanded && !editing) _details(context),
@@ -547,16 +511,7 @@ class _HistoryCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           AssessmentAuditInfo(entry: entry, viewer: HistoryViewer.caretaker),
-          Text(
-            '${assessmentDayText(context, a)}'
-            '${context.t('assessedByInline', {'who': assessedByText(context, a)})}',
-            style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-          ),
-          const SizedBox(height: 12),
-          RiskIndicators(
-            riskLevel: a.riskLevel,
-            indicators: [for (final sign in assessmentSigns(context, a)) signText(context, sign)],
-          ),
+          HistoryRowSummary(assessment: a, undone: readOnly, onOpen: onOpen),
           if (a.photosTotal > 0) ...[
             const SizedBox(height: 12),
             AssessmentSectionLabel(

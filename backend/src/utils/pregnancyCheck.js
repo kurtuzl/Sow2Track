@@ -47,6 +47,26 @@ const validateCheck = (check, breeding, today) => {
   return null;
 };
 
+/** 1st or 2nd heat check, by the day she was checked. */
+const roundOfDay = (day) => (day >= SECOND_WINDOW.from ? 2 : 1);
+
+/** Pure: a check that already covers this one, or null. One record per day
+ *  (two people seeing the same thing), and one "No heat" per heat check —
+ *  "Heat seen" stays open (heat can show a few days after "no heat").
+ *  `checks` = this attempt's ({ checkDate, result, checkedByName }). */
+const duplicateCheckOf = (check, checks, breedingDate) => {
+  const sameDay = (checks ?? []).find((c) => c.checkDate === check.checkDate);
+  if (sameDay) return { reason: "heatCheckSameDay", existing: sameDay };
+  if (check.result === "no-heat") {
+    const round = roundOfDay(dayOf(breedingDate, check.checkDate));
+    const noHeat = (checks ?? []).find(
+      (c) => c.result === "no-heat" && roundOfDay(dayOf(breedingDate, c.checkDate)) === round
+    );
+    if (noHeat) return { reason: "heatCheckNoHeatDone", existing: noHeat, round };
+  }
+  return null;
+};
+
 /** Pure: where she is in the check. `checks` = this attempt's checks
  *  ({ checkDate, result, createdAt? }). Phases:
  *   heat-seen      → suggest Unsuccessful (a check saw heat / scan not pregnant)
@@ -113,6 +133,8 @@ module.exports = {
   addDays,
   windowsOf,
   validateCheck,
+  roundOfDay,
+  duplicateCheckOf,
   checkStatusOf,
   heatCheckReminderOf,
   REMINDER_FROM_HOUR,

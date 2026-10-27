@@ -539,6 +539,11 @@ abstract final class Lucide {
     LucidePart.path('m20 3-2 2v15c0 .6.4 1 1 1h2c.6 0 1-.4 1-1V5Z'),
   ]);
 
+  /// Lucide `flame` (its "t3 5.5" written out as the same Q curve).
+  static const flame = LucideGlyph([
+    LucidePart.path('M12 3q1 4 4 6.5Q19 12 19 15a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4'),
+  ]);
+
   /// Lucide `circle-x`.
   static const circleX = LucideGlyph([
     LucidePart.circle(12, 12, 10),

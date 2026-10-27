@@ -136,7 +136,12 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
     if (id == null || !c.initialised) return;
     for (final a in c.assessments) {
       if (a.id == id) {
-        openCaretakerAssessmentViewSheet(context, a);
+        final row = c.rows.where((r) => r.sowId == a.sowId).firstOrNull;
+        openCaretakerAssessmentViewSheet(
+          context,
+          a,
+          onViewHistory: row == null ? null : () => _openHistory(row),
+        );
         return;
       }
     }
@@ -495,8 +500,12 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
                     progressPercent: rows[i].breeding == null
                         ? 0
                         : c.progressPercent(rows[i].breeding!),
-                    onView: (HealthAssessment a) =>
-                        openCaretakerAssessmentViewSheet(context, a),
+                    onView: (HealthAssessment a) => openCaretakerAssessmentViewSheet(
+                      context,
+                      a,
+                      lastBadge: true,
+                      onViewHistory: () => _openHistory(rows[i]),
+                    ),
                     onHistory: () => _openHistory(rows[i]),
                     onAssess: () => _openAssess(row, task: cardTask),
                   ),

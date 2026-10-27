@@ -7,25 +7,32 @@ import '../../shared/widgets/lucide_icons.dart';
 
 /// The "Photos (Optional)" capture field on the Health Assessment checklist —
 /// Figma Make `HealthAssessmentModal`. A label + "{n}/5 photos" counter, a
-/// 3-column grid of removable thumbnails, and a dashed "Add Photo" /
-/// "Add Another Photo" button (a pulsing "Processing…" state while a pick is in
-/// flight). At 5 photos the button is replaced by the "Maximum" note.
+/// 3-column grid of removable thumbnails, and two buttons side by side —
+/// "Take photo" (the camera, one tap) and "Choose photo" (the gallery) — a
+/// pulsing "Processing…" in their place while a pick is in flight. At 5
+/// photos they're replaced by the "Maximum" note.
 ///
-/// This widget is presentational: [onAdd] opens the camera / gallery chooser,
-/// [onRemove] drops one photo. Photos are `data:image/...;base64,...` URLs.
+/// This widget is presentational: [onTakePhoto] / [onChoosePhoto] open the
+/// camera / gallery, [onRemove] drops one photo. Photos are `data:image/...;base64,...` URLs.
 class AssessmentPhotoField extends StatelessWidget {
   const AssessmentPhotoField({
     super.key,
     required this.photos,
     required this.loading,
-    required this.onAdd,
+    required this.onTakePhoto,
+    required this.onChoosePhoto,
     required this.onRemove,
     this.maxPhotos = 5,
   });
 
   final List<String> photos;
   final bool loading;
-  final VoidCallback onAdd;
+
+  /// Opens the camera.
+  final VoidCallback? onTakePhoto;
+
+  /// Opens the gallery.
+  final VoidCallback? onChoosePhoto;
   final ValueChanged<int> onRemove;
   final int maxPhotos;
 
@@ -86,11 +93,46 @@ class AssessmentPhotoField extends StatelessWidget {
         ],
         if (photos.length < maxPhotos) ...[
           const SizedBox(height: 8),
-          _AddButton(
-            loading: loading,
-            firstPhoto: photos.isEmpty,
-            onTap: loading ? null : onAdd,
-          ),
+          // While one is being added: "Processing…" in their place.
+          if (loading)
+            const _AddButton(loading: true, firstPhoto: false, onTap: null)
+          else
+            // The camera is one tap: Take photo | Choose photo.
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.icon(
+                    key: const Key('takePhoto'),
+                    onPressed: onTakePhoto,
+                    icon: const LucideIcon(Lucide.camera, size: 17, color: AppColors.white),
+                    label: Text(context.t('takePhotoShort')),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.emerald600,
+                      minimumSize: const Size.fromHeight(44),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    key: const Key('choosePhoto'),
+                    onPressed: onChoosePhoto,
+                    icon: const LucideIcon(Lucide.images, size: 17),
+                    label: Text(context.t('choosePhoto')),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.neutral700,
+                      backgroundColor: AppColors.white,
+                      side: const BorderSide(color: AppColors.neutral300),
+                      minimumSize: const Size.fromHeight(44),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ),
+              ],
+            ),
         ] else ...[
           const SizedBox(height: 4),
           Center(

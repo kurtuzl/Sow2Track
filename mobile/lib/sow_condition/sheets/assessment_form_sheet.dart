@@ -1,5 +1,5 @@
+import '../../shared/widgets/scroll_hint.dart';
 import 'package:flutter/material.dart';
-import '../../core/motion.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/app_colors.dart';
@@ -124,40 +124,9 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
     super.dispose();
   }
 
-  Future<void> _addPhoto() async {
+  /// "Take photo" (the camera) or "Choose photo" (the gallery).
+  Future<void> _addPhoto(ImageSource source) async {
     if (_photoLoading || _photos.length >= _maxPhotos) return;
-    final source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      sheetAnimationStyle: sheetAnimation,
-      backgroundColor: AppColors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const LucideIcon(
-                Lucide.camera,
-                color: AppColors.neutral700,
-              ),
-              title: Text(context.tRead('takePhoto')),
-              onTap: () => Navigator.of(sheetContext).pop(ImageSource.camera),
-            ),
-            ListTile(
-              leading: const LucideIcon(
-                Lucide.images,
-                color: AppColors.neutral700,
-              ),
-              title: Text(context.tRead('chooseFromGallery')),
-              onTap: () => Navigator.of(sheetContext).pop(ImageSource.gallery),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (source == null || !mounted) return;
     setState(() => _photoLoading = true);
     try {
       final dataUrl = await pickAssessmentPhoto(source);
@@ -232,10 +201,13 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
           children: [
             _header(),
             Flexible(
-              child: SingleChildScrollView(
+              child: ScrollHint(
                 controller: _scroll,
-                padding: const EdgeInsets.all(24),
-                child: _checklist(),
+                child: SingleChildScrollView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.all(24),
+                  child: _checklist(),
+                ),
               ),
             ),
           ],
@@ -505,7 +477,8 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
         AssessmentPhotoField(
           photos: _photos,
           loading: _photoLoading,
-          onAdd: _submitting ? () {} : _addPhoto,
+          onTakePhoto: _submitting ? null : () => _addPhoto(ImageSource.camera),
+          onChoosePhoto: _submitting ? null : () => _addPhoto(ImageSource.gallery),
           onRemove: _submitting
               ? (_) {}
               : (i) => setState(() => _photos.removeAt(i)),
@@ -615,50 +588,4 @@ class _AssessmentFormSheetState extends State<AssessmentFormSheet> {
       ],
     );
   }
-}
-
-/// The result screen's footer: View History + Done.
-class AssessmentResultFooter extends StatelessWidget {
-  const AssessmentResultFooter({super.key, required this.onViewHistory});
-
-  final VoidCallback onViewHistory;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      OutlinedButton.icon(
-        onPressed: () {
-          Navigator.of(context).pop();
-          onViewHistory();
-        },
-        icon: const LucideIcon(Lucide.rotateCcwClock, size: 16),
-        label: Text(context.t('viewHistoryButton')),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.emerald700,
-          side: const BorderSide(color: AppColors.emerald600, width: 2),
-          minimumSize: const Size.fromHeight(50),
-          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-      ),
-      const SizedBox(height: 8),
-      ElevatedButton(
-        onPressed: () => Navigator.of(context).pop(),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.emerald600,
-          foregroundColor: AppColors.white,
-          elevation: 0,
-          minimumSize: const Size.fromHeight(50),
-          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-          ),
-        ),
-        child: Text(context.t('done')),
-      ),
-    ],
-  );
 }

@@ -6,7 +6,7 @@
 const { pool } = require("../config/postgres");
 const { manilaToday } = require("../utils/gestation");
 const { findMyActiveCaretaker, isAssignedSow } = require("../utils/caretakerAccess");
-const { validateCheck, dayOf, checkStatusOf } = require("../utils/pregnancyCheck");
+const { validateCheck, dayOf, checkStatusOf, duplicateCheckOf } = require("../utils/pregnancyCheck");
 const { completeHeatCheckTasks, reopenHeatCheckTask, listOpenHeatCheckTasks } = require("../utils/heatCheckTasks");
 
 const CHECK_COLUMNS = `id, farm_id, breeding_id, sow_id, attempt_date::text AS attempt_date,
@@ -54,6 +54,7 @@ const attemptChecks = async (breeding) => {
  *  Owner's check completed is told. */
 const insertCheck = async (breeding, body, by) => {
   const saved = await insertCheckRow(breeding, body, by);
+  if (saved.duplicate) return saved;
   const done = await completeHeatCheckTasks(pool, {
     farmId: breeding.farm_id,
     sowId: breeding.sow_id,
@@ -78,8 +79,51 @@ const insertCheck = async (breeding, body, by) => {
   return { ...saved, task_id: done[0].id };
 };
 
+/** Saves the check — unless one already covers it ({ duplicate }): one record
+ *  per day, one "No heat" per heat check. Checked and saved under a lock on
+ *  her breeding, so two people saving at the same moment can't both get in. */
 const insertCheckRow = async (breeding, body, by) => {
-  const { rows } = await pool.query(
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(`SELECT id FROM breedings WHERE id = $1 FOR UPDATE`, [breeding.id]);
+    const { rows: existing } = await client.query(
+      `SELECT ${CHECK_COLUMNS} FROM pregnancy_checks WHERE breeding_id = $1 AND attempt_date = $2`,
+      [breeding.id, breeding.breeding_date]
+    );
+    const duplicate = duplicateCheckOf(body, existing.map(serializeCheck), breeding.breeding_date);
+    if (duplicate) {
+      await client.query("ROLLBACK");
+      return { duplicate };
+    }
+    const saved = await insertCheckQuery(client, breeding, body, by);
+    await client.query("COMMIT");
+    return saved;
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+};
+
+/** A check already covers this one: 409 with why (the apps say it in the
+ *  user's language) and which check it was. */
+const respondDuplicate = (res, duplicate) => {
+  const e = duplicate.existing;
+  res.status(409).json({
+    success: false,
+    reason: duplicate.reason,
+    message:
+      duplicate.reason === "heatCheckSameDay"
+        ? `Already recorded for ${e.checkDate} by ${e.checkedByName}. Nothing was added.`
+        : `The ${duplicate.round === 2 ? "2nd" : "1st"} heat check already has "No heat" (${e.checkDate}, by ${e.checkedByName}). Nothing was added.`,
+    existing: { checkDate: e.checkDate, result: e.result, checkedByName: e.checkedByName, round: duplicate.round ?? null },
+  });
+};
+
+const insertCheckQuery = async (client, breeding, body, by) => {
+  const { rows } = await client.query(
     `INSERT INTO pregnancy_checks (farm_id, breeding_id, sow_id, attempt_date, check_date, method, result, notes,
        checked_by_uid, checked_by_role, checked_by_name)
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
@@ -155,6 +199,7 @@ const recordCheck = async (req, res) => {
     const { check, error } = checkFromBody(req.body, breeding, today);
     if (error) return res.status(400).json({ success: false, message: error });
     const saved = await insertCheck(breeding, check, { uid: req.user.uid, role: "Owner", name: nameOf(req, "Owner") });
+    if (saved.duplicate) return respondDuplicate(res, saved.duplicate);
     // (No "sow's caretaker" any more — caretakers work on the whole farm and
     // see her checks on her card; whoever holds her Heat Check task is told
     // by that task.)
@@ -225,6 +270,7 @@ const recordMyCheck = async (req, res) => {
     if (error) return res.status(400).json({ success: false, message: error });
     const name = nameOf(req, "Caretaker");
     const saved = await insertCheck(breeding, check, { uid: req.user.uid, role: "Caretaker", name });
+    if (saved.duplicate) return respondDuplicate(res, saved.duplicate);
 
     try {
       await pool.query(

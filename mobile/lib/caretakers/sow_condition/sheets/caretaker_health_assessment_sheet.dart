@@ -16,6 +16,8 @@ import '../../../state/auth_controller.dart';
 import '../../../state/my_caretaker_controller.dart';
 import '../../../state/my_sow_condition_controller.dart';
 import '../../../state/my_task_controller.dart';
+import '../../../state/vaccination_controller.dart';
+import 'caretaker_assessment_view_sheet.dart';
 import '../../../shared/widgets/lucide_icons.dart';
 import '../../../shared/widgets/highlight_frame.dart';
 import '../../../sow_condition/previous_action_prompt.dart';
@@ -37,10 +39,13 @@ Future<void> openCaretakerHealthAssessmentSheet(
 }) async {
   // Her last risky check has nothing written: ask first (optional).
   final mine = context.read<MySowConditionController>();
+  final careBreedingId = caretakerCareBreedingId(context, sow.id);
   final go = await askPreviousAction(
     context,
     previousAssessment,
     save: (id, text) => mine.updateAssessment(id, actionTaken: text),
+    careBreedingId: careBreedingId,
+    careApi: context.read<MyVaccinationController?>()?.api,
   );
   if (!go || !context.mounted) return;
   // Saved: once the sheet (with her result) closes, her card is outlined.
@@ -109,7 +114,9 @@ Future<void> openCaretakerHealthAssessmentSheet(
             planFromCard: true,
             notPlannedKey: 'nextCheckOwnerPlans',
           ),
-          footer: AssessmentResultFooter(onViewHistory: onViewHistory),
+          onViewHistory: onViewHistory,
+          careBreedingId: careBreedingId,
+          careApi: sheetContext.read<MyVaccinationController?>()?.api,
           // One submission did both: say so plainly.
           banner: task == null
               ? null

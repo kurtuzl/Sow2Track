@@ -152,7 +152,12 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
     if (id == null || !c.initialised) return;
     for (final a in c.assessments) {
       if (a.id == id) {
-        openAssessmentViewSheet(context, a);
+        final row = c.rows.where((r) => r.sowId == a.sowId).firstOrNull;
+        openAssessmentViewSheet(
+          context,
+          a,
+          onViewHistory: row == null ? null : () => _openHistory(row),
+        );
         return;
       }
     }
@@ -189,24 +194,8 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
 
   /// The earliest pending Health Assessment task for [sowId] — a caretaker's,
   /// or the Owner's own recheck (no assignee).
-  Task? _pendingTaskFor(String sowId) {
-    final c = context.read<TaskController?>();
-    final tasks = [
-      ...?c?.caretakerManagementTasks,
-      for (final t in c?.tasks ?? const <Task>[])
-        if (t.assignedTo == null) t,
-    ];
-    final pending =
-        [
-          for (final t in tasks)
-            if (t.isHealthAssessment && !t.completed && t.sowId == sowId) t,
-        ]..sort(
-          (a, b) => '${a.dueDate} ${a.dueTime}'.compareTo(
-            '${b.dueDate} ${b.dueTime}',
-          ),
-        );
-    return pending.firstOrNull;
-  }
+  Task? _pendingTaskFor(String sowId) =>
+      pendingHealthTaskFor(context.read<TaskController?>(), sowId);
 
   // Assess / Reassess: carries the sow's pending task once it's due, so
   // assessing completes it (same as on the caretaker's Health page) —
@@ -530,8 +519,12 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
                 progressPercent: rows[i].breeding == null
                     ? 0
                     : c.progressPercent(rows[i].breeding!),
-                onView: (HealthAssessment a) =>
-                    openAssessmentViewSheet(context, a),
+                onView: (HealthAssessment a) => openAssessmentViewSheet(
+                  context,
+                  a,
+                  lastBadge: true,
+                  onViewHistory: () => _openHistory(rows[i]),
+                ),
                 onHistory: () => _openHistory(rows[i]),
                 onAssess: () => _openAssess(rows[i]),
                 nextCheck: _nextCheck(rows[i].sowId),

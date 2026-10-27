@@ -11,7 +11,6 @@ import 'heat_check_sheet.dart';
 import 'heat_reminder_quick_sheet.dart';
 import '../core/gestation.dart';
 import '../shared/widgets/lucide_icons.dart';
-import '../shared/widgets/already_checked_dialog.dart';
 
 typedef HeatCheckInput = ({String method, String result, String checkDate, String notes});
 
@@ -94,25 +93,16 @@ class PregnancyCheckPanel extends StatelessWidget {
   final bool busy;
 
   Future<void> _openSheet(BuildContext context) async {
-    // Someone already checked her today: ask before a second one.
-    final today = todayString();
-    final todays = checks.where((c) => c.breedingId == breeding.id && c.checkDate == today).lastOrNull;
-    if (todays != null) {
-      final ok = await confirmAlreadyCheckedToday(
-        context,
-        sow: breeding.sowNumber,
-        byName: todays.checkedByName,
-        byMe: currentUid != null && todays.checkedByUid == currentUid,
-        heat: true,
-      );
-      if (!ok || !context.mounted) return;
-    }
+    // One record per day, one "No heat" per heat check — the sheet says so
+    // (after a "No heat" it's "Saw heat?").
+    final mine = attemptChecks(checks, breeding.id, breeding.breedingDate);
+    final saw = sawHeatOf(breeding.breedingDate, mine, todayString());
     final input = await showAppBottomSheet<HeatCheckInput>(
       context,
-      title: '${context.tRead('recordHeatCheck')} · ${breeding.sowNumber}',
+      title: '${context.tRead(saw != null ? 'sawHeatButton' : 'recordHeatCheck')} · ${breeding.sowNumber}',
       child: HeatCheckSheet(
         breedingDate: breeding.breedingDate,
-        checks: attemptChecks(checks, breeding.id, breeding.breedingDate),
+        checks: mine,
         taskLine: openTask == null
             ? null
             : context.tRead('heatSheetTaskLine', {'date': _short(context, openTask!.dueDate)}),
@@ -224,6 +214,8 @@ class PregnancyCheckPanel extends StatelessWidget {
     final display = checkPhaseDisplay[status.phase]!;
     String short(String d) => _short(context, d);
     final block = recordBlockOf(status);
+    // This heat check already has "No heat": the button is "Saw heat?".
+    final saw = sawHeatOf(breeding.breedingDate, mine, todayString());
     final givenToCaretaker = openTask?.assignedTo != null;
     final caretakerView = viewerCaretakerId != null;
     // The caretaker's own task (from their side).
@@ -454,7 +446,18 @@ class PregnancyCheckPanel extends StatelessWidget {
           const SizedBox(height: 10),
           SizedBox(
             height: 40,
-            child: mine.isEmpty && block == null
+            child: saw != null
+                ? OutlinedButton.icon(
+                    key: const Key('sawHeat'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.red700,
+                      side: const BorderSide(color: AppColors.red200),
+                    ),
+                    onPressed: busy ? null : () => _openSheet(context),
+                    icon: const LucideIcon(Lucide.flame, size: 16),
+                    label: Text(context.t('sawHeatButton')),
+                  )
+                : mine.isEmpty && block == null
                 ? ElevatedButton.icon(
                     key: const Key('recordHeatCheck'),
                     onPressed: busy ? null : () => _openSheet(context),
@@ -472,6 +475,21 @@ class PregnancyCheckPanel extends StatelessWidget {
                     label: Text(context.t('recordHeatCheck')),
                   ),
           ),
+          if (saw != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                context.t(saw.late ? 'sawHeatLateLine' : 'sawHeatDoneLine', {
+                  'round': context.t(saw.round == 2 ? 'heatRowSecond' : 'heatRowFirst'),
+                  'date': _short(context, saw.check.checkDate),
+                  'name': saw.check.checkedByName,
+                  'until': _short(context, status.windows.second.to),
+                }),
+                key: const Key('sawHeatLine'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: AppColors.neutral500),
+              ),
+            ),
           if (onAssign != null && decided)
             whoLineRow(value: context.t('heatWhoDone'), valueColor: AppColors.neutral500)
           else if (onAssign != null)
@@ -551,7 +569,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                 Expanded(
                   child: Text(
                     '${!decided && remindersOff ? context.t('heatReminderOff') : !decided && reminder != null ? reminder : context.t('heatNoMoreReminders')}'
-                    ' · ${mine.isEmpty ? context.t('heatNoResultShort') : context.t('heatChecksDoneCount', {'n': mine.length > 2 ? 2 : mine.length})}',
+                    ' · ${mine.isEmpty ? context.t('heatNoResultShort') : context.t('heatChecksDoneCount', {'n': checksDoneOf(breeding.breedingDate, mine)})}',
                     style: TextStyle(
                       fontSize: 11,
                       color: AppColors.neutral500,

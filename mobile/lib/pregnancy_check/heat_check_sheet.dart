@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../core/api_exception.dart';
 import '../core/app_colors.dart';
+import '../core/errors.dart';
 import '../core/date_utils.dart';
 import '../core/pregnancy_check.dart';
 import '../i18n/t.dart';
@@ -8,6 +10,45 @@ import '../shared/widgets/date_field.dart';
 import '../shared/widgets/form_notes.dart';
 import '../shared/widgets/lucide_icons.dart';
 import 'heat_meaning_box.dart';
+
+/// "Already recorded today — Heat seen, Oct 24 by Ana Reyes. Nothing was
+/// added." in the user's language. Same as Web.
+String duplicateCheckText(BuildContext context, DuplicateCheck d) {
+  final e = d.existing;
+  final date = context.fmtDate(e.checkDate).replaceFirst(RegExp(r',? \d{4}$'), '');
+  if (d.reason == 'heatCheckSameDay') {
+    return context.tRead(e.checkDate == todayString() ? 'heatCheckSameDayToday' : 'heatCheckSameDayOther', {
+      'result': context.tRead(checkResultKeys[e.result] ?? 'heatResultHeatShort'),
+      'date': date,
+      'name': e.checkedByName,
+    });
+  }
+  return context.tRead('heatCheckNoHeatDone', {
+    'round': context.tRead(d.round == 2 ? 'heatRowSecond' : 'heatRowFirst'),
+    'date': date,
+    'name': e.checkedByName,
+  });
+}
+
+/// A heat check save's error in words: the server said a check already
+/// covers it (in the user's language), else its message.
+String heatCheckErrorText(BuildContext context, Object error) {
+  if (error is ApiException &&
+      (error.reason == 'heatCheckSameDay' || error.reason == 'heatCheckNoHeatDone') &&
+      error.body?['existing'] is Map) {
+    final e = error.body!['existing'] as Map;
+    return duplicateCheckText(context, (
+      reason: error.reason!,
+      existing: (
+        checkDate: '${e['checkDate'] ?? ''}',
+        result: '${e['result'] ?? ''}',
+        checkedByName: '${e['checkedByName'] ?? ''}',
+      ),
+      round: e['round'] is int ? e['round'] as int : null,
+    ));
+  }
+  return describeError(error);
+}
 
 /// "Record heat check": which check it is, whether she is in heat, how she
 /// was checked — and what that means, shown while choosing. Pops the answers
@@ -33,8 +74,10 @@ class HeatCheckSheet extends StatefulWidget {
 }
 
 class _HeatCheckSheetState extends State<HeatCheckSheet> {
+  // This heat check already has "No heat": only heat can still be recorded.
+  late final _saw = sawHeatOf(widget.breedingDate, widget.checks, todayString());
   String? _method;
-  String? _result;
+  late String? _result = _saw != null ? 'heat' : null;
   late String _date = todayString();
   final _notes = TextEditingController();
 
@@ -100,6 +143,10 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
     final error = _method == null || _result == null
         ? null
         : checkInputError(method: _method!, checkDate: _date, breedingDate: widget.breedingDate, today: today);
+    // One record per day, one "No heat" per heat check (the server checks too).
+    final duplicate = _result == null || error != null
+        ? null
+        : duplicateCheckOf(checkDate: _date, result: _result!, checks: widget.checks, breedingDate: widget.breedingDate);
     final resultMissing = _tried && _result == null;
     final methodMissing = _tried && _method == null;
     const results = [('no-heat', 'heatResultNoHeat'), ('heat', 'heatResultHeat')];
@@ -137,6 +184,22 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           ),
           const SizedBox(height: 10),
         ],
+        if (_saw != null) ...[
+          Container(
+            key: const Key('heatSheetSawNote'),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(color: AppColors.emerald50, borderRadius: BorderRadius.circular(10)),
+            child: Text(
+              context.t('sawHeatSheetNote', {
+                'round': context.t(_saw.round == 2 ? 'heatRowSecond' : 'heatRowFirst'),
+                'date': short(_saw.check.checkDate),
+                'name': _saw.check.checkedByName,
+              }),
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.emerald700),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         Text(
           '${context.t(round == 1 ? 'heatRowFirst' : 'heatRowSecond')} · '
           '${context.t('heatCheckDayLine', {'day': checkDayOf(widget.breedingDate, date)})}',
@@ -156,12 +219,18 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
             runSpacing: 8,
             children: [
               for (final (value, key) in results)
+                if (_saw == null || value == 'heat')
                 _choice('heatResult-$value', context.t(key), _result == value, () => setState(() => _result = value),
                     invalid: resultMissing),
             ],
           ),
         ),
         FieldError(resultMissing ? context.t('pickHeatResult') : null),
+        if (_saw != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(context.t('sawHeatNoHeatHidden'), style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+          ),
         const SizedBox(height: 16),
         // Small farms check by watching her (no ultrasound; old scan records still show).
         _label(context.t('heatCheckHowLabel')),
@@ -206,6 +275,19 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           maxLength: 500,
           decoration: InputDecoration(labelText: context.t('heatCheckNotesLabel')),
         ),
+        if (duplicate != null)
+          Container(
+            key: const Key('heatCheckDuplicate'),
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.red50,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.red200),
+            ),
+            child: Text(duplicateCheckText(context, duplicate),
+                style: const TextStyle(fontSize: 12, color: AppColors.red700)),
+          ),
         if (error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -217,7 +299,7 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           key: const Key('saveHeatCheck'),
           style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
           // A date outside her check days already says why (red, above).
-          onPressed: error != null
+          onPressed: error != null || duplicate != null
               ? null
               : () {
                   if (_method == null || _result == null) {

@@ -11,12 +11,15 @@ export class ApiError extends Error {
    *  matching on the human-readable `message` text. Undefined when the
    *  backend didn't send one. */
   reason?: string
+  /** The whole response body (details next to `reason`). */
+  body?: unknown
 
-  constructor(message: string, status: number, reason?: string) {
+  constructor(message: string, status: number, reason?: string, body?: unknown) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.reason = reason
+    this.body = body
   }
 }
 
@@ -91,7 +94,7 @@ export async function apiRequest<T>(
       (data as { message?: string } | null)?.message ??
       `Request failed with status ${response.status}`
     const reason = (data as { reason?: string } | null)?.reason
-    throw new ApiError(message, response.status, reason)
+    throw new ApiError(message, response.status, reason, data)
   }
 
   return data as T

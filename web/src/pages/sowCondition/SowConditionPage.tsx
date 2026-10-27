@@ -19,6 +19,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { HealthAssessmentModal } from '../../components/sowCondition/HealthAssessmentModal'
 import { AssessmentHistoryModal } from '../../components/sowCondition/AssessmentHistoryModal'
 import { AssessmentViewModal } from '../../components/sowCondition/AssessmentViewModal'
+import type { NextCheckInfo } from '../../components/sowCondition/AssessmentDetails'
 import { RISK_STYLES } from '../../components/sowCondition/riskStyles'
 import { breedingApi } from '../../lib/api/breedings'
 import { sowApi } from '../../lib/api/sows'
@@ -129,6 +130,8 @@ export function SowConditionPage() {
     sowNumber: string
   } | null>(null)
   const [viewing, setViewing] = useState<HealthAssessment | null>(null)
+  // Opened from 👁 on her card: "Last check" in the window's header.
+  const [viewingLast, setViewingLast] = useState(false)
   // "See all" on a card's signs: every sign in a small window.
   const [signsFor, setSignsFor] = useState<{ sow: Sow; assessment: HealthAssessment } | null>(null)
   // Caretakers' Health Assessment tasks — assessing a sow with one pending
@@ -194,6 +197,7 @@ export function SowConditionPage() {
     if (target) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setViewing(target)
+      setViewingLast(false)
     } else {
       toast.error(t('assessmentNoLongerAvailable'))
     }
@@ -357,6 +361,37 @@ export function SowConditionPage() {
   )
 
   const assessing = assessingSowId ? (stageRows.find((r) => r.sow.id === assessingSowId) ?? null) : null
+
+  // The check window's "Next check": her planned Health Assessment task (the
+  // same one her card shows), with the same planner.
+  function nextCheckForSow(sowId: string): NextCheckInfo | null {
+    const sow = sows.find((s) => s.id === sowId)
+    if (!sow) return null
+    const latest = assessments
+      .filter((a) => a.sowId === sowId)
+      .sort((a, b) => `${b.assessmentDate}${b.createdAt}`.localeCompare(`${a.assessmentDate}${a.createdAt}`))[0]
+    const task = pendingTaskBySow.get(sowId) ?? null
+    const caretaker = task?.assignedTo ? (caretakers.find((c) => c.id === task.assignedTo) ?? null) : null
+    return {
+      when: task ? `${formatDate(task.dueDate)}${task.dueTime ? ` · ${formatTimeString12h(task.dueTime)}` : ''}` : null,
+      who: task?.assignedTo ? (caretaker?.name ?? t('caretakerRoleWord')) : t('youLabel'),
+      caretaker: Boolean(task?.assignedTo),
+      onPlan: () => setPlanningFor({ sow, riskLevel: latest?.riskLevel ?? null }),
+    }
+  }
+  // …only on her latest check (an older one has no "next").
+  function nextCheckFor(assessment: HealthAssessment): NextCheckInfo | null {
+    const latest = assessments
+      .filter((a) => a.sowId === assessment.sowId)
+      .sort((a, b) => `${b.assessmentDate}${b.createdAt}`.localeCompare(`${a.assessmentDate}${a.createdAt}`))[0]
+    return latest?.id === assessment.id ? nextCheckForSow(assessment.sowId) : null
+  }
+  // "Also add to her care records": her cycle, while she's In Gestation or
+  // After Farrowing (care records exist only then).
+  function careBreedingFor(sowId: string): string | null {
+    const row = stageRows.find((r) => r.sow.id === sowId)
+    return row && (row.stage === 'gestation' || row.stage === 'lactating') && row.breeding ? row.breeding.id : null
+  }
 
   function handleSaved(assessment: HealthAssessment) {
     setAssessments((prev) => [
@@ -946,7 +981,11 @@ export function SowConditionPage() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => latestAssessment && setViewing(latestAssessment)}
+                              onClick={() => {
+                                if (!latestAssessment) return
+                                setViewing(latestAssessment)
+                                setViewingLast(true)
+                              }}
                               disabled={!latestAssessment}
                               aria-label={t('viewLastCheck')}
                               title={t('viewLastCheck')}
@@ -1045,6 +1084,8 @@ export function SowConditionPage() {
               .sort((a, b) => `${b.assessmentDate}${b.createdAt}`.localeCompare(`${a.assessmentDate}${a.createdAt}`))[0]
           }
           taskId={assessTaskId ?? undefined}
+          next={nextCheckForSow(assessing.sow.id)}
+          careBreedingId={careBreedingFor(assessing.sow.id)}
           onPreviousUpdated={handleChanged}
           onClose={() => {
             setAssessingSowId(null)
@@ -1088,6 +1129,10 @@ export function SowConditionPage() {
           onClose={() => setHistoryFor(null)}
           onChanged={handleChanged}
           onDeleted={handleDeleted}
+          onOpen={(assessment) => {
+            setViewing(assessment)
+            setViewingLast(false)
+          }}
         />
       )}
 
@@ -1140,11 +1185,24 @@ export function SowConditionPage() {
 
       {viewing && (
         <AssessmentViewModal
+          key={viewing.id}
           assessment={viewing}
+          lastBadge={viewingLast}
+          next={nextCheckFor(viewing)}
+          careBreedingId={careBreedingFor(viewing.sowId)}
           onClose={() => setViewing(null)}
           onChanged={(assessment) => {
             handleChanged(assessment)
             setViewing(assessment)
+          }}
+          onViewHistory={() => {
+            const row = stageRows.find((r) => r.sow.id === viewing.sowId)
+            setHistoryFor({
+              breedingId: viewing.breedingId ?? null,
+              sowId: viewing.sowId,
+              sowNumber: row?.sow.tagId ?? viewing.sowNumber,
+            })
+            setViewing(null)
           }}
         />
       )}

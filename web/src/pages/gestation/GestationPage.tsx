@@ -35,7 +35,7 @@ import { sowApi } from '../../lib/api/sows'
 import { boarApi } from '../../lib/api/boars'
 import { daysUntilFarrowing, gestationDay } from '../../lib/gestation'
 import { formatDisplayDate, formatTimeString12h, getTodayString } from '../../lib/dates'
-import { attemptChecks, checkRowsOf, checkStatusOf, recordBlockOf } from '../../lib/pregnancyCheck'
+import { attemptChecks, checkRowsOf, checkStatusOf, heatCheckErrorText, recordBlockOf } from '../../lib/pregnancyCheck'
 import { FLASH_MS, flashElement } from '../../lib/flash'
 import { sowCard, useFlash } from '../../hooks/useFlash'
 import { flashElements } from '../../lib/flash'
@@ -305,7 +305,7 @@ export function GestationPage() {
       showHer(saved.sowId, null, 'flashSaved')
       return true
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : t('couldNotSaveHeatCheck'))
+      toast.error(heatCheckErrorText(error, t, language))
       return false
     }
   }

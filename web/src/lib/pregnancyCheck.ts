@@ -7,6 +7,7 @@
 // from about Day 25. The app only suggests — the Owner decides.
 
 import type { TranslationKey } from './i18n/translations'
+import { formatReadableDate, getTodayString } from './dates'
 
 export type CheckMethod = 'boar' | 'back-pressure' | 'ultrasound'
 export type CheckResult = 'heat' | 'no-heat' | 'pregnant' | 'not-pregnant'
@@ -116,6 +117,88 @@ export function checkInputError(input: PregnancyCheckInput, breedingDate: string
   return null
 }
 
+/** 1st or 2nd heat check, by the day she was checked. */
+export const roundOfDay = (day: number): 1 | 2 => (day >= SECOND_WINDOW.from ? 2 : 1)
+
+/** A check that already covers a new one — the same rules as the server:
+ *  one record per day, one "No heat" per heat check ("Heat seen" stays open,
+ *  heat can show a few days after "no heat"). */
+export interface DuplicateCheck {
+  reason: 'heatCheckSameDay' | 'heatCheckNoHeatDone'
+  existing: { checkDate: string; result: CheckResult; checkedByName: string }
+  round: 1 | 2 | null
+}
+
+export function duplicateCheckOf(
+  input: Pick<PregnancyCheckInput, 'checkDate' | 'result'>,
+  checks: Pick<PregnancyCheck, 'checkDate' | 'result' | 'checkedByName'>[],
+  breedingDate: string,
+): DuplicateCheck | null {
+  const sameDay = checks.find((c) => c.checkDate === input.checkDate)
+  if (sameDay) return { reason: 'heatCheckSameDay', existing: sameDay, round: null }
+  if (input.result === 'no-heat') {
+    const round = roundOfDay(dayOf(breedingDate, input.checkDate))
+    const noHeat = checks.find((c) => c.result === 'no-heat' && roundOfDay(dayOf(breedingDate, c.checkDate)) === round)
+    if (noHeat) return { reason: 'heatCheckNoHeatDone', existing: noHeat, round }
+  }
+  return null
+}
+
+/** The server said a check already covers it (409 with its details). */
+export function duplicateFromError(error: unknown): DuplicateCheck | null {
+  const e = error as { reason?: string; body?: { existing?: DuplicateCheck['existing'] & { round?: 1 | 2 | null } } }
+  if ((e?.reason !== 'heatCheckSameDay' && e?.reason !== 'heatCheckNoHeatDone') || !e.body?.existing) return null
+  const { round = null, ...existing } = e.body.existing
+  return { reason: e.reason, existing, round }
+}
+
+/** "Saw heat?": this heat check (by today) already has "No heat", so only
+ *  heat can still be recorded — until the Owner decides, and after the 2nd
+ *  "No heat" until Day 45 (some sows come back into heat late). */
+export function sawHeatOf(
+  breedingDate: string,
+  checks: PregnancyCheck[],
+  today: string,
+): { check: PregnancyCheck; round: 1 | 2; late: boolean } | null {
+  const status = checkStatusOf(breedingDate, checks, today)
+  if (status.day < FIRST_WINDOW.from) return null
+  const late = status.phase === 'no-return' && status.day <= SECOND_WINDOW.to
+  if (status.suggestion !== null && !late) return null
+  const round = roundOfDay(status.day)
+  const check = checks.find((c) => c.result === 'no-heat' && roundOfDay(dayOf(breedingDate, c.checkDate)) === round)
+  return check ? { check, round, late } : null
+}
+
+type T = (key: TranslationKey, values?: Record<string, string | number>) => string
+
+/** "Already recorded today — Heat seen, Oct 24 by Ana Reyes. Nothing was
+ *  added." in the user's language. */
+export function duplicateText(d: DuplicateCheck, t: T, language: 'en' | 'tl'): string {
+  const e = d.existing
+  const date = formatReadableDate(e.checkDate, language).replace(/,? \d{4}$/, '')
+  if (d.reason === 'heatCheckSameDay') {
+    return t(e.checkDate === getTodayString() ? 'heatCheckSameDayToday' : 'heatCheckSameDayOther', {
+      result: t(RESULT_KEYS[e.result]),
+      date,
+      name: e.checkedByName,
+    })
+  }
+  return t('heatCheckNoHeatDone', { round: t(d.round === 2 ? 'heatRowSecond' : 'heatRowFirst'), date, name: e.checkedByName })
+}
+
+/** A heat check save's error in words: a duplicate in the user's language,
+ *  else the server's message. */
+export function heatCheckErrorText(error: unknown, t: T, language: 'en' | 'tl'): string {
+  const duplicate = duplicateFromError(error)
+  if (duplicate) return duplicateText(duplicate, t, language)
+  return error instanceof Error ? error.message : t('couldNotSaveHeatCheck')
+}
+
+/** How many of her 2 heat checks have something recorded (not how many
+ *  records — two records in one check is still 1). */
+export const checksDoneOf = (breedingDate: string, checks: Pick<PregnancyCheck, 'checkDate'>[]) =>
+  new Set(checks.map((c) => roundOfDay(dayOf(breedingDate, c.checkDate)))).size
+
 /** Status line per phase: text, tone. */
 export const PHASE_DISPLAY: Record<CheckPhase, { key: TranslationKey; tone: 'neutral' | 'due' | 'missed' | 'good' | 'bad' }> = {
   'before-first': { key: 'heatPhaseBeforeFirst', tone: 'neutral' },
@@ -186,6 +269,8 @@ export function checkRowsOf(breedingDate: string, checks: PregnancyCheck[], toda
 export function recordBlockOf(status: CheckStatus): { key: TranslationKey; date?: string } | null {
   if (status.day < FIRST_WINDOW.from) return { key: 'recordAvailableFrom', date: status.windows.first.from }
   if (status.phase === 'heat-seen') return { key: 'recordHeatSeen' }
+  // After the 2nd "No heat", late heat can still be recorded until Day 45.
+  if (status.phase === 'no-return' && status.day <= SECOND_WINDOW.to) return null
   if (status.phase === 'no-return' || status.phase === 'scan-pregnant') return { key: 'recordChecksDone' }
   return null
 }

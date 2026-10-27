@@ -431,19 +431,156 @@ class AssessmentPhotoGrid extends StatelessWidget {
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       children: [
-        for (final photo in photos)
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border.all(color: AppColors.neutral200),
-                borderRadius: BorderRadius.circular(12),
-                color: AppColors.neutral100,
+        for (var i = 0; i < photos.length; i++)
+          // Tap: big, in the photo viewer.
+          GestureDetector(
+            key: Key('assessmentPhoto-$i'),
+            onTap: () => openAssessmentPhotoViewer(context, photos, i),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border.all(color: AppColors.neutral200),
+                  borderRadius: BorderRadius.circular(12),
+                  color: AppColors.neutral100,
+                ),
+                child: AssessmentPhoto(dataUrl: photos[i]),
               ),
-              child: AssessmentPhoto(dataUrl: photo),
             ),
           ),
       ],
+    );
+  }
+}
+
+/// A photo, big, on a dark background (same as Web): ✕ or the dark area
+/// closes; swipe or ‹ › go between photos, with "1 of 3" under it.
+Future<void> openAssessmentPhotoViewer(BuildContext context, List<String> photos, int start) {
+  return showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: context.tRead('close'),
+    barrierColor: const Color(0xEB0A0C0B),
+    transitionDuration: const Duration(milliseconds: 180),
+    pageBuilder: (_, _, _) => _PhotoViewer(photos: photos, start: start),
+    transitionBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
+  );
+}
+
+class _PhotoViewer extends StatefulWidget {
+  const _PhotoViewer({required this.photos, required this.start});
+
+  final List<String> photos;
+  final int start;
+
+  @override
+  State<_PhotoViewer> createState() => _PhotoViewerState();
+}
+
+class _PhotoViewerState extends State<_PhotoViewer> {
+  late final PageController _pages = PageController(initialPage: widget.start);
+  late int _i = widget.start;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  void _go(int i) => _pages.animateToPage(i, duration: const Duration(milliseconds: 250), curve: Curves.easeOutCubic);
+
+  Widget _round(LucideGlyph icon, String label, VoidCallback? onTap, {double size = 44}) => Opacity(
+        opacity: onTap == null ? 0.25 : 1,
+        child: Material(
+          color: const Color(0x26FFFFFF),
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Center(child: LucideIcon(icon, size: 22, color: AppColors.white, semanticLabel: label)),
+            ),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final total = widget.photos.length;
+    return SafeArea(
+      child: Material(
+        key: const Key('photoViewer'),
+        type: MaterialType.transparency,
+        child: Stack(
+          children: [
+            // A tap beside the photo closes it.
+            Positioned.fill(child: GestureDetector(onTap: () => Navigator.of(context).pop())),
+            Column(
+              children: [
+                Expanded(
+                  child: PageView.builder(
+                    controller: _pages,
+                    itemCount: total,
+                    onPageChanged: (i) => setState(() => _i = i),
+                    itemBuilder: (_, i) {
+                      final bytes = decodeAssessmentPhoto(widget.photos[i]);
+                      return Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 64),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: bytes == null
+                                ? const LucideIcon(Lucide.imageOff, size: 48, color: AppColors.neutral400)
+                                : InteractiveViewer(child: Image.memory(bytes, fit: BoxFit.contain)),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                if (total > 1)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 20),
+                    child: Text(
+                      context.t('photoCountOf', {'n': _i + 1, 'total': total}),
+                      key: const Key('photoViewerCount'),
+                      style: const TextStyle(fontSize: 13, color: AppColors.neutral200),
+                    ),
+                  ),
+              ],
+            ),
+            Positioned(
+              top: 12,
+              right: 12,
+              child: _round(Lucide.x, context.t('close'), () => Navigator.of(context).pop(), size: 40),
+            ),
+            if (total > 1) ...[
+              Positioned(
+                left: 8,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: _round(Lucide.chevronLeft, context.t('photoPrevious'), _i == 0 ? null : () => _go(_i - 1)),
+                ),
+              ),
+              Positioned(
+                right: 8,
+                top: 0,
+                bottom: 0,
+                child: Center(
+                  child: _round(
+                    Lucide.chevronRight,
+                    context.t('photoNext'),
+                    _i == total - 1 ? null : () => _go(_i + 1),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

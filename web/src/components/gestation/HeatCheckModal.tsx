@@ -11,8 +11,11 @@ import {
   checkInputError,
   checkRoundOf,
   dayOf,
+  duplicateCheckOf,
+  duplicateText,
   FIRST_WINDOW,
   meaningOf,
+  sawHeatOf,
   type CheckMethod,
   type CheckResult,
   type PregnancyCheck,
@@ -62,13 +65,17 @@ export function HeatCheckModal({
 }: HeatCheckModalProps) {
   const { t, language } = useLanguage()
   const today = getTodayString()
+  // This heat check already has "No heat": only heat can still be recorded.
+  const saw = sawHeatOf(breedingDate, checks, today)
   const [method, setMethod] = useState<CheckMethod | null>(null)
-  const [result, setResult] = useState<CheckResult | null>(null)
+  const [result, setResult] = useState<CheckResult | null>(saw ? 'heat' : null)
   const [checkDate, setCheckDate] = useState(today)
   const [notes, setNotes] = useState('')
 
   const input = method && result ? { method, result, checkDate, notes: notes.trim() } : null
   const error = input ? checkInputError(input, breedingDate, today) : null
+  // One record per day, one "No heat" per heat check (the server checks too).
+  const duplicate = input && !error ? duplicateCheckOf(input, checks, breedingDate) : null
   const day = dayOf(breedingDate, checkDate || today)
   const round = checkRoundOf(breedingDate, checkDate || today)
   // What this check would mean, counted with her earlier ones.
@@ -85,7 +92,7 @@ export function HeatCheckModal({
     date: !checkDate && t('pickDate'),
   }
   function save() {
-    if (!check.passes(Object.values(problems)) || !input) return
+    if (!check.passes(Object.values(problems)) || !input || duplicate) return
     onSave(input)
   }
   const choice = (selected: boolean, label: string, onClick: () => void, testId: string, invalid = false) => (
@@ -118,10 +125,19 @@ export function HeatCheckModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={t('recordHeatCheck')}
+      title={saw ? t('sawHeatButton') : t('recordHeatCheck')}
       description={`${sowNumber} · ${t(round === 1 ? 'heatRowFirst' : 'heatRowSecond')} · ${t('heatCheckDayLine', { day })}`}
     >
       <div className="space-y-5 p-6" data-testid="heat-check-form">
+        {saw && (
+          <p data-testid="heat-sheet-saw-note" className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
+            {t('sawHeatSheetNote', {
+              round: t(saw.round === 2 ? 'heatRowSecond' : 'heatRowFirst'),
+              date: short(saw.check.checkDate),
+              name: saw.check.checkedByName,
+            })}
+          </p>
+        )}
         {taskLine && (
           <p
             data-testid="heat-sheet-task-line"
@@ -135,11 +151,12 @@ export function HeatCheckModal({
           <p className={`text-sm font-semibold text-neutral-800 ${REQUIRED_MARK}`}>{t('heatCheckSignsLabel')}</p>
           <p className="mb-2 mt-0.5 text-xs text-neutral-500">{t('heatSignsHint')}</p>
           <div className="flex flex-wrap gap-2">
-            {RESULTS.map(([r, key]) =>
+            {RESULTS.filter(([r]) => !saw || r === 'heat').map(([r, key]) =>
               choice(result === r, t(key), () => setResult(r), `heat-result-${r}`, Boolean(check.show(problems.result))),
             )}
           </div>
           <FieldError error={check.show(problems.result)} />
+          {saw && <p className="mt-1.5 text-xs text-neutral-500">{t('sawHeatNoHeatHidden')}</p>}
         </div>
 
         <div data-invalid={check.show(problems.method) ? true : undefined}>
@@ -173,6 +190,12 @@ export function HeatCheckModal({
 
         <TextArea label={t('heatCheckNotesLabel')} value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} maxLength={500} />
 
+        {duplicate && (
+          <p data-testid="heat-check-duplicate" role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            {duplicateText(duplicate, t, language)}
+          </p>
+        )}
+
         {error && (
           <p data-testid="heat-check-error" className="text-sm text-red-600">
             {t(error)}
@@ -184,7 +207,7 @@ export function HeatCheckModal({
             <Button
               type="button"
               className="flex-1"
-              disabled={Boolean(error) || saving}
+              disabled={Boolean(error) || Boolean(duplicate) || saving}
               loading={saving}
               onClick={save}
               data-testid="save-heat-check"

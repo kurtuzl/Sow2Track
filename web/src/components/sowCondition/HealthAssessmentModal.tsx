@@ -1,5 +1,6 @@
+import { ScrollHint } from '../ui/ScrollHint'
 import { useContext, useRef, useState } from 'react'
-import { AlertTriangle, Camera, ClipboardList, History, ImagePlus, User, X } from 'lucide-react'
+import { Camera, ClipboardList, ImagePlus, User, X } from 'lucide-react'
 import { AuthContext } from '../../context/auth-context'
 import { ActionPicksAndNote } from './ActionTaken'
 import { toast } from 'sonner'
@@ -21,7 +22,15 @@ import { useLanguage } from '../../hooks/useLanguage'
 import type { AssessmentStage, Breeding, HealthAssessment, Sow } from '../../lib/types'
 import { RISK_STYLES } from './riskStyles'
 import { AssessmentChecklist } from './AssessmentChecklist'
-import { AssessmentDetails } from './AssessmentDetails'
+import {
+  AssessmentDetails,
+  CheckLabel,
+  CheckWindowFooter,
+  CheckWindowHeader,
+  type NextCheckInfo,
+} from './AssessmentDetails'
+import { addGivenToCare } from '../../lib/givenToCare'
+import { BAND } from './checkWindowStyles'
 import { goToFirstProblem } from '../../hooks/useFormCheck'
 
 interface Props {
@@ -42,6 +51,11 @@ interface Props {
   /** Opened from a Health Assessment task ("Do Assessment"): saving it
    *  completes that task too. */
   taskId?: string
+  /** Her next check (her planned Health Assessment task) — on the result. */
+  next?: NextCheckInfo | null
+  /** Her current cycle, when she's In Gestation / After Farrowing: "Also
+   *  add to her care records" shows. */
+  careBreedingId?: string | null
 }
 
 type Step = 'previous' | 'checklist' | 'result'
@@ -93,6 +107,8 @@ export function HealthAssessmentModal({
   previousAssessment,
   onPreviousUpdated,
   taskId,
+  next = null,
+  careBreedingId = null,
 }: Props) {
   const { t } = useLanguage()
   const myUid = useContext(AuthContext)?.user?.uid ?? null
@@ -108,6 +124,9 @@ export function HealthAssessmentModal({
   const [step, setStep] = useState<Step>(askPrevious ? 'previous' : 'checklist')
   const [previousDraft, setPreviousDraft] = useState('')
   const [previousSaving, setPreviousSaving] = useState(false)
+  const [previousCare, setPreviousCare] = useState(false)
+  const myName = useContext(AuthContext)?.user?.displayName ?? ''
+  const previousCanCare = Boolean(careBreedingId && previousAssessment?.breedingId === careBreedingId)
 
   async function savePrevious() {
     if (!previousAssessment || !previousDraft.trim()) {
@@ -118,6 +137,20 @@ export function HealthAssessmentModal({
     try {
       const updated = await healthAssessmentApi.update(previousAssessment.id, { actionTaken: previousDraft.trim() })
       onPreviousUpdated?.(updated)
+      if (previousCanCare && previousCare) {
+        try {
+          if (
+            await addGivenToCare(
+              updated.actionTaken,
+              { sowId: sow.id, breedingId: careBreedingId!, completedBy: myName },
+              t,
+            )
+          )
+            toast.success(t('givenSavedAlsoCare'))
+        } catch {
+          toast.error(t('givenCareFailed'))
+        }
+      }
       setStep('checklist')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotSaveAssessment'))
@@ -200,106 +233,102 @@ export function HealthAssessmentModal({
   }
 
   const previousCfg = previousAssessment ? RISK_STYLES[previousAssessment.riskLevel] : null
-  const savedCfg = saved ? RISK_STYLES[saved.riskLevel] : null
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 anim-fade">
-      <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl anim-pop">
+      <div
+        className={`flex max-h-[90vh] w-full flex-col overflow-hidden bg-white shadow-2xl anim-pop ${
+          step === 'checklist' ? 'max-w-xl rounded-2xl' : 'max-w-[420px] rounded-[18px]'
+        }`}
+      >
         {/* Header */}
-        <div className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-neutral-200 bg-white px-6 py-4">
-          {step === 'checklist' || !saved || !savedCfg ? (
+        {step === 'result' && saved ? (
+          // The result: the same header as the check window.
+          <CheckWindowHeader assessment={saved} onClose={onClose} />
+        ) : step === 'previous' ? (
+          <div className="flex flex-shrink-0 items-start gap-2.5 border-b border-neutral-100 px-[18px] pb-3 pt-4">
+            <div className="min-w-0">
+              <h2 className="m-0 text-lg font-bold text-neutral-900">{t('healthAssessmentTitle')}</h2>
+              <div className="mt-[3px] text-xs text-neutral-500">
+                {sow.tagId} · {dayLine}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t('close')}
+              className="-mr-1.5 ml-auto rounded-full p-1.5 text-neutral-400 hover:bg-neutral-100"
+            >
+              <X className="size-5" />
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-neutral-200 bg-white px-6 py-4">
             <div>
               <h2 className="text-lg font-semibold text-neutral-900">{t('healthAssessmentTitle')}</h2>
               <p className="text-xs text-neutral-500">
                 {sow.tagId} · {dayLine}
               </p>
             </div>
-          ) : (
-            // The result: the sow with her result, same as View Assessment.
-            <div className="flex min-w-0 items-center gap-2">
-              <h2 className="min-w-0 truncate text-lg font-bold text-neutral-900" data-testid="assessment-sow">
-                {saved.sowNumber}
-              </h2>
-              <span
-                data-testid="assessment-header-result"
-                className={`flex flex-shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${savedCfg.bg} ${savedCfg.border} ${savedCfg.text}`}
-              >
-                <savedCfg.Icon className="size-3.5" />
-                {t(savedCfg.labelKey)}
-              </span>
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('close')}
-            className="rounded-full p-2 hover:bg-neutral-100"
-          >
-            <X className="size-5" />
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t('close')}
+              className="rounded-full p-2 hover:bg-neutral-100"
+            >
+              <X className="size-5" />
+            </button>
+          </div>
+        )}
 
-        <div className="overflow-y-auto">
+        <ScrollHint>
         {/* Before a new check: the last risky one has nothing written. */}
         {step === 'previous' && previousAssessment && previousCfg && (
-          <div className="space-y-4 p-6" data-testid="previous-no-action">
-            {/* Her last check: whose, when, its result — nothing written. */}
-            <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
-              <AlertTriangle className="mt-0.5 size-5 flex-shrink-0 text-amber-600" />
-              <div className="min-w-0">
-                <p className="font-semibold text-amber-900">
+          <div className="flex flex-col gap-3 px-[18px] pb-1 pt-3.5" data-testid="previous-no-action">
+            {/* Her last check: its result, its signs — nothing written yet. */}
+            <div className="flex flex-col gap-1.5 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-[12.5px] text-neutral-700">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  data-testid="previous-risk"
+                  className={`rounded-full border px-2 py-0.5 text-[11.5px] ${BAND[previousAssessment.riskLevel].sign}`}
+                >
+                  ● {t(previousCfg.labelKey)}
+                </span>
+                <span>
                   {previousMine
-                    ? t('prevNoActionYours', { date: formatDate(previousAssessment.assessmentDate) })
-                    : t('prevNoActionTheirs', {
+                    ? t('prevLastCheckYours', { date: formatDate(previousAssessment.assessmentDate) })
+                    : t('prevLastCheckTheirs', {
                         name: previousAssessment.submittedByName,
                         date: formatDate(previousAssessment.assessmentDate),
                       })}
-                </p>
-                <span
-                  data-testid="previous-risk"
-                  className={`mt-1.5 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold ${previousCfg.bg} ${previousCfg.border} ${previousCfg.text}`}
-                >
-                  <previousCfg.Icon className="size-3.5" />
-                  {t(previousCfg.labelKey)}
                 </span>
-                <p className="mt-1.5 text-sm text-amber-800">{t('prevNoActionNothing')}</p>
               </div>
-            </div>
-            {previousMine ? (
-              <>
-                <p className="text-sm font-semibold text-neutral-800">{t('prevNoActionAsk')}</p>
-                <ActionPicksAndNote value={previousDraft} onChange={setPreviousDraft} />
-                <div className="flex justify-end gap-2 pt-1">
-                  <button
-                    type="button"
-                    data-testid="previous-skip"
-                    onClick={() => setStep('checklist')}
-                    className="rounded-xl border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50"
-                  >
-                    {t('prevNoActionSkip')}
-                  </button>
-                  <button
-                    type="button"
-                    data-testid="previous-save"
-                    // Nothing picked or written yet: nothing to save (Skip goes on).
-                    disabled={previousSaving || !previousDraft.trim()}
-                    onClick={() => void savePrevious()}
-                    className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-500"
-                  >
-                    {t('prevNoActionSave')}
-                  </button>
+              {signsOf(previousAssessment, t).length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {signsOf(previousAssessment, t).map((sign) => (
+                    <span
+                      key={sign.code}
+                      className={`rounded-full border px-2 py-0.5 text-[11.5px] ${BAND[previousAssessment.riskLevel].sign}`}
+                    >
+                      {sign.label}
+                    </span>
+                  ))}
                 </div>
-              </>
-            ) : (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  data-testid="previous-continue"
-                  onClick={() => setStep('checklist')}
-                  className="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+              )}
+              <div className="text-amber-800">{t('prevNoActionNothing')}</div>
+            </div>
+            {previousMine && (
+              <div>
+                <CheckLabel
+                  count={<span className="font-normal normal-case tracking-normal">{t('optional').toLowerCase()}</span>}
                 >
-                  {t('prevNoActionContinue')}
-                </button>
+                  {t('actionWhatDidYouDo')}
+                </CheckLabel>
+                <ActionPicksAndNote
+                  value={previousDraft}
+                  onChange={setPreviousDraft}
+                  care={previousCanCare ? { checked: previousCare, onChange: setPreviousCare } : null}
+                />
               </div>
             )}
           </div>
@@ -521,35 +550,58 @@ export function HealthAssessmentModal({
         {/* Result step — the same content as View Assessment */}
         {step === 'result' && saved && (
           <div data-testid="assessment-result">
-            <div className="pt-4">
-              <AssessmentDetails
-                assessment={saved}
-                onChanged={(updated) => {
-                  setSaved(updated)
-                  onSaved(updated)
-                }}
-              />
-            </div>
-            <div className="space-y-2 px-5 pb-6">
-              <button
-                type="button"
-                onClick={onViewHistory}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-emerald-600 py-3.5 font-semibold text-emerald-700 transition-colors hover:bg-emerald-50"
-              >
-                <History className="size-4" />
-                {t('viewHistoryButton')}
-              </button>
-              <button
-                type="button"
-                onClick={onClose}
-                className="w-full rounded-xl bg-emerald-600 py-3.5 font-semibold text-white transition-colors hover:bg-emerald-700"
-              >
-                {t('done')}
-              </button>
-            </div>
+            <AssessmentDetails
+              assessment={saved}
+              next={next}
+              careBreedingId={careBreedingId}
+              onChanged={(updated) => {
+                setSaved(updated)
+                onSaved(updated)
+              }}
+            />
           </div>
         )}
-        </div>
+        </ScrollHint>
+        {step === 'result' && saved && <CheckWindowFooter onViewHistory={onViewHistory} onDone={onClose} />}
+        {step === 'previous' && previousAssessment && (
+          <div
+            className={`mt-2 grid flex-shrink-0 gap-2 border-t border-neutral-100 px-[18px] pb-4 pt-3 ${
+              previousMine ? 'grid-cols-[1fr_1.4fr]' : 'grid-cols-1'
+            }`}
+          >
+            {previousMine ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="previous-skip"
+                  onClick={() => setStep('checklist')}
+                  className="flex h-[42px] items-center justify-center rounded-[11px] border border-neutral-300 bg-white text-[13.5px] font-semibold text-neutral-900 hover:bg-neutral-50"
+                >
+                  {t('prevNoActionSkip')}
+                </button>
+                <button
+                  type="button"
+                  data-testid="previous-save"
+                  // Nothing picked or written yet: nothing to save (Skip goes on).
+                  disabled={previousSaving || !previousDraft.trim()}
+                  onClick={() => void savePrevious()}
+                  className="flex h-[42px] items-center justify-center rounded-[11px] bg-emerald-600 text-[13.5px] font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {t('prevNoActionSave')}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                data-testid="previous-continue"
+                onClick={() => setStep('checklist')}
+                className="flex h-[42px] items-center justify-center rounded-[11px] bg-emerald-600 text-[13.5px] font-semibold text-white hover:bg-emerald-700"
+              >
+                {t('prevNoActionContinue')}
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

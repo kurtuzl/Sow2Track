@@ -93,7 +93,7 @@ class GestationCard extends StatelessWidget {
                             ),
                           ),
                           Text(
-                            breeding.breed.isEmpty ? '—' : breeding.breed,
+                            '${breeding.breed.isEmpty ? '—' : breeding.breed} · ${context.t('sowCardBredOn', {'date': context.fmtDate(breeding.breedingDate).replaceFirst(RegExp(r',? \d{4}$'), '')})}',
                             key: const Key('gestationCardSubtitle'),
                             style: const TextStyle(
                               fontSize: 14,
@@ -124,9 +124,13 @@ class GestationCard extends StatelessWidget {
                   gestationDay: gestDay,
                   progressPercent: pct,
                 ),
-                // Everything else as short rows with thin lines between — only
-                // the big number above keeps a coloured box, so it stands out.
+                // Everything else as short one-line rows with thin lines
+                // between — only the big number above keeps a coloured box.
                 const SizedBox(height: 8),
+                CompactCardRows(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                 // Who will farrow her — names her caretaker too.
                 FarrowingHandlerLine(breeding: breeding),
                 // Her care this cycle — opens it, just her.
@@ -162,6 +166,9 @@ class GestationCard extends StatelessWidget {
                     valueWeight: FontWeight.w400,
                     valueColor: AppColors.neutral800,
                   ),
+                    ],
+                  ),
+                ),
                 // Plan this pregnancy like her last one — one tap, then confirm.
                 const SizedBox(height: 12),
                 SizedBox(
@@ -291,7 +298,7 @@ class GestationMainBox extends StatelessWidget {
                             TextSpan(
                               text: '$daysRemaining ',
                               style: const TextStyle(
-                                fontSize: 24,
+                                fontSize: 21,
                                 fontWeight: FontWeight.w700,
                               ),
                             ),

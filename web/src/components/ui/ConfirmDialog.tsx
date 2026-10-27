@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 
@@ -51,7 +52,7 @@ export function ConfirmDialog({
   layer?: 60 | 70
 }) {
   const t = TONE[tone]
-  return (
+  return createPortal(
     <div
       className={`fixed inset-0 ${layer === 70 ? 'z-[70]' : 'z-[60]'} flex items-center justify-center bg-black/60 p-4 anim-fade`}
     >
@@ -90,6 +91,7 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

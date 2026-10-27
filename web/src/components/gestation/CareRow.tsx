@@ -16,6 +16,7 @@ export function CareRow({
   onOpenCare,
   previousPlanCount = 0,
   onUsePreviousPlan,
+  compact = false,
 }: {
   breedingId: string
   records: VaccinationRecord[]
@@ -24,6 +25,8 @@ export function CareRow({
   /** Plans her last cycle had — "Use last cycle's plan" (a small link). */
   previousPlanCount?: number
   onUsePreviousPlan?: () => void
+  /** One line: "Next · E. coli Vaccine · Nov 12" (the In Gestation card). */
+  compact?: boolean
 }) {
   const { t, language } = useLanguage()
   const today = getTodayString()
@@ -39,14 +42,14 @@ export function CareRow({
   const none = care.length === 0
 
   return (
-    <div data-testid={`care-row-${breedingId}`} className="flex items-center gap-2.5 px-1 py-2">
+    <div data-testid={`care-row-${breedingId}`} className={`flex items-center gap-2.5 px-1 ${compact ? 'py-1.5' : 'py-2'}`}>
       {none ? (
         <AlertTriangle aria-hidden="true" className="size-4 flex-shrink-0 text-amber-600" />
       ) : (
         <Syringe aria-hidden="true" className="size-4 flex-shrink-0 text-pink-500" />
       )}
       <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-center gap-1.5 text-xs text-neutral-500">
+        <p className={`flex flex-wrap items-center gap-1.5 text-xs text-neutral-500 ${compact ? 'hidden' : ''}`}>
           {t('afCareLabel')}
           {overdue > 0 && (
             <span className="rounded-full border border-red-200 bg-red-50 px-1.5 text-[10px] font-semibold text-red-700">
@@ -59,7 +62,18 @@ export function CareRow({
             </span>
           )}
         </p>
-        <p className={`truncate text-sm font-semibold ${none ? 'text-amber-800' : 'text-neutral-900'}`}>
+        <p className={`truncate ${compact ? 'text-xs' : 'text-sm'} font-semibold ${none ? 'text-amber-800' : 'text-neutral-900'}`}>
+          {compact && <span className="font-normal text-neutral-500">{t('afCareLabel')} · </span>}
+          {compact && overdue > 0 && (
+            <span className="mr-1 rounded-full border border-red-200 bg-red-50 px-1.5 text-[10px] font-semibold text-red-700">
+              {t('vaxOverdueCount', { n: overdue })}
+            </span>
+          )}
+          {compact && dueSoon > 0 && (
+            <span className="mr-1 rounded-full border border-amber-200 bg-amber-50 px-1.5 text-[10px] font-semibold text-amber-700">
+              {t('vaxDueWeekCount', { n: dueSoon })}
+            </span>
+          )}
           {none
             ? t('afNoCarePlanned')
             : next

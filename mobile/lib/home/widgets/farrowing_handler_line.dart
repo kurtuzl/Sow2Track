@@ -12,6 +12,7 @@ import '../../tasks/widgets/task_form_fields.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/caretaker_controller.dart';
+import '../../shared/widgets/card_info_row.dart';
 import '../../shared/widgets/who_box.dart';
 
 /// "Who will farrow her?" — You (default), unless you give it to a caretaker
@@ -36,10 +37,12 @@ class FarrowingSwitch extends StatelessWidget {
     // The shared "who" box: white = yours, green = given to a caretaker.
     // Green "Give to caretaker" (something to do); calm grey "Change" once
     // given — like the heat check and Next check.
+    final compact = CompactCardRows.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: EdgeInsets.symmetric(vertical: compact ? 2 : 6),
       child: WhoBox(
         key: Key('farrowingWho-${breeding.id}'),
+        compact: compact,
         title: context.t('farrowingWhoLabel'),
         given: farrower != null,
         valueKey: Key('farrowingWhoValue-${breeding.id}'),

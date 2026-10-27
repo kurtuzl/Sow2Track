@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { useEffect, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
@@ -43,7 +44,7 @@ export function Modal({
 
   if (!open) return null
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 anim-fade">
       <div
         role="dialog"
@@ -74,7 +75,8 @@ export function Modal({
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

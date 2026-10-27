@@ -28,6 +28,8 @@ interface Props {
   onOpenCare: () => void
   /** "Sow died?" — her Archive window, Died already picked. */
   onSowDied?: () => void
+  /** No live piglets: "Breed her again" opens New Breeding for her. */
+  onBreedAgain?: () => void
 }
 
 // Same tones as the gestation card's (on track / near / overdue) — pink is
@@ -53,6 +55,7 @@ export function AfterFarrowingCard({
   onRecordWeaning,
   onOpenCare,
   onSowDied,
+  onBreedAgain,
 }: Props) {
   const { t, language } = useLanguage()
   const today = getTodayString()
@@ -65,6 +68,9 @@ export function AfterFarrowingCard({
   const tone = TONE[daysToWeaning < 0 ? 'late' : daysToWeaning === 0 ? 'today' : 'onTrack']
   const progress = Math.min(100, Math.round((day / total) * 100))
 
+  // No live piglets: nothing to wean — she can be bred again (same rule as
+  // the server: a litter with none born alive never blocks breeding).
+  const noLitter = (breeding.bornAlive ?? 0) === 0
   const [asking, setAsking] = useState(false)
   const askWeaning = () => setAsking(true)
 
@@ -77,17 +83,28 @@ export function AfterFarrowingCard({
       <span aria-hidden="true" className={`absolute inset-x-0 top-0 h-1 ${tone.strip}`} />
       <div className="mb-2.5 min-w-0">
         <h3 className="truncate text-lg font-semibold text-neutral-900">{sowTag}</h3>
-        <p className="truncate text-sm text-neutral-500">{breed || '—'}</p>
+        <p className="truncate text-sm text-neutral-500">
+          {breed || '—'} · {t('cardFarrowedOn', { date: short(farrowed) })}
+        </p>
       </div>
 
       <div className="space-y-2">
-        {/* One big number for what matters now: days to weaning. */}
-        <div className={`rounded-xl border p-3 ${tone.box}`}>
+        {noLitter ? (
+          <div
+            data-testid={`after-farrowing-no-litter-${breeding.id}`}
+            className="flex min-h-[96px] flex-col justify-center rounded-xl border border-neutral-200 bg-neutral-50 p-3"
+          >
+            <p className="text-sm font-semibold text-neutral-800">{t('afNoLiveTitle')}</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-neutral-600">{t('afNoLiveShort')}</p>
+          </div>
+        ) : (
+        /* One big number for what matters now: days to weaning. */
+        <div className={`min-h-[96px] rounded-xl border p-3 ${tone.box}`}>
           <div className="flex items-end justify-between gap-3">
             <p data-testid={`after-farrowing-weaning-${breeding.id}`} className={`whitespace-nowrap ${tone.big}`}>
               {daysToWeaning > 0 ? (
                 <>
-                  <span className="text-2xl font-bold">{daysToWeaning}</span>{' '}
+                  <span className="text-xl font-bold">{daysToWeaning}</span>{' '}
                   <span className="text-sm font-medium">{t('afDaysToWeaning')}</span>
                 </>
               ) : (
@@ -98,7 +115,7 @@ export function AfterFarrowingCard({
             </p>
             <p className="flex-shrink-0 text-xs font-medium text-neutral-600">{t('sowCardWeanOn', { date: short(weaning) })}</p>
           </div>
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white">
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white">
             <div className={`h-full transition-all duration-300 ${tone.strip}`} style={{ width: `${progress}%` }} />
           </div>
           <div className="mt-1.5 flex items-center justify-between gap-2 text-xs text-neutral-600">
@@ -106,59 +123,70 @@ export function AfterFarrowingCard({
             <span className={`font-semibold ${tone.big}`}>{progress}%</span>
           </div>
         </div>
+        )}
 
         {/* Everything else as short rows in one light list. */}
         <div className="divide-y divide-neutral-100 border-t border-neutral-100">
           {/* Her litter — what was recorded at farrowing. */}
-          <div className="flex items-center gap-2.5 px-1 py-2">
-            <SowWithPigletIcon className="size-5 flex-shrink-0 text-pink-600" aria-hidden="true" />
-            <div className="min-w-0">
-              <p className="text-xs text-neutral-500">{t('afLitterLabel')}</p>
-              <p className="text-sm font-semibold text-neutral-900">
-                {t('afBornAlive', { n: breeding.bornAlive ?? 0, date: short(farrowed) })}
-              </p>
-            </div>
+          <div className="flex items-center gap-2.5 px-1 py-1.5">
+            <SowWithPigletIcon className="size-4 flex-shrink-0 text-pink-600" aria-hidden="true" />
+            <p className="min-w-0 text-xs">
+              <span className="text-neutral-500">{t('afLitterLabel')} · </span>
+              <span className="font-semibold text-neutral-900">{t('afBornAliveShort', { n: breeding.bornAlive ?? 0 })}</span>
+            </p>
           </div>
 
           {/* Who farrowed her (the caretaker you gave it to, or you) — same look as "Farrows her". */}
-          <div data-testid={`after-farrowing-who-${breeding.id}`} className="flex items-center gap-2.5 px-1 py-2">
+          <div data-testid={`after-farrowing-who-${breeding.id}`} className="flex items-center gap-2.5 px-1 py-1.5">
             <User aria-hidden="true" className={`size-4 flex-shrink-0 ${caretakerName ? 'text-emerald-600' : 'text-neutral-400'}`} />
-            <div className="min-w-0 flex-1">
-              <p className="text-xs text-neutral-500">{t('afCaredByLabel')}</p>
-              <p className={`truncate text-sm font-semibold ${caretakerName ? 'text-emerald-700' : 'text-neutral-900'}`}>
+            <p className="min-w-0 flex-1 truncate text-xs">
+              <span className="text-neutral-500">{t('afCaredByLabel')} · </span>
+              <span className={`font-semibold ${caretakerName ? 'text-emerald-700' : 'text-neutral-900'}`}>
                 {caretakerName ? t('heatWhoHer', { name: caretakerName }) : t('heatWhoNobody')}
-              </p>
-            </div>
+              </span>
+            </p>
           </div>
 
           {/* Her litter's care: what's next — or that none is planned yet. */}
-          <CareRow breedingId={breeding.id} records={records} breedings={breedings} onOpenCare={onOpenCare} />
+          <CareRow compact breedingId={breeding.id} records={records} breedings={breedings} onOpenCare={onOpenCare} />
         </div>
       </div>
 
       {/* Pushed to the bottom so it lines up across a row — like Farrowed.
           A small link before her weaning day, the button from it on. */}
       <div className="mt-auto pt-3">
-        {daysToWeaning <= 0 ? (
-          <Button fullWidth data-testid={`after-farrowing-wean-${breeding.id}`} onClick={askWeaning} disabled={busy}>
+        <p
+          data-testid={`after-farrowing-early-${breeding.id}`}
+          className={`truncate pb-2 text-center text-xs ${noLitter ? 'text-neutral-500' : 'text-amber-700'}`}
+        >
+          {noLitter
+            ? t('afBredAgainFrom', { date: short(addDaysToDate(farrowed, 1)) })
+            : daysToWeaning <= 0
+              ? '\u00a0'
+              : day < 21
+                ? t('afWeanRuleLine', { date: short(addDaysToDate(farrowed, 21)) })
+                : t('afEarlyWarning', { date: short(weaning) })}
+        </p>
+        {noLitter ? (
+          <Button fullWidth className="!py-2.5" data-testid={`after-farrowing-breed-again-${breeding.id}`} onClick={onBreedAgain} disabled={!onBreedAgain}>
+            {t('afBreedAgain')}
+          </Button>
+        ) : daysToWeaning <= 0 ? (
+          <Button fullWidth className="!py-2.5" data-testid={`after-farrowing-wean-${breeding.id}`} onClick={askWeaning} disabled={busy}>
             {t('recordWeaningButton')}
           </Button>
         ) : (
-          <>
-          {/* Before her weaning day: the button works (died / taken from
-              her any day, weaned from 3 weeks) with a warning above it. */}
-          <p data-testid={`after-farrowing-early-${breeding.id}`} className="pb-2 text-center text-xs text-amber-700">
-            {t('afEarlyWarning', { date: short(weaning) })}
-          </p>
+          // Before her weaning day: the button works (died / taken from her
+          // any day, weaned from 3 weeks) — the note above says so.
           <Button
             fullWidth
+            className="!py-2.5"
             data-testid={`after-farrowing-wean-${breeding.id}`}
             onClick={askWeaning}
             disabled={busy}
           >
             {t('recordWeaningButton')}
           </Button>
-          </>
         )}
         {onSowDied && (
           <div className="pt-1.5 text-center">

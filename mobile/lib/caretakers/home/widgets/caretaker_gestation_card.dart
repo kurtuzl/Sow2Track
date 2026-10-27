@@ -71,7 +71,7 @@ class CaretakerGestationCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  breeding.breed.isEmpty ? '—' : breeding.breed,
+                  '${breeding.breed.isEmpty ? '—' : breeding.breed} · ${context.t('sowCardBredOn', {'date': context.fmtDate(breeding.breedingDate).replaceFirst(RegExp(r',? \d{4}$'), '')})}',
                   style: const TextStyle(
                     fontSize: 14,
                     color: AppColors.neutral500,
@@ -85,6 +85,11 @@ class CaretakerGestationCard extends StatelessWidget {
                   progressPercent: progressPercent,
                 ),
                 const SizedBox(height: 8),
+                // One-line rows, same as the Owner's card.
+                CompactCardRows(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                 // Who farrows her — the Owner decides; no button here.
                 CardInfoRow(
                   key: const Key('caretakerFarrowsHer'),
@@ -126,6 +131,9 @@ class CaretakerGestationCard extends StatelessWidget {
                     valueWeight: FontWeight.w400,
                     valueColor: AppColors.neutral800,
                   ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 12),
                 // Farrowed: given to them, or open to all from 7 days before.
                 CaretakerFarrowingAction(

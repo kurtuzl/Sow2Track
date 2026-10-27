@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Bell, BellOff, ClipboardCheck, Trash2 } from 'lucide-react'
-import { WhoBox } from '../ui/WhoBox'
 import { HeatCheckModal } from './HeatCheckModal'
-import { HeatMeaningBox } from './HeatMeaningBox'
+import { HeatReminderQuick } from './HeatReminderQuick'
+import { Modal } from '../ui/Modal'
 import { useLanguage } from '../../hooks/useLanguage'
 import { formatReadableDate, formatTimeString12h, getTodayString } from '../../lib/dates'
 import {
@@ -15,6 +15,7 @@ import {
   reminderHourLabel,
   reminderLineOf,
   RESULT_KEYS,
+  SECOND_WINDOW,
   type CheckRowStatus,
   type OpenHeatTask,
   type PregnancyCheck,
@@ -23,17 +24,17 @@ import {
 import type { Breeding } from '../../lib/types'
 import { daysBetweenDates } from '../../lib/gestation'
 
-/** The status line's colour, inside the amber box. */
-const TONE = {
-  neutral: 'text-amber-800',
-  due: 'text-amber-800',
-  missed: 'text-amber-800',
-  good: 'text-emerald-700',
-  bad: 'text-red-700',
+/** The day box's colour: grey = not yet, amber = check her now, red = a
+ *  check was missed / heat seen, green = no heat so far. */
+const BOX = {
+  grey: { box: 'border-neutral-200 bg-neutral-50', text: 'text-neutral-700', msg: 'text-neutral-600' },
+  amber: { box: 'border-amber-200 bg-amber-50', text: 'text-amber-800', msg: 'text-amber-800' },
+  red: { box: 'border-red-200 bg-red-50', text: 'text-red-700', msg: 'text-red-700' },
+  green: { box: 'border-emerald-100 bg-emerald-50', text: 'text-emerald-700', msg: 'text-emerald-700' },
 }
 
-/** The timeline runs from breeding (Day 0) to the decision day. */
-const TIMELINE_DAYS = 46
+/** "Result so far" in plain words — one small line under the day box. */
+const MEANING_TONE = { good: 'text-emerald-700', bad: 'text-red-700', warn: 'text-amber-700' }
 
 interface PregnancyCheckPanelProps {
   breeding: Breeding
@@ -57,11 +58,14 @@ interface PregnancyCheckPanelProps {
   onChangeTask?: () => void
   /** The hour heat check reminders go out (Settings; default 6 AM). */
   reminderHour?: number
+  /** Reminder time / on-off changed from the card (same as Settings). */
+  onReminderSaved?: (on: boolean, hour: number) => void
 }
 
-/** Awaiting Check: the 1st / 2nd heat check (window and result), what to do
- *  next, Record heat check (always shown; disabled with the reason), and the
- *  next reminder. The Owner still decides with Confirm / Unsuccessful. */
+/** Awaiting Check: her day and what to do now, the 1st / 2nd heat check as
+ *  two small boxes (a recorded one opens to see or remove it), Record heat
+ *  check, who checks her, and the next reminder. The Owner still decides with
+ *  Confirm / Not pregnant. */
 export function PregnancyCheckPanel({
   breeding,
   checks,
@@ -74,11 +78,15 @@ export function PregnancyCheckPanel({
   openTask,
   onChangeTask,
   reminderHour,
+  onReminderSaved,
 }: PregnancyCheckPanelProps) {
   const { t, language } = useLanguage()
   const today = getTodayString()
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  // A recorded check box opened: its round's checks (see / remove).
+  const [viewRound, setViewRound] = useState<1 | 2 | null>(null)
+  const [editingReminder, setEditingReminder] = useState(false)
 
   const mine = attemptChecks(checks, breeding.id, breeding.breedingDate)
   const { status, rows } = checkRowsOf(breeding.breedingDate, mine, today)
@@ -106,6 +114,18 @@ export function PregnancyCheckPanel({
   // Her result so far, in plain words.
   const meaning = meaningOf(breeding.breedingDate, mine, today)
   const givenToCaretaker = Boolean(openTask?.assignedTo)
+  const tone = BOX[
+    display.tone === 'due'
+      ? 'amber'
+      : display.tone === 'missed' || display.tone === 'bad'
+        ? 'red'
+        : display.tone === 'good' || status.phase === 'waiting-second'
+          ? 'green'
+          : 'grey'
+  ]
+  const roundChecks = (round: 1 | 2) =>
+    mine.filter((c) => (round === 1 ? c.day < SECOND_WINDOW.from : c.day >= SECOND_WINDOW.from))
+  const viewing = viewRound ? roundChecks(viewRound) : []
 
   async function save(input: PregnancyCheckInput) {
     setSaving(true)
@@ -126,251 +146,244 @@ export function PregnancyCheckPanel({
                 ? 'heatRowMissed'
                 : 'heatRowNotNeeded',
         )
-  const rowClass = (s: CheckRowStatus) =>
+  const boxClass = (s: CheckRowStatus) =>
+    s.kind === 'done'
+      ? s.bad
+        ? 'border-red-200 bg-red-50 hover:ring-2 hover:ring-red-100'
+        : 'border-emerald-200 bg-white hover:ring-2 hover:ring-emerald-100'
+      : s.kind === 'due'
+        ? 'border-blue-200 bg-blue-50'
+        : s.kind === 'missed'
+          ? 'border-red-200 bg-white'
+          : 'border-neutral-200 bg-white'
+  const tagClass = (s: CheckRowStatus) =>
     s.kind === 'done'
       ? s.bad
         ? 'text-red-700'
         : 'text-emerald-700'
       : s.kind === 'due'
-        ? 'rounded-full bg-blue-50 px-2 py-0.5 text-blue-700'
+        ? 'text-blue-700'
         : s.kind === 'missed'
-          ? 'text-amber-700'
+          ? 'text-red-700'
           : 'text-neutral-400'
 
+  // Who checks her — one line: "Checks her: You · Give to caretaker".
+  const whoValue =
+    onAssign && decided
+      ? t('heatWhoDone')
+      : openTask
+        ? t(lateDays > 1 ? 'heatWhoLate' : lateDays === 1 ? 'heatWhoLateOne' : 'heatWhoLine', {
+            name: openTask.assignedTo ? openTask.assigneeName || '—' : t('heatTaskYou'),
+            date: short(openTask.dueDate),
+            n: lateDays,
+          })
+        : t('heatWhoNobody')
+  const whoButton =
+    !onAssign || decided
+      ? null
+      : openTask && (givenToCaretaker || !hasCaretaker)
+        ? onChangeTask
+          ? { give: false, label: t('changeLink'), onClick: onChangeTask, testId: 'change-heat-task' }
+          : null
+        : hasCaretaker && (!openTask || onChangeTask)
+          ? {
+              give: true,
+              label: caretakerName ? t('farrowingGiveTo', { name: caretakerName }) : t('heatWhoChoose'),
+              onClick: (openTask ? onChangeTask : onAssign) ?? (() => {}),
+              testId: 'assign-heat-check',
+            }
+          : null
+
   return (
-    // "contents": its 7 sections become rows of the card's shared grid
-    // (heat box, result, checks, note, Record, who, reminder) — always all 7.
+    // "contents": its 7 parts become rows of the card's shared grid (day box,
+    // result, —, suggestion, Record, who, reminder) — always all 7.
     <div data-testid={`pregnancy-check-${breeding.id}`} className="contents">
-      {/* One big number — her day — in an amber box, the same look as the
-          Sows & Boars card: what to do now, her two heat check windows on a
-          line (done ✓ green, heat seen red, open now amber) and each one's result. */}
-      <div className="mt-3 rounded-xl border border-amber-100 bg-amber-50/70 p-3">
-        <div className="flex items-end justify-between gap-3">
-          <p className="text-2xl font-bold text-amber-800">{t('heatCheckDayLine', { day: status.day })}</p>
-          <p className="flex-shrink-0 text-xs font-medium text-neutral-600">
-            {t('sowCardBredOn', { date: short(breeding.breedingDate) })}
-          </p>
-        </div>
-        <p
-          data-testid="pregnancy-check-status"
-          data-phase={status.phase}
-          className={`mt-0.5 text-sm font-medium ${TONE[display.tone]}`}
-        >
-          {t(display.key, {
-            date: short(status.phase === 'before-first' ? status.windows.first.from : status.windows.second.from),
-          })}
+      {/* Her day and what to do now, then the 1st / 2nd check as two boxes. */}
+      <div className={`mt-3 rounded-xl border p-3 ${tone.box}`}>
+        <p className="flex flex-wrap items-baseline gap-x-2">
+          <span className={`text-xl font-bold ${tone.text}`}>{t('heatCheckDayLine', { day: status.day })}</span>
+          <span
+            data-testid="pregnancy-check-status"
+            data-phase={status.phase}
+            className={`text-sm font-semibold ${tone.msg}`}
+          >
+            {t(display.key, {
+              date: short(status.phase === 'before-first' ? status.windows.first.from : status.windows.second.from),
+            })}
+          </span>
         </p>
-        <div data-testid="heat-timeline" className="relative mt-3 h-4">
-          <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-amber-100" />
-          {rows.map(({ round, status: s }) => {
-            const from = round === 1 ? 18 : 38
-            const to = round === 1 ? 24 : 45
-            const fill =
-              s.kind === 'done'
-                ? s.bad
-                  ? 'bg-red-500'
-                  : 'bg-emerald-500'
-                : s.kind === 'due'
-                  ? 'bg-amber-500'
-                  : s.kind === 'missed'
-                    ? 'border border-red-300 bg-white'
-                    : 'border border-amber-300 bg-white'
-            return (
+        <div className="mt-2 grid grid-cols-2 gap-1.5">
+          {rows.map(({ round, window, status: s }) => {
+            const body = (
+              <>
+                <span className="block text-xs font-semibold text-neutral-900">
+                  {t(round === 1 ? 'heatRowFirst' : 'heatRowSecond')}
+                </span>
+                <span className="block text-[11px] text-neutral-500">{range(window)}</span>
+                <span className={`block text-[11px] font-semibold ${tagClass(s)}`}>{rowText(s)}</span>
+              </>
+            )
+            return s.kind === 'done' ? (
+              <button
+                key={round}
+                type="button"
+                data-testid={`heat-row-${round}`}
+                data-kind={s.kind}
+                onClick={() => setViewRound(round)}
+                className={`rounded-lg border px-2 py-1.5 text-left transition-shadow ${boxClass(s)}`}
+              >
+                {body}
+              </button>
+            ) : (
               <div
                 key={round}
-                className={`absolute top-1/2 h-3 -translate-y-1/2 rounded-full ${fill}`}
-                style={{ left: `${(from / TIMELINE_DAYS) * 100}%`, width: `${((to - from + 1) / TIMELINE_DAYS) * 100}%` }}
-              />
+                data-testid={`heat-row-${round}`}
+                data-kind={s.kind}
+                className={`rounded-lg border px-2 py-1.5 ${boxClass(s)}`}
+              >
+                {body}
+              </div>
             )
           })}
-          <div
-            className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-amber-700 shadow"
-            style={{ left: `${(Math.min(status.day, TIMELINE_DAYS) / TIMELINE_DAYS) * 100}%` }}
-          />
-        </div>
-        <div className="mt-2 space-y-1">
-          {rows.map(({ round, window, status: s }) => (
-            <div
-              key={round}
-              data-testid={`heat-row-${round}`}
-              data-kind={s.kind}
-              className="grid grid-cols-[auto_1fr_auto] items-center gap-x-2 text-xs"
-            >
-              <span className="font-medium text-neutral-700">{t(round === 1 ? 'heatRowFirst' : 'heatRowSecond')}</span>
-              <span className="whitespace-nowrap text-neutral-500">{range(window)}</span>
-              <span className={`whitespace-nowrap text-right font-medium ${rowClass(s)}`}>{rowText(s)}</span>
-            </div>
-          ))}
         </div>
       </div>
 
-      {/* Every section is always there (with a "nothing yet" line), so the
-          cards look the same in every situation and nothing shifts. */}
-      <div className="mt-2">
-        {meaning ? (
-          <HeatMeaningBox
-            testId="heat-check-result"
-            title={t('heatResultSoFar')}
-            meaning={meaning}
-            text={t(meaning.key, meaning.next ? { from: short(meaning.next.from), to: short(meaning.next.to) } : {})}
-          />
-        ) : (
-          <div data-testid="heat-check-result-none" className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm">
-            <p className="mb-0.5 text-xs font-semibold uppercase tracking-wide text-neutral-500">{t('heatResultSoFar')}</p>
-            <p className="text-neutral-600">
-              {['before-first', 'first-due'].includes(status.phase)
-                ? t('heatNoResultYet', { from: short(status.windows.first.from), to: short(status.windows.first.to) })
-                : t('heatNoResultYetSecond', { from: short(status.windows.second.from), to: short(status.windows.second.to) })}
-            </p>
-          </div>
+      {/* Her result so far, in plain words (once something is recorded). */}
+      <div>
+        {meaning && (
+          <p data-testid="heat-check-result" className={`mt-1.5 text-xs font-medium ${MEANING_TONE[meaning.tone]}`}>
+            {t(meaning.key, meaning.next ? { from: short(meaning.next.from), to: short(meaning.next.to) } : {})}
+          </p>
         )}
       </div>
 
-      <div>
-      {mine.length === 0 && (
-        <p data-testid="pregnancy-check-list-none" className="mt-2 flex items-center gap-2 text-xs text-neutral-500">
-          <span className="size-1.5 flex-shrink-0 rounded-full bg-neutral-300" />
-          {t('heatNoChecksYet')}
-        </p>
-      )}
-      {mine.length > 0 && (
-        <ul className="mt-2 space-y-1" data-testid="pregnancy-check-list">
-          {mine.map((c) => (
-            <li key={c.id} className="flex items-center gap-2 text-xs text-neutral-700">
-              <span
-                className={`size-1.5 flex-shrink-0 rounded-full ${
-                  c.result === 'heat' || c.result === 'not-pregnant' ? 'bg-red-500' : 'bg-emerald-500'
-                }`}
-              />
-              <span className="min-w-0 flex-1">
-                {t('heatCheckDayLine', { day: c.day })} · <span className="font-medium">{t(RESULT_KEYS[c.result])}</span> ·{' '}
-                {t(METHOD_KEYS[c.method])} · {t('heatCheckByLine', { name: c.checkedByName })}
-              </span>
-              <button
-                type="button"
-                onClick={() => onDelete(c.id)}
-                aria-label={t('removeHeatCheck')}
-                className="rounded p-1 text-neutral-400 hover:bg-red-50 hover:text-red-600"
-              >
-                <Trash2 className="size-3.5" />
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+      {/* (Recorded checks now open from their box above.) */}
+      <div data-testid={mine.length ? 'pregnancy-check-list' : 'pregnancy-check-list-none'} />
 
+      <div>
+        {decided && <p className="mt-1.5 text-[11px] text-neutral-400">{t('heatCheckSuggestionNote')}</p>}
       </div>
 
-      <p className="mt-2 text-[11px] text-neutral-400">{t('heatCheckSuggestionNote')}</p>
-
-      <div className="mt-2 flex gap-2">
+      <div className="mt-3 flex gap-2">
         <button
           type="button"
           onClick={() => setOpen(true)}
           disabled={block !== null}
           data-testid="record-heat-check"
-          className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-white py-2 text-sm font-medium text-emerald-700 transition-colors hover:bg-emerald-50 disabled:cursor-not-allowed disabled:border-neutral-200 disabled:text-neutral-400 disabled:hover:bg-white"
+          className={`flex flex-1 items-center justify-center gap-2 rounded-xl border py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:border-neutral-200 disabled:bg-white disabled:text-neutral-400 ${
+            mine.length === 0 && block === null
+              ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700'
+              : 'border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50'
+          }`}
         >
           <ClipboardCheck className="size-4" />
           {t('recordHeatCheck')}
         </button>
       </div>
+
       <div>
-      {onAssign && decided ? (
-        <div className="mt-2">
-          <WhoBox
-            testId="heat-who"
-            title={t('heatWhoTitle')}
-            given={false}
-            muted
-            valueTestId="heat-who-done"
-            value={t('heatWhoDone')}
-            button={null}
-          />
-        </div>
-      ) : onAssign ? (
-        // Owner: who checks her — you, unless you give it to a caretaker.
-        // The shared box: white = yours; green = given to a caretaker. By
-        // WHO, not whether there's a task: You → green "Give to caretaker"
-        // (your own task moves to them — no second task); a caretaker →
-        // calm grey "Change". Same as "Next check" and "Farrows her".
-        <div className="mt-2">
-          <WhoBox
-            testId="heat-who"
-            title={t('heatWhoTitle')}
-            given={givenToCaretaker}
-            late={lateDays > 0}
-            valueTestId="heat-open-task"
-            value={
-              <>
-                {openTask
-                  ? t(lateDays > 1 ? 'heatWhoLate' : lateDays === 1 ? 'heatWhoLateOne' : 'heatWhoLine', {
-                      name: openTask.assignedTo ? openTask.assigneeName || '—' : t('heatTaskYou'),
-                      date: short(openTask.dueDate),
-                      n: lateDays,
-                    })
-                  : t('heatWhoNobody')}
-                {!openTask && !hasCaretaker && (
-                  <span data-testid="heat-no-caretaker" className="font-normal text-neutral-500">
-                    {' · '}
-                    {t('heatNoCaretakerNote')}
-                  </span>
-                )}
-              </>
-            }
-            noteTestId="heat-who-note"
-            // Giving it decides who is reminded; any caretaker can still record it.
-            note={givenToCaretaker ? t('heatGivenNoteAny', { name: openTask?.assigneeName || '—' }) : t('heatMineNoteAny')}
-            button={
-              openTask && (givenToCaretaker || !hasCaretaker)
-                ? onChangeTask
-                  ? { kind: 'change', label: t('changeLink'), onClick: onChangeTask, testId: 'change-heat-task' }
-                  : null
-                : hasCaretaker && (!openTask || onChangeTask)
-                  ? {
-                      kind: 'give',
-                      label: caretakerName ? t('farrowingGiveTo', { name: caretakerName }) : t('heatWhoChoose'),
-                      onClick: (openTask ? onChangeTask : onAssign) ?? (() => {}),
-                      testId: 'assign-heat-check',
-                    }
-                  : null
-            }
-          />
-        </div>
-      ) : (
-        openTask &&
-        !decided && (
-          <p data-testid="heat-open-task" className="mt-1.5 text-[11px] font-medium text-neutral-600">
-            {t('heatTaskLine', {
-              name: openTask.assignedTo ? openTask.assigneeName || '—' : t('heatTaskYou'),
-              date: short(openTask.dueDate),
-            })}
+        {onAssign ? (
+          // Owner: who checks her — you, unless you give it to a caretaker
+          // (your own task moves to them — no second task).
+          <div data-testid="heat-who" className="mt-2 flex items-center justify-between gap-2 text-xs text-neutral-600">
+            <span className="min-w-0">
+              {t('heatChecksHer')}{' '}
+              <span
+                data-testid={decided ? 'heat-who-done' : 'heat-open-task'}
+                className={`font-semibold ${
+                  lateDays > 0 ? 'text-red-700' : givenToCaretaker ? 'text-emerald-700' : 'text-neutral-900'
+                }`}
+              >
+                {whoValue}
+              </span>
+              {!openTask && !hasCaretaker && !decided && (
+                <span data-testid="heat-no-caretaker" className="text-neutral-500">
+                  {' · '}
+                  {t('heatNoCaretakerNote')}
+                </span>
+              )}
+            </span>
+            {whoButton && (
+              <button
+                type="button"
+                onClick={whoButton.onClick}
+                data-testid={whoButton.testId}
+                className={`flex-shrink-0 text-xs font-semibold hover:underline ${whoButton.give ? 'text-emerald-700' : 'text-neutral-500'}`}
+              >
+                {whoButton.label}
+              </button>
+            )}
+          </div>
+        ) : (
+          openTask &&
+          !decided && (
+            <p data-testid="heat-open-task" className="mt-1.5 text-[11px] font-medium text-neutral-600">
+              {t('heatTaskLine', {
+                name: openTask.assignedTo ? openTask.assigneeName || '—' : t('heatTaskYou'),
+                date: short(openTask.dueDate),
+              })}
+            </p>
+          )
+        )}
+        {/* 'Checks done' sits above the card's buttons instead. */}
+        {block && block.key !== 'recordAvailableFrom' && block.key !== 'recordChecksDone' && (
+          <p data-testid="record-heat-check-reason" className="mt-1 text-center text-[11px] text-neutral-500">
+            {t(block.key, { date: block.date ? short(block.date) : '' })}
           </p>
-        )
-      )}
-      {/* 'Checks done' now sits above the card's buttons instead. */}
-      {block && block.key !== 'recordAvailableFrom' && block.key !== 'recordChecksDone' && (
-        <p data-testid="record-heat-check-reason" className="mt-1 text-center text-[11px] text-neutral-500">
-          {t(block.key, { date: block.date ? short(block.date) : '' })}
-        </p>
-      )}
+        )}
       </div>
 
-      <p data-testid="heat-reminder-line" className="mt-2 flex items-center gap-1.5 text-[11px] text-neutral-500">
+      <p data-testid="heat-reminder-line" className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-neutral-500">
+        {onAssign && !decided && (!openTask || onChangeTask) ? (
+          <button
+            type="button"
+            data-testid="heat-reminder-edit"
+            title={t('heatReminderTapHint')}
+            onClick={() => (openTask ? onChangeTask?.() : setEditingReminder(true))}
+            className="flex items-center gap-1.5 rounded text-left underline decoration-dotted underline-offset-2 hover:text-emerald-700"
+          >
+            {remindersOn === false && !openTask ? (
+              <>
+                <BellOff className="size-3.5 flex-shrink-0" /> {t('heatReminderOff')}
+              </>
+            ) : reminder ? (
+              <>
+                <Bell className="size-3.5 flex-shrink-0" /> {reminder}
+              </>
+            ) : (
+              <>
+                <BellOff className="size-3.5 flex-shrink-0" /> {t('heatNoMoreReminders')}
+              </>
+            )}
+          </button>
+        ) : (
+        <>
         {!decided && remindersOn === false && !openTask ? (
           <>
-            <BellOff className="size-3.5" /> {t('heatReminderOff')}
+            <BellOff className="size-3.5 flex-shrink-0" /> {t('heatReminderOff')}
           </>
         ) : !decided && reminder ? (
           <>
-            <Bell className="size-3.5" /> {reminder}
+            <Bell className="size-3.5 flex-shrink-0" /> {reminder}
           </>
         ) : (
           <>
-            <BellOff className="size-3.5" /> {t('heatNoMoreReminders')}
+            <BellOff className="size-3.5 flex-shrink-0" /> {t('heatNoMoreReminders')}
           </>
         )}
+        </>
+        )}
+        <span>· {mine.length ? t('heatChecksDoneCount', { n: Math.min(mine.length, 2) }) : t('heatNoResultShort')}</span>
       </p>
+
+      {editingReminder && (
+        <HeatReminderQuick
+          on={remindersOn !== false}
+          hour={reminderHour ?? 6}
+          onClose={() => setEditingReminder(false)}
+          onSaved={(on, hour) => onReminderSaved?.(on, hour)}
+        />
+      )}
 
       {open && (
         <HeatCheckModal
@@ -383,6 +396,46 @@ export function PregnancyCheckPanel({
           taskLine={openTask ? t('heatSheetTaskLine', { date: short(openTask.dueDate) }) : null}
           checks={mine}
         />
+      )}
+
+      {/* A recorded check: what was seen, when, how, by whom — and Remove. */}
+      {viewRound && (
+        <Modal
+          open
+          onClose={() => setViewRound(null)}
+          title={t(viewRound === 1 ? 'heatRowFirst' : 'heatRowSecond')}
+          description={breeding.sowNumber}
+        >
+          <ul className="space-y-2 p-6" data-testid="heat-check-records">
+            {viewing.map((c) => {
+              const bad = c.result === 'heat' || c.result === 'not-pregnant'
+              return (
+                <li key={c.id} className="flex items-start gap-3 rounded-xl border border-neutral-200 px-3 py-2.5">
+                  <div className="min-w-0 flex-1 text-sm">
+                    <p className={`font-semibold ${bad ? 'text-red-700' : 'text-emerald-700'}`}>{t(RESULT_KEYS[c.result])}</p>
+                    <p className="text-xs text-neutral-600">
+                      {short(c.checkDate)} · {t('heatCheckDayLine', { day: c.day })} · {t(METHOD_KEYS[c.method])} ·{' '}
+                      {t('heatCheckByLine', { name: c.checkedByName })}
+                    </p>
+                    {c.notes && <p className="mt-1 text-xs text-neutral-500">{c.notes}</p>}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDelete(c.id)
+                      if (viewing.length <= 1) setViewRound(null)
+                    }}
+                    aria-label={t('removeHeatCheck')}
+                    className="flex flex-shrink-0 items-center gap-1 rounded-lg border border-red-200 px-2 py-1 text-xs font-semibold text-red-700 hover:bg-red-50"
+                  >
+                    <Trash2 className="size-3.5" />
+                    {t('removeShort')}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </Modal>
       )}
     </div>
   )

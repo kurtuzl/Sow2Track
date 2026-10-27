@@ -62,6 +62,8 @@ interface PendingBreedingCardProps {
   onChangeHeatTask?: () => void
   /** The hour heat check reminders go out (Settings). */
   reminderHour?: number
+  /** The heat reminder time / on-off changed from the card. */
+  onReminderSaved?: (on: boolean, hour: number) => void
   /** "Caretaker: … · Change" under her name (Owner). */
   caretakerSlot?: ReactNode
   /** Her active caretaker's name — "Give to Kurtaker" (null: none). */
@@ -94,6 +96,7 @@ export function PendingBreedingCard({
   onChangeHeatTask,
   openHeatTask,
   reminderHour,
+  onReminderSaved,
   caretakerSlot,
   caretakerName = null,
   openRebreed = false,
@@ -195,7 +198,7 @@ export function PendingBreedingCard({
         // 11 rows shared with the cards beside it (subgrid): every section
         // sits at the same height across the row, whatever the situation.
         // Needs rebreeding: a plain stack (no empty rows), button at the bottom.
-        className={`relative overflow-hidden ${isUnsuccessful ? 'flex flex-col' : 'row-span-11 grid grid-rows-subgrid gap-y-0'} rounded-2xl border border-neutral-100 bg-white px-4 pb-4 pt-5 shadow-sm`}
+        className={`relative overflow-hidden ${isUnsuccessful ? 'flex flex-col' : 'row-span-11 grid grid-rows-subgrid gap-y-0'} mb-4 rounded-2xl border border-neutral-100 bg-white px-4 pb-4 pt-5 shadow-sm`}
       >
         {/* Same look as the Sows & Boars card: a strip in her stage's colour
             (amber waiting, red unsuccessful). */}
@@ -211,6 +214,16 @@ export function PendingBreedingCard({
               <h3 className="truncate text-lg font-semibold text-neutral-900">{breeding.sowNumber}</h3>
               <p data-testid="pending-card-subtitle" className="truncate text-sm text-neutral-500">
                 {breeding.breed || '—'}
+                {/* With the heat check box, her bred date sits up here. */}
+                {showChecks && onRecordCheck && <> · {t('sowCardBredOn', { date: shortDate(breeding.breedingDate) })}</>}
+                {/* Needs rebreeding: when and with which boar, up here too. */}
+                {isUnsuccessful && (
+                  <span data-testid="card-bred-line">
+                    {' · '}
+                    {t('sowCardBredOn', { date: formatDisplayDate(breeding.breedingDate, language) })}
+                    {breeding.boarId && <> · {currentBoarLabel}</>}
+                  </span>
+                )}
                 {attempts > 1 && <> · {t('attemptNumber', { n: attempts })}</>}
               </p>
               {isUnsuccessful && (
@@ -255,15 +268,7 @@ export function PendingBreedingCard({
           <div className="contents">
             {/* Row 2: bred date (when there's no heat box) and boar — always there. */}
             {isUnsuccessful ? (
-              <p data-testid="card-bred-line" className="mt-2 flex items-center gap-1.5 text-[13px] text-neutral-500">
-                <Calendar aria-hidden="true" className="size-4 flex-shrink-0" />
-                <span>
-                  {t('cardBredLine', { date: formatDisplayDate(breeding.breedingDate, language) })
-                    .split('**')
-                    .map((part, i) => (i % 2 ? <b key={i} className="font-medium text-neutral-700">{part}</b> : part))}
-                  {breeding.boarId && <> · {currentBoarLabel}</>}
-                </span>
-              </p>
+              <div />
             ) : (
             <div className="mt-2 space-y-1">
             {/* With the heat check box, the bred date sits in it. */}
@@ -294,6 +299,7 @@ export function PendingBreedingCard({
                 openTask={openHeatTask}
                 onChangeTask={onChangeHeatTask}
                 reminderHour={reminderHour}
+                onReminderSaved={onReminderSaved}
               />
             )}
             {/* No heat box (rebreeding / bred in the future): the chips, then
@@ -402,7 +408,7 @@ export function PendingBreedingCard({
                 onClick={handleConfirmClick}
                 disabled={busy || breedingInFuture || confirmTooEarly}
                 data-suggested={suggestion === 'confirm' ? 'true' : undefined}
-                className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-3 text-sm font-medium transition-colors disabled:cursor-not-allowed ${
+                className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed ${
                   showChecks && suggestion !== 'confirm'
                     ? 'border-2 border-emerald-600 bg-white text-emerald-700 hover:bg-emerald-50 disabled:border-emerald-200 disabled:text-emerald-300'
                     : 'border-2 border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700 disabled:border-emerald-300 disabled:bg-emerald-300'
@@ -417,7 +423,7 @@ export function PendingBreedingCard({
                 disabled={busy || breedingInFuture || notPregnantTooEarly}
                 data-testid="not-pregnant-button"
                 data-suggested={suggestion === 'unsuccessful' ? 'true' : undefined}
-                className={`flex flex-1 items-center justify-center gap-2 rounded-xl border py-3 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                className={`flex flex-1 items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
                   suggestion === 'unsuccessful'
                     ? 'border-red-600 bg-red-600 text-white hover:bg-red-700'
                     : 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'

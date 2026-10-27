@@ -38,6 +38,7 @@ import { formatDisplayDate, formatTimeString12h, getTodayString } from '../../li
 import { attemptChecks, checkRowsOf, checkStatusOf, recordBlockOf } from '../../lib/pregnancyCheck'
 import { FLASH_MS, flashElement } from '../../lib/flash'
 import { sowCard, useFlash } from '../../hooks/useFlash'
+import { flashElements } from '../../lib/flash'
 import { TaskBanner } from '../../components/ui/TaskBanner'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Caretaker, LostReason, PreviousPlan, PreviousPlanItem, Sow, Task, VaccinationRecord } from '../../lib/types'
@@ -88,10 +89,12 @@ export function GestationPage() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
 
-  const [createOpen, setCreateOpen] = useState(false)
-  // "Breed her" (after her piglets were recorded): the form opens with her picked.
-  const [breedFor, setBreedFor] = useState<string | null>(null)
   const location = useLocation()
+  // From Sows & Boars ("Breed her →"): New Breeding opens with her picked.
+  const askedBreedSow = (location.state as { breedSowId?: string } | null)?.breedSowId ?? null
+  const [createOpen, setCreateOpen] = useState(() => askedBreedSow !== null)
+  // "Breed her" (after her piglets were recorded): the form opens with her picked.
+  const [breedFor, setBreedFor] = useState<string | null>(() => askedBreedSow)
   // Opened from a caretaker's details: back reopens them on that task.
   const backToCaretaker = (location.state as { backToCaretaker?: BackToCaretaker } | null)?.backToCaretaker ?? null
   const navigate = useNavigate()
@@ -145,6 +148,14 @@ export function GestationPage() {
   const [losing, setLosing] = useState<Breeding | null>(null)
   // After a save: show her in the list she's now in, outlined for a moment.
   const flash = useFlash()
+  // Back from her care: her card again, outlined for a moment (once).
+  const backFromCareSow = (location.state as { flashSowId?: string } | null)?.flashSowId ?? null
+  useEffect(
+    () => (backFromCareSow ? flashElements([sowCard(backFromCareSow)]) : undefined),
+    // Only when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
   function showHer(sowId: string, where: GestationView | null, tag: TranslationKey) {
     if (where) pickView(where)
     flash(sowCard(sowId), t(tag))
@@ -995,6 +1006,10 @@ export function GestationPage() {
                         onRecordWeaning={(input) => handleWean(breeding, input)}
                         onOpenCare={() => openCareFor(sow.id)}
                         onSowDied={() => archiveAsDied(sow.id)}
+                        onBreedAgain={() => {
+                          setBreedFor(sow.id)
+                          setCreateOpen(true)
+                        }}
                       />
                     ))}
                   </div>
@@ -1015,7 +1030,9 @@ export function GestationPage() {
                   <>
                       <div
                         data-testid={`awaiting-group-${shownView === 'rebreed' ? 'needs-rebreeding' : 'awaiting-check'}`}
-                        className="anim-list grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3"
+                        // No row gap: each card spans 11 shared rows (subgrid) and a gap would
+                        // sit between every one of them. Cards keep their own space below.
+                        className="anim-list grid grid-cols-1 items-stretch gap-x-4 gap-y-0 md:grid-cols-2 xl:grid-cols-3"
                       >
                         {shownAwaiting.map((breeding) => (
                           <PendingBreedingCard
@@ -1034,6 +1051,10 @@ export function GestationPage() {
                             checks={pregnancyChecks}
                             remindersOn={heatRemindersOn}
                             reminderHour={heatReminderHour}
+                            onReminderSaved={(on, hour) => {
+                              setHeatRemindersOn(on)
+                              setHeatReminderHour(hour)
+                            }}
                             onAssignCheck={() => setAssigningCheck(breeding)}
                             hasCaretaker={caretakers.some((c) => c.status === 'active')}
                             openHeatTask={openHeatTasks.find((o) => o.sowId === breeding.sowId) ?? null}
@@ -1162,6 +1183,7 @@ export function GestationPage() {
                         caretakerSlot={farrowingLineFor(breeding)}
                         careSlot={
                           <CareRow
+                            compact
                             breedingId={breeding.id}
                             records={vaccinationRecords}
                             breedings={breedings}

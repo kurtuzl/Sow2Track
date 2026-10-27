@@ -386,6 +386,7 @@ class PenTransferLine extends StatelessWidget {
       icon: view == 'done' ? Lucide.check : Lucide.fence,
       iconColor: iconColor,
       label: context.t('penRowLabel'),
+      compactLabel: view == 'done',
       value: head,
       valueKey: const Key('penTransferHead'),
       valueColor: headColor,

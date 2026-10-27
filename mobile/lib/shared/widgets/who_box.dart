@@ -40,7 +40,11 @@ class WhoBox extends StatelessWidget {
     this.note,
     this.noteKey,
     this.button,
+    this.compact = false,
   });
+
+  /// One line, no box: "Farrows her: You" and the button as a small link.
+  final bool compact;
 
   /// "Who will check her for heat?", "Next check", "Farrows her".
   final String title;
@@ -68,6 +72,47 @@ class WhoBox extends StatelessWidget {
   Widget build(BuildContext context) {
     final titleColor = given ? AppColors.emerald800 : AppColors.neutral600;
     final b = button;
+    if (compact) {
+      return Row(
+        children: [
+          Expanded(
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(text: '$title: '),
+                TextSpan(
+                  text: value,
+                  style: TextStyle(
+                    fontWeight: muted ? FontWeight.w400 : FontWeight.w600,
+                    color: muted
+                        ? AppColors.neutral500
+                        : late
+                        ? AppColors.red700
+                        : given
+                        ? AppColors.emerald700
+                        : AppColors.neutral900,
+                  ),
+                ),
+              ]),
+              key: valueKey,
+              style: const TextStyle(fontSize: 12.5, color: AppColors.neutral600),
+            ),
+          ),
+          if (b != null)
+            TextButton(
+              key: b.buttonKey,
+              onPressed: b.onPressed,
+              style: TextButton.styleFrom(
+                foregroundColor: b.give ? AppColors.emerald700 : AppColors.neutral500,
+                textStyle: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                minimumSize: const Size(0, 32),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(b.label),
+            ),
+        ],
+      );
+    }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(

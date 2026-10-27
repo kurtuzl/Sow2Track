@@ -44,65 +44,57 @@ export function BoarCard({ boar, breedings }: BoarCardProps) {
   return (
     <Link
       to={`/boars/${boar.id}`}
-      className="relative flex h-full flex-col overflow-hidden rounded-2xl border border-neutral-100 bg-white p-4 pt-5 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+      className="flex h-full flex-col rounded-2xl border border-neutral-200 bg-white p-4 transition-all duration-200 hover:border-neutral-300 hover:shadow-sm"
     >
-      <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-slate-500" />
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-700">
-            <BoarHeadIcon className="size-6" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <h3 className="truncate text-lg font-semibold text-neutral-900">{boar.boarNumber}</h3>
-            <p className="truncate text-sm text-neutral-500">{boar.breed || '—'}</p>
-            <IdTypeBadge kind="boar" type={boar.idType} pen={boar.pen} />
-          </div>
-        </div>
-        <span className="flex-shrink-0 rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700">
-          {t('activeBoarBadge')}
+      {/* Who he is — a plain record card, same as the sows'. */}
+      <div className="flex min-w-0 items-center gap-3">
+        <span className="flex size-10 flex-shrink-0 items-center justify-center rounded-xl bg-neutral-100 text-neutral-600">
+          <BoarHeadIcon className="size-6" aria-hidden="true" />
         </span>
+        <div className="min-w-0">
+          <h3 className="truncate text-base font-bold text-neutral-900">{boar.boarNumber}</h3>
+          <p className="truncate text-xs text-neutral-500">{boar.breed || '—'}</p>
+          <IdTypeBadge kind="boar" type={boar.idType} pen={boar.pen} />
+        </div>
       </div>
 
-      {/* His work — one big number: how many sows he bred. */}
-      <div data-testid="boar-card-work" className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
-        {totalSowsBred === 0 ? (
-          <p className="text-base font-semibold text-slate-600">{t('boarCardNotUsed')}</p>
-        ) : (
-          <>
-            <div className="flex items-end justify-between gap-3">
-              <p className="text-slate-800">
-                <span className="text-2xl font-bold">{totalSowsBred}</span>{' '}
-                <span className="text-sm font-medium">{t(totalSowsBred === 1 ? 'boarCardSowBred' : 'boarCardSowsBred')}</span>
-              </p>
-              <p className="flex-shrink-0 text-xs font-medium text-neutral-600">
-                {t(totalAttempts === 1 ? 'boarCardTimesOne' : 'boarCardTimesMany', { n: totalAttempts })}
-              </p>
-            </div>
-            {lastBred && (
-              <p className="mt-1 text-xs text-neutral-600">
-                {t('boarCardLastBred', { date: formatDisplayDate(lastBred, language) })}
-              </p>
-            )}
-          </>
-        )}
+      {/* His record. */}
+      <div data-testid="boar-card-work" className="mt-3 grid grid-cols-3 overflow-hidden rounded-xl border border-neutral-100">
+        {[
+          [String(totalSowsBred), t('sbSowsBred')],
+          [String(totalAttempts), t('sbTimesUsed')],
+          [lastBred ? formatDisplayDate(lastBred, language).replace(/,? \d{4}$/, '') : '—', t('sbLastBred')],
+        ].map(([v, l], i) => (
+          <div key={l} className={`px-2.5 py-2 ${i < 2 ? 'border-r border-neutral-100' : ''}`}>
+            <p className="truncate text-sm font-bold text-neutral-900">{v}</p>
+            <p className="truncate text-[10px] uppercase tracking-wide text-neutral-500">{l}</p>
+          </div>
+        ))}
       </div>
 
       {boar.notes && (
-        <p className="mt-3 border-t border-neutral-100 pt-3 text-sm text-neutral-700">
+        <p className="mt-2 truncate text-xs text-neutral-600">
           <span className="text-neutral-500">{t('notesInline')}</span> {boar.notes}
         </p>
       )}
 
-      {/* His facts at the foot — small icons; empty ones left out. */}
-      <CardFacts
-        testId="boar-card-history"
-        facts={[
-          ...(boar.weight ? [{ icon: Scale, text: `${boar.weight} kg` }] : []),
-          ...(boar.registrationDate
-            ? [{ icon: CalendarCheck, text: t('sowCardRegistered', { date: formatDisplayDate(boar.registrationDate, language) }) }]
-            : []),
-        ]}
-      />
+      <div className="mt-auto pt-3">
+        <div className="flex items-center gap-2 border-t border-neutral-100 pt-2.5 text-xs text-neutral-600">
+          <span aria-hidden="true" className="size-2 flex-shrink-0 rounded-full bg-emerald-500" />
+          <span className="font-semibold text-neutral-800">{t('activeBoarBadge')}</span>
+          {totalSowsBred === 0 && <span>· {t('boarCardNotUsed')}</span>}
+        </div>
+        {/* His facts at the foot — small icons; empty ones left out. */}
+        <CardFacts
+          testId="boar-card-history"
+          facts={[
+            ...(boar.weight ? [{ icon: Scale, text: `${boar.weight} kg` }] : []),
+            ...(boar.registrationDate
+              ? [{ icon: CalendarCheck, text: t('sowCardRegistered', { date: formatDisplayDate(boar.registrationDate, language) }) }]
+              : []),
+          ]}
+        />
+      </div>
     </Link>
   )
 }

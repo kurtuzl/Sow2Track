@@ -194,7 +194,9 @@ class AfterFarrowingCard extends StatelessWidget {
             .where((c) => c.id == breeding.farrowingCaretakerId)
             .firstOrNull
             ?.name;
-    // Born today: piglets can't be weaned on the day they're born.
+    // No live piglets: nothing to wean — she can be bred again (same rule as
+    // the server: a litter with none born alive never blocks breeding).
+    final noLitter = (breeding.bornAlive ?? 0) == 0;
     return Container(
       key: Key('afterFarrowingCard-${breeding.id}'),
       clipBehavior: Clip.antiAlias,
@@ -222,13 +224,38 @@ class AfterFarrowingCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  sow.breed.isEmpty ? '—' : sow.breed,
+                  '${sow.breed.isEmpty ? '—' : sow.breed} · ${context.t('cardFarrowedOn', {'date': short(farrowed)})}',
                   style: const TextStyle(
                     fontSize: 14,
                     color: AppColors.neutral500,
                   ),
                 ),
                 const SizedBox(height: 10),
+                if (noLitter)
+                  Container(
+                    key: Key('afterFarrowingNoLitter-${breeding.id}'),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.neutral50,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.neutral200),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          context.t('afNoLiveTitle'),
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral800),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          context.t('afNoLiveBody', {'date': short(vaxAddDays(farrowed, 1))}),
+                          style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.neutral600),
+                        ),
+                      ],
+                    ),
+                  )
+                else
                 // One big number for what matters now: days to weaning.
                 Container(
                   padding: const EdgeInsets.all(12),
@@ -252,7 +279,7 @@ class AfterFarrowingCard extends StatelessWidget {
                                         TextSpan(
                                           text: '$daysToWeaning ',
                                           style: const TextStyle(
-                                            fontSize: 24,
+                                            fontSize: 21,
                                             fontWeight: FontWeight.w700,
                                           ),
                                         ),
@@ -297,7 +324,7 @@ class AfterFarrowingCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(999),
                         child: LinearProgressIndicator(
                           value: pct / 100,
-                          minHeight: 8,
+                          minHeight: 6,
                           backgroundColor: AppColors.white,
                           valueColor: AlwaysStoppedAnimation<Color>(tone.strip),
                         ),
@@ -331,48 +358,35 @@ class AfterFarrowingCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
+                // One-line rows, same as the In Gestation card.
+                CompactCardRows(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                 // Her litter — what was recorded at farrowing.
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 8,
-                  ),
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
                   decoration: const BoxDecoration(
-                    border: Border(
-                      top: BorderSide(color: AppColors.neutral100),
-                    ),
+                    border: Border(top: BorderSide(color: AppColors.neutral100)),
                   ),
                   child: Row(
                     children: [
-                      const PigIcon(
-                        PigIconKind.sowWithPiglet,
-                        size: 22,
-                        color: AppColors.pink600,
-                      ),
-                      const SizedBox(width: 10),
+                      const PigIcon(PigIconKind.sowWithPiglet, size: 18, color: AppColors.pink600),
+                      const SizedBox(width: 8),
                       Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              context.t('afLitterLabel'),
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.neutral500,
-                              ),
+                        child: Text.rich(
+                          TextSpan(children: [
+                            TextSpan(
+                              text: '${context.t('afLitterLabel')} · ',
+                              style: const TextStyle(color: AppColors.neutral500),
                             ),
-                            Text(
-                              context.t('afBornAlive', {
-                                'n': breeding.bornAlive ?? 0,
-                                'date': short(farrowed),
-                              }),
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.neutral900,
-                              ),
+                            TextSpan(
+                              text: context.t('afBornAliveShort', {'n': breeding.bornAlive ?? 0}),
+                              style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.neutral900),
                             ),
-                          ],
+                          ]),
+                          style: const TextStyle(fontSize: 12.5),
                         ),
                       ),
                     ],
@@ -393,9 +407,20 @@ class AfterFarrowingCard extends StatelessWidget {
                 ),
                 // Her litter's care: what's next — or that none is planned.
                 if (!readOnly) CareRow(breedingId: breeding.id, sowId: sow.id),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 12),
                 // The weaning: a small link before its day, the button from it.
-                if (readOnly && !caretakerRecords)
+                if (noLitter && !readOnly)
+                  PrimaryButton(
+                    key: Key('afterFarrowingBreedAgain-${breeding.id}'),
+                    label: context.t('afBreedAgain'),
+                    onPressed: () => openCreateBreedingSheet(context, sowId: sow.id),
+                  )
+                else if (noLitter)
+                  const SizedBox.shrink()
+                else if (readOnly && !caretakerRecords)
                   Text(
                     context.t('afWeaningOwnerRecords', {
                       'date': short(weaning),
@@ -420,7 +445,9 @@ class AfterFarrowingCard extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: Text(
-                      context.t('afEarlyWarning', {'date': short(weaning)}),
+                      day < 21
+                          ? context.t('afWeanRuleLine', {'date': short(vaxAddDays(farrowed, 21))})
+                          : context.t('afEarlyWarning', {'date': short(weaning)}),
                       key: Key('afterFarrowingEarly-${breeding.id}'),
                       textAlign: TextAlign.center,
                       style: const TextStyle(

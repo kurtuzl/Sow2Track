@@ -56,7 +56,10 @@ export function flashElement(selector: string, tag?: string): () => void {
 }
 
 function outline(el: HTMLElement, tag?: string): () => void {
-  el.classList.add(...FLASH_CLASSES)
+  // Only the classes it didn't have — taking the outline off must never
+  // take the card's own look with it (e.g. its rounded corners).
+  const added = FLASH_CLASSES.filter((c) => !el.classList.contains(c))
+  el.classList.add(...added)
   el.setAttribute('data-flash', 'on')
   let label: HTMLSpanElement | null = null
   let madeRelative = false
@@ -89,7 +92,7 @@ function outline(el: HTMLElement, tag?: string): () => void {
     }
   }
   return () => {
-    el.classList.remove(...FLASH_CLASSES)
+    el.classList.remove(...added)
     el.removeAttribute('data-flash')
     if (madeRelative) el.classList.remove('relative')
     if (place) window.removeEventListener('resize', place)

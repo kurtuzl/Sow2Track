@@ -85,19 +85,19 @@ function PenTransferLine({
       data-testid="gestation-card-pen-transfer"
       data-state={s.state}
       data-view={view}
-      className="flex items-center gap-2.5 px-1 py-2"
+      className="flex items-center gap-2.5 px-1 py-1.5"
     >
       {view === 'done' ? (
         <Check aria-hidden="true" className={`size-4 flex-shrink-0 ${tone.icon}`} />
       ) : (
         <Fence aria-hidden="true" className={`size-4 flex-shrink-0 ${tone.icon}`} />
       )}
-      <div className="min-w-0 flex-1">
-        <p className="text-xs text-neutral-500">{t('penRowLabel')}</p>
-        <p data-testid="pen-transfer-head" className={`text-sm font-semibold ${tone.head}`}>
+      <p className="min-w-0 flex-1 text-xs">
+        {view === 'done' && <span className="text-neutral-500">{t('penRowLabel')} · </span>}
+        <span data-testid="pen-transfer-head" className={`font-semibold ${tone.head}`}>
           {head}
-        </p>
-      </div>
+        </span>
+      </p>
       {/* Always there, so you know where it is: light grey until the move
           day (a tap only says from when), solid green from the move day. */}
       {view !== 'done' && onMarkMoved && (
@@ -195,12 +195,12 @@ function PenCleaningLine({
     const lastDay = addDaysToDate(expectedFarrowingDate, -PEN_CLEANING.lastDayBefore)
     const canAdd = !penMoved && Boolean(onAdd) && today <= lastDay
     return (
-      <div data-testid="pen-cleaning" data-state="none" className="flex items-center gap-2.5 px-1 py-2">
+      <div data-testid="pen-cleaning" data-state="none" className="flex items-center gap-2.5 px-1 py-1.5">
         <Droplets aria-hidden="true" className="size-4 flex-shrink-0 text-neutral-400" />
-        <div className="min-w-0 flex-1">
-          <p className="text-xs text-neutral-500">{t('penCleanLabel')}</p>
-          <p className="text-sm font-semibold text-neutral-600">{t('penCleanNotPlanned')}</p>
-        </div>
+        <p className="min-w-0 flex-1 text-xs">
+          <span className="text-neutral-500">{t('penCleanLabel')} · </span>
+          <span className="font-semibold text-neutral-600">{t('penCleanNotPlanned')}</span>
+        </p>
         {canAdd && (
           <button
             type="button"
@@ -217,12 +217,12 @@ function PenCleaningLine({
   // Moved before it was done: say so (no button) instead of hiding the row.
   if (!record.completed && penMoved) {
     return (
-      <div data-testid="pen-cleaning" data-state="skipped" className="flex items-center gap-2.5 px-1 py-2">
+      <div data-testid="pen-cleaning" data-state="skipped" className="flex items-center gap-2.5 px-1 py-1.5">
         <Droplets aria-hidden="true" className="size-4 flex-shrink-0 text-neutral-400" />
-        <div className="min-w-0 flex-1">
-          <p className="text-xs text-neutral-500">{t('penCleanLabel')}</p>
-          <p data-testid="pen-cleaning-head" className="text-sm font-semibold text-neutral-600">{t('penCleanSkipped')}</p>
-        </div>
+        <p className="min-w-0 flex-1 text-xs">
+          <span className="text-neutral-500">{t('penCleanLabel')} · </span>
+          <span data-testid="pen-cleaning-head" className="font-semibold text-neutral-600">{t('penCleanSkipped')}</span>
+        </p>
       </div>
     )
   }
@@ -247,18 +247,18 @@ function PenCleaningLine({
   const from = completableFromOf(record, expectedFarrowingDate) ?? target
   const ready = today >= from
   return (
-    <div data-testid="pen-cleaning" data-state={view} className="flex items-center gap-2.5 px-1 py-2">
+    <div data-testid="pen-cleaning" data-state={view} className="flex items-center gap-2.5 px-1 py-1.5">
       {view === 'done' ? (
         <Check aria-hidden="true" className={`size-4 flex-shrink-0 ${tone.icon}`} />
       ) : (
         <Droplets aria-hidden="true" className={`size-4 flex-shrink-0 ${tone.icon}`} />
       )}
-      <div className="min-w-0 flex-1">
-        <p className="text-xs text-neutral-500">{t('penCleanLabel')}</p>
-        <p data-testid="pen-cleaning-head" className={`text-sm font-semibold ${tone.head}`}>
+      <p className="min-w-0 flex-1 text-xs">
+        {view === 'done' && <span className="text-neutral-500">{t('penCleanLabel')} · </span>}
+        <span data-testid="pen-cleaning-head" className={`font-semibold ${tone.head}`}>
           {head}
-        </p>
-      </div>
+        </span>
+      </p>
       {/* Same as "Mark as moved": light grey until its day (a tap only
           says from when), solid green from then. */}
       {view !== 'done' && onMarkCleaned && (
@@ -295,12 +295,12 @@ function PenTransferAddLine({ expectedFarrowingDate, onAdd }: { expectedFarrowin
   const { t } = useLanguage()
   const canAdd = Boolean(onAdd) && getTodayString() <= addDaysToDate(expectedFarrowingDate, -PEN_TRANSFER.lastDayBefore)
   return (
-    <div data-testid="pen-transfer-none" className="flex items-center gap-2.5 px-1 py-2">
+    <div data-testid="pen-transfer-none" className="flex items-center gap-2.5 px-1 py-1.5">
       <Fence aria-hidden="true" className="size-4 flex-shrink-0 text-neutral-400" />
-      <div className="min-w-0 flex-1">
-        <p className="text-xs text-neutral-500">{t('penRowLabel')}</p>
-        <p className="text-sm font-semibold text-neutral-600">{t('penCleanNotPlanned')}</p>
-      </div>
+      <p className="min-w-0 flex-1 text-xs">
+        <span className="text-neutral-500">{t('penRowLabel')} · </span>
+        <span className="font-semibold text-neutral-600">{t('penCleanNotPlanned')}</span>
+      </p>
       {canAdd && (
         <button
           type="button"
@@ -405,7 +405,7 @@ export function GestationCard({
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-lg font-semibold text-neutral-900">{breeding.sowNumber}</h3>
           <p data-testid="gestation-card-subtitle" className="truncate text-sm text-neutral-500">
-            {breeding.breed || '—'}
+            {breeding.breed || '—'} · {t('sowCardBredOn', { date: formatDisplayDate(breeding.breedingDate, language).replace(/,? \d{4}$/, '') })}
           </p>
         </div>
         <div className="flex flex-shrink-0 items-center gap-1">
@@ -435,7 +435,7 @@ export function GestationCard({
             <p data-testid="farrowing-countdown-pill" className={`whitespace-nowrap ${tone.big}`}>
               {daysLeft > 0 ? (
                 <>
-                  <span className="text-2xl font-bold">{daysLeft}</span>{' '}
+                  <span className="text-xl font-bold">{daysLeft}</span>{' '}
                   <span className="text-sm font-medium">{t('sowCardDaysToFarrow')}</span>
                 </>
               ) : (
@@ -446,7 +446,7 @@ export function GestationCard({
             </p>
             <p className="flex-shrink-0 text-xs font-medium text-neutral-600">{t('sowCardDueOn', { date: short })}</p>
           </div>
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white">
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white">
             <div
               className="h-full bg-emerald-600 transition-all duration-300"
               style={{ width: `${progress}%` }}
@@ -507,24 +507,22 @@ export function GestationCard({
 
             {/* What to give on the day she farrows — whenever it's planned. */}
             {farrowingDayPlan.length > 0 && (
-              <div data-testid="gestation-card-farrowing-plan" className="flex items-center gap-2.5 px-1 py-2">
+              <div data-testid="gestation-card-farrowing-plan" className="flex items-center gap-2.5 px-1 py-1.5">
                 <Syringe aria-hidden="true" className="size-4 flex-shrink-0 text-pink-500" />
-                <div className="min-w-0">
-                  <p className="text-xs text-neutral-500">{t('farrowingDayPlanTitle')}</p>
-                  <p className="text-sm font-semibold text-neutral-900">
-                    {farrowingDayPlan.map((r) => r.name).join(', ')}
-                  </p>
-                </div>
+                <p className="min-w-0 text-xs">
+                  <span className="text-neutral-500">{t('farrowingDayPlanTitle')} · </span>
+                  <span className="font-semibold text-neutral-900">{farrowingDayPlan.map((r) => r.name).join(', ')}</span>
+                </p>
               </div>
             )}
 
             {breeding.notes && (
-              <div className="flex items-center gap-2.5 px-1 py-2">
+              <div className="flex items-center gap-2.5 px-1 py-1.5">
                 <StickyNote aria-hidden="true" className="size-4 flex-shrink-0 text-blue-500" />
-                <div className="min-w-0">
-                  <p className="text-xs text-neutral-500">{t('notes')}</p>
-                  <p className="text-sm text-neutral-800">{breeding.notes}</p>
-                </div>
+                <p className="min-w-0 text-xs">
+                  <span className="text-neutral-500">{t('notes')} · </span>
+                  <span className="text-neutral-800">{breeding.notes}</span>
+                </p>
               </div>
             )}
           </div>

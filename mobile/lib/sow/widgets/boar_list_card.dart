@@ -9,6 +9,7 @@ import '../../shared/widgets/pig_icons.dart';
 import '../../state/boar_controller.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import 'identification_fields.dart';
+import 'sow_list_card.dart' show RecordStats;
 
 /// Active-herd card on the Sow & Boar Management "Boars" tab — Figma
 /// `SowProfile.tsx` (Boars tab), redesigned to match [SowListCard]: an
@@ -47,30 +48,19 @@ class BoarListCard extends StatelessWidget {
         (Lucide.calendarCheck, context.t('sowCardRegistered', {'date': context.fmtDate(boar.registrationDate!)})),
     ];
 
+    String short(String d) => context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
+    // A plain record card — same look as the sows'. Same as Web.
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
       child: Container(
-        clipBehavior: Clip.antiAlias,
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: AppColors.white,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.neutral100),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x0A000000),
-              blurRadius: 3,
-              offset: Offset(0, 1),
-            ),
-          ],
+          border: Border.all(color: AppColors.neutral200),
         ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(height: 4, color: AppColors.neutral500),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-              child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(
@@ -78,8 +68,8 @@ class BoarListCard extends StatelessWidget {
                 Container(
                   width: 40,
                   height: 40,
-                  decoration: const BoxDecoration(color: AppColors.neutral100, shape: BoxShape.circle),
-                  child: const Center(child: PigIcon(PigIconKind.boar, size: 24, color: AppColors.neutral700)),
+                  decoration: BoxDecoration(color: AppColors.neutral100, borderRadius: BorderRadius.circular(10)),
+                  child: const Center(child: PigIcon(PigIconKind.boar, size: 24, color: AppColors.neutral600)),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -88,121 +78,62 @@ class BoarListCard extends StatelessWidget {
                     children: [
                       Text(
                         boar.boarNumber,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.neutral900,
-                        ),
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.neutral900),
                       ),
-                      const SizedBox(height: 2),
                       Text(
                         boar.breed.isEmpty ? '—' : boar.breed,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          color: AppColors.neutral600,
-                        ),
+                        style: const TextStyle(fontSize: 12.5, color: AppColors.neutral500),
                       ),
-                      IdTypeBadge(
-                        type: boar.idType,
-                        pen: boar.pen,
-                        boar: true,
-                      ),
+                      IdTypeBadge(type: boar.idType, pen: boar.pen, boar: true),
                     ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppColors.emerald50,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    context.t('activeBoarBadge'),
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.emerald700,
-                    ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 14),
-            // His work — one big number: how many sows he bred.
-            Container(
+            const SizedBox(height: 10),
+            // His record.
+            RecordStats(
               key: const Key('boarCardWork'),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: AppColors.neutral50,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: AppColors.neutral200),
-              ),
-              child: totalSowsBred == 0
-                  ? Text(
-                      context.t('boarCardNotUsed'),
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.neutral600),
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Expanded(
-                              child: Text.rich(
-                                TextSpan(
-                                  children: [
-                                    TextSpan(
-                                      text: '$totalSowsBred ',
-                                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
-                                    ),
-                                    TextSpan(
-                                      text: context.t(totalSowsBred == 1 ? 'boarCardSowBred' : 'boarCardSowsBred'),
-                                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-                                    ),
-                                  ],
-                                ),
-                                style: const TextStyle(color: AppColors.neutral800),
-                              ),
-                            ),
-                            Text(
-                              context.t(totalAttempts == 1 ? 'boarCardTimesOne' : 'boarCardTimesMany',
-                                  {'n': totalAttempts}),
-                              style: const TextStyle(
-                                  fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.neutral600),
-                            ),
-                          ],
-                        ),
-                        if (lastBred != null) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            context.t('boarCardLastBred', {'date': context.fmtDate(lastBred)}),
-                            style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
-                          ),
-                        ],
-                      ],
-                    ),
+              stats: [
+                ('$totalSowsBred', context.t('sbSowsBred')),
+                ('$totalAttempts', context.t('sbTimesUsed')),
+                (lastBred == null ? '—' : short(lastBred), context.t('sbLastBred')),
+              ],
             ),
             if (boar.notes.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              const Divider(height: 1, color: AppColors.neutral100),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Text(
                 boar.notes,
-                style: const TextStyle(fontSize: 13, color: AppColors.neutral700),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
               ),
             ],
-            // His facts at the foot — small icons; empty ones left out.
-            if (history.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              const Divider(height: 1, color: AppColors.neutral100),
-              const SizedBox(height: 12),
-              CardFacts(key: const Key('boarCardHistory'), facts: history),
-            ],
-          ],
-              ),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 10),
+              child: Divider(height: 1, color: AppColors.neutral100),
             ),
+            Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: const BoxDecoration(color: AppColors.emerald500, shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    totalSowsBred == 0
+                        ? '${context.t('activeBoarBadge')} · ${context.t('boarCardNotUsed')}'
+                        : context.t('activeBoarBadge'),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.neutral800),
+                  ),
+                ),
+              ],
+            ),
+            // His facts at the foot — small icons; empty ones left out.
+            if (history.isNotEmpty) CardFacts(key: const Key('boarCardHistory'), facts: history),
           ],
         ),
       ),

@@ -12,7 +12,8 @@ import '../i18n/t.dart';
 import '../models/boar.dart';
 import '../models/breeding.dart';
 import '../shared/widgets/pig_icons.dart';
-import '../models/notification.dart' show HealthVaccinationLaunch;
+import '../models/notification.dart' show GestationFocusLaunch, HealthVaccinationLaunch;
+import '../breeding/sheets/create_breeding_sheet.dart' show openCreateBreedingSheet;
 import '../models/sow.dart';
 import '../models/vaccination_record.dart';
 import '../state/vaccination_controller.dart';
@@ -45,13 +46,13 @@ class SowManagementScreen extends StatefulWidget {
 
 enum _Tab { sows, boars }
 
-enum _StatusTab { inGestation, awaiting, lactating, open }
+enum _StatusTab { all, inGestation, awaiting, lactating, open }
 
 class _SowManagementScreenState extends State<SowManagementScreen> {
   final _search = TextEditingController();
   String _query = '';
   _Tab _tab = _Tab.sows;
-  _StatusTab _statusTab = _StatusTab.inGestation;
+  _StatusTab _statusTab = _StatusTab.all;
   String? _boarDetailId;
 
   @override
@@ -271,19 +272,15 @@ class _HeaderBand extends StatelessWidget {
 
 class _TabButton extends StatelessWidget {
   const _TabButton({
-    super.key,
     required this.label,
     required this.active,
     required this.onTap,
-    this.fontSize = 14,
   });
 
   final String label;
   final bool active;
   final VoidCallback onTap;
-
-  /// 13 for the four status tabs (a long label wraps onto two lines).
-  final double fontSize;
+  static const double fontSize = 14;
 
   @override
   Widget build(BuildContext context) {
@@ -380,7 +377,9 @@ class _SowsSection extends StatelessWidget {
       };
     }
     final active = c.filterActive(query);
-    final statusFiltered = active.where((s) => groupOf(s) == statusTab).toList();
+    final statusFiltered = statusTab == _StatusTab.all
+        ? active
+        : active.where((s) => groupOf(s) == statusTab).toList();
     int countOf(_StatusTab g) => c.activeSows.where((s) => groupOf(s) == g).length;
     final archived = c.archivedSows;
     final isOwner = context.watch<AuthController>().isOwner;
@@ -395,13 +394,12 @@ class _SowsSection extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
           child: Column(
             children: [
-              SowStatCards(
-                inGestation: countOf(_StatusTab.inGestation),
-                awaiting: countOf(_StatusTab.awaiting),
-                lactating: countOf(_StatusTab.lactating),
-                open: countOf(_StatusTab.open),
+              // A records page — the work is on Breeding & Farrowing.
+              Text(
+                context.t('sbRecordsPurpose'),
+                style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.neutral600),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               TextField(
                 controller: search,
                 onChanged: onQuery,
@@ -420,39 +418,29 @@ class _SowsSection extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: AppColors.neutral100,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
+              // Filter chips — small and grey, so this page never looks like
+              // the work page's tabs (Breeding & Farrowing). Same as Web.
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
-                    _TabButton(
-                      label: context.t('inGestation'),
-                      active: statusTab == _StatusTab.inGestation,
-                      onTap: () => onStatusTab(_StatusTab.inGestation),
-                      fontSize: 13,
-                    ),
-                    _TabButton(
-                      key: const Key('sowTabAwaiting'),
-                      label: context.t('awaitingCheckGroup'),
-                      active: statusTab == _StatusTab.awaiting,
-                      onTap: () => onStatusTab(_StatusTab.awaiting),
-                      fontSize: 13,
-                    ),
-                    _TabButton(
-                      label: context.t('lactatingSectionTitle'),
-                      active: statusTab == _StatusTab.lactating,
-                      onTap: () => onStatusTab(_StatusTab.lactating),
-                      fontSize: 13,
-                    ),
-                    _TabButton(
-                      label: context.t('openStatus'),
-                      active: statusTab == _StatusTab.open,
-                      onTap: () => onStatusTab(_StatusTab.open),
-                      fontSize: 13,
-                    ),
+                    for (final (tab, label, dot) in [
+                      (_StatusTab.all, context.t('sbFilterAll'), null),
+                      (_StatusTab.inGestation, context.t('inGestation'), AppColors.emerald500),
+                      (_StatusTab.awaiting, context.t('awaitingCheckGroup'), AppColors.amber500),
+                      (_StatusTab.lactating, context.t('lactatingSectionTitle'), AppColors.pink500),
+                      (_StatusTab.open, context.t('openStatus'), AppColors.blue500),
+                    ])
+                      _FilterChip(
+                        key: tab == _StatusTab.awaiting ? const Key('sowTabAwaiting') : null,
+                        label: label,
+                        count: tab == _StatusTab.all ? active.length : countOf(tab),
+                        dot: dot,
+                        active: statusTab == tab,
+                        onTap: () => onStatusTab(tab),
+                      ),
                   ],
                 ),
               ),
@@ -487,6 +475,8 @@ class _SowsSection extends StatelessWidget {
                     child: Text(
                       query.trim().isNotEmpty
                           ? context.t('noSowsFoundSearch')
+                          : statusTab == _StatusTab.all
+                          ? context.t('noSowsFoundSearch')
                           : statusTab == _StatusTab.inGestation
                           ? context.t('noSowsInGestationMessage')
                           : statusTab == _StatusTab.awaiting
@@ -516,6 +506,13 @@ class _SowsSection extends StatelessWidget {
                             careController: context.read<VaccinationController?>(),
                             onOpenFullPlan: () => context.push('/care', extra: HealthVaccinationLaunch(sowId: sow.id)),
                             onTap: () => context.push('/sow/${sow.id}', extra: sow),
+                            // Her status line's link: the work page (Open:
+                            // New Breeding for her). Owner only.
+                            onOpenWork: isOwner
+                                ? (open) => open
+                                      ? openCreateBreedingSheet(context, sowId: sow.id)
+                                      : context.push('/', extra: GestationFocusLaunch(sowId: sow.id))
+                                : null,
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -2074,6 +2071,59 @@ class _ErrorBox extends StatelessWidget {
             child: Text(context.t('tryAgain')),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A small grey filter chip with a count (and a stage dot). Same as Web's.
+class _FilterChip extends StatelessWidget {
+  const _FilterChip({
+    super.key,
+    required this.label,
+    required this.count,
+    required this.dot,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String label;
+  final int count;
+  final Color? dot;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: active ? AppColors.neutral800 : AppColors.neutral200),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (dot != null) ...[
+              Container(width: 6, height: 6, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+              const SizedBox(width: 6),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                color: active ? AppColors.neutral900 : AppColors.neutral500,
+              ),
+            ),
+            const SizedBox(width: 5),
+            Text('$count', style: const TextStyle(fontSize: 12, color: AppColors.neutral400)),
+          ],
+        ),
       ),
     );
   }

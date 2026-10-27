@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { Archive, Plus, Search } from 'lucide-react'
-import { BoarHeadIcon } from '../../components/icons/PigIcons'
 import { Button } from '../../components/ui/Button'
 import { Modal } from '../../components/ui/Modal'
 import { SowCard } from '../../components/sows/SowCard'
@@ -39,7 +38,7 @@ export function SowManagementPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
   const [showArchivedBoars, setShowArchivedBoars] = useState(false)
-  const [statusTab, setStatusTab] = useState<'inGestation' | 'awaiting' | 'lactating' | 'open'>('inGestation')
+  const [statusTab, setStatusTab] = useState<'all' | 'inGestation' | 'awaiting' | 'lactating' | 'open'>('all')
   // Registered while the form is open — highlighted once it closes.
   const justSavedSows = useRef<string[]>([])
   const justSavedBoars = useRef<string[]>([])
@@ -151,18 +150,6 @@ export function SowManagementPage() {
     (sow: Sow): SowListGroup => sowListGroupOf(sow, breedings, getTodayString()),
     [breedings],
   )
-  const sowCounts = useMemo(() => {
-    const c = { inGestation: 0, awaiting: 0, lactating: 0, open: 0 }
-    for (const sow of activeSows) {
-      const group = stageGroupOf(sow)
-      if (group === 'gestation') c.inGestation++
-      else if (group === 'awaiting') c.awaiting++
-      else if (group === 'lactating') c.lactating++
-      else c.open++
-    }
-    return c
-  }, [activeSows, stageGroupOf])
-
   // ── Boar data ─────────────────────────────────────────────────────────────
   const activeBoars = useMemo(() => boars.filter((b) => !b.archived), [boars])
   const archivedBoars = useMemo(() => boars.filter((b) => b.archived), [boars])
@@ -204,7 +191,9 @@ export function SowManagementPage() {
     [filteredSows, stageGroupOf],
   )
   const statusFilteredSows =
-    statusTab === 'inGestation'
+    statusTab === 'all'
+      ? filteredSows
+      : statusTab === 'inGestation'
       ? filteredSowsInGestation
       : statusTab === 'awaiting'
         ? filteredSowsAwaiting
@@ -234,7 +223,7 @@ export function SowManagementPage() {
               {t('sowManagementTitle')}
             </h1>
             <p className="mt-1 text-sm text-neutral-600">
-              {t('sowsPagePurpose')} ·{' '}
+              {t('sbRecordsPurpose')} ·{' '}
               {activeTab === 'sows'
                 ? t(activeSows.length === 1 ? 'activeSowsCountOne' : 'activeSowsCountMany', {
                     n: activeSows.length,
@@ -301,52 +290,6 @@ export function SowManagementPage() {
         </div>
       </div>
 
-      {/* Stat cards — same look as the Tasks page's. */}
-      <div className="px-6 pb-1 pt-5">
-        {activeTab === 'sows' ? (
-          <div data-testid="sow-stats" className="anim-page grid grid-cols-2 gap-4 lg:grid-cols-4 xl:grid-cols-5">
-          <div className="rounded-xl border-2 border-emerald-200 bg-emerald-50 p-3">
-            <div className="text-2xl font-bold text-emerald-700">{sowCounts.inGestation}</div>
-            <div className="mt-1 text-sm font-semibold text-emerald-700">{t('inGestation')}</div>
-            <div className="mt-0.5 text-xs leading-snug text-neutral-500">{t('activePregnanciesCaption')}</div>
-          </div>
-          <div className="rounded-xl border-2 border-amber-200 bg-amber-50 p-3">
-            <div className="text-2xl font-bold text-amber-700">{sowCounts.awaiting}</div>
-            <div className="mt-1 text-sm font-semibold text-amber-700">{t('awaitingCheckGroup')}</div>
-            <div className="mt-0.5 text-xs leading-snug text-neutral-500">{t('awaitingCheckCaption')}</div>
-          </div>
-          <div className="rounded-xl border-2 border-pink-200 bg-pink-50 p-3">
-            <div className="text-2xl font-bold text-pink-700">{sowCounts.lactating}</div>
-            <div className="mt-1 text-sm font-semibold text-pink-700">{t('lactatingSectionTitle')}</div>
-            <div className="mt-0.5 text-xs leading-snug text-neutral-500">{t('nursingPigletsCaption')}</div>
-          </div>
-          <div className="rounded-xl border-2 border-blue-200 bg-blue-50 p-3">
-            <div className="text-2xl font-bold text-blue-700">{sowCounts.open}</div>
-            <div className="mt-1 text-sm font-semibold text-blue-700">{t('openStatus')}</div>
-            <div className="mt-0.5 text-xs leading-snug text-neutral-500">{t('readyForBreeding')}</div>
-          </div>
-          <div className="rounded-xl border-2 border-neutral-200 bg-white p-3 hidden xl:block">
-            <div className="text-2xl font-bold text-neutral-700">{activeSows.length}</div>
-            <div className="mt-1 text-sm font-semibold text-neutral-700">{t('totalActive')}</div>
-            <div className="mt-0.5 text-xs leading-snug text-neutral-500">{t('allActiveSowsCaption')}</div>
-          </div>
-          </div>
-        ) : (
-          <div data-testid="boar-stats" className="anim-page grid grid-cols-2 gap-4 lg:grid-cols-4 xl:grid-cols-5">
-          <div className="rounded-xl border-2 border-teal-200 bg-teal-50 p-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="text-2xl font-bold text-teal-700">{activeBoars.length}</div>
-              <span className="flex size-8 flex-shrink-0 items-center justify-center rounded-full bg-teal-100 text-teal-600">
-                <BoarHeadIcon className="size-5" aria-hidden="true" />
-              </span>
-            </div>
-            <div className="mt-1 text-sm font-semibold text-teal-700">{t('totalBoars')}</div>
-            <div className="mt-0.5 text-xs leading-snug text-neutral-500">{t('allActiveBoarsCaption')}</div>
-          </div>
-          </div>
-        )}
-      </div>
-
       {/* Content */}
       <div className="p-6">
         {isUsingMockSowApi && (
@@ -400,55 +343,33 @@ export function SowManagementPage() {
                     Mobile's status tab (neutral-100 track, active tab white
                     with a soft shadow), filtering within the Sows tab rather
                     than switching herds. */}
-                <div className="inline-flex max-w-full gap-0 overflow-x-auto rounded-xl bg-neutral-100 p-1">
-                  <button
-                    type="button"
-                    onClick={() => setStatusTab('inGestation')}
-                    className={`flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
-                      statusTab === 'inGestation'
-                        ? 'bg-white text-neutral-900 shadow-sm'
-                        : 'text-neutral-500 hover:text-neutral-700'
-                    }`}
-                  >
-                    <span className="size-2 rounded-full bg-emerald-600" />
-                    {t('inGestation')} ({filteredSowsInGestation.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStatusTab('awaiting')}
-                    className={`flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
-                      statusTab === 'awaiting'
-                        ? 'bg-white text-neutral-900 shadow-sm'
-                        : 'text-neutral-500 hover:text-neutral-700'
-                    }`}
-                  >
-                    <span className="size-2 rounded-full bg-amber-500" />
-                    {t('awaitingCheckGroup')} ({filteredSowsAwaiting.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStatusTab('lactating')}
-                    className={`flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
-                      statusTab === 'lactating'
-                        ? 'bg-white text-neutral-900 shadow-sm'
-                        : 'text-neutral-500 hover:text-neutral-700'
-                    }`}
-                  >
-                    <span className="size-2 rounded-full bg-pink-500" />
-                    {t('lactatingSectionTitle')} ({filteredSowsLactating.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStatusTab('open')}
-                    className={`flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
-                      statusTab === 'open'
-                        ? 'bg-white text-neutral-900 shadow-sm'
-                        : 'text-neutral-500 hover:text-neutral-700'
-                    }`}
-                  >
-                    <span className="size-2 rounded-full bg-blue-600" />
-                    {t('openStatus')} ({filteredSowsOpen.length})
-                  </button>
+                {/* Filter chips — small and grey, so this page never looks like the
+                    work page's tabs (Breeding & Farrowing). */}
+                <div data-testid="sow-filter-chips" className="flex flex-wrap gap-2">
+                  {(
+                    [
+                      ['all', t('sbFilterAll'), null, filteredSows.length],
+                      ['inGestation', t('inGestation'), 'bg-emerald-500', filteredSowsInGestation.length],
+                      ['awaiting', t('awaitingCheckGroup'), 'bg-amber-500', filteredSowsAwaiting.length],
+                      ['lactating', t('lactatingSectionTitle'), 'bg-pink-500', filteredSowsLactating.length],
+                      ['open', t('openStatus'), 'bg-blue-500', filteredSowsOpen.length],
+                    ] as const
+                  ).map(([key, label, dot, n]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setStatusTab(key)}
+                      aria-pressed={statusTab === key}
+                      className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors ${
+                        statusTab === key
+                          ? 'border-neutral-800 bg-white font-semibold text-neutral-900'
+                          : 'border-neutral-200 bg-white font-medium text-neutral-500 hover:text-neutral-700'
+                      }`}
+                    >
+                      {dot && <span className={`size-1.5 rounded-full ${dot}`} />}
+                      {label} <span className="text-neutral-400">{n}</span>
+                    </button>
+                  ))}
                 </div>
 
                 {statusFilteredSows.length > 0 ? (
@@ -471,7 +392,9 @@ export function SowManagementPage() {
                     <p className="text-neutral-500">
                       {q
                         ? t('noSowsFoundSearch')
-                        : statusTab === 'inGestation'
+                        : statusTab === 'all'
+                          ? t('noSowsFoundSearch')
+                          : statusTab === 'inGestation'
                           ? t('noSowsInGestationMessage')
                           : statusTab === 'awaiting'
                             ? t('noAwaitingSowsMessage')

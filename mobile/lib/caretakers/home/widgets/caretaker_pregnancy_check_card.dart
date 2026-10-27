@@ -89,6 +89,7 @@ class _CaretakerPregnancyCheckCardState extends State<CaretakerPregnancyCheckCar
       openTaskKnown: checks.initialised,
       onConfirm: canDecide ? () => _decide(checks, confirmed: true) : null,
       onUnsuccessful: canDecide ? () => _decide(checks, confirmed: false) : null,
+      bredInHeader: widget.showSow,
     );
     if (!widget.showSow) return panel;
     // Same look as the Owner's Awaiting Check card: an amber strip, her name
@@ -116,7 +117,7 @@ class _CaretakerPregnancyCheckCardState extends State<CaretakerPregnancyCheckCar
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.neutral900),
                 ),
                 Text(
-                  b.breed.isEmpty ? '—' : b.breed,
+                  '${b.breed.isEmpty ? '—' : b.breed} · ${context.t('sowCardBredOn', {'date': context.fmtDate(b.breedingDate).replaceFirst(RegExp(r',? \d{4}$'), '')})}',
                   style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
                 ),
                 panel,

@@ -64,8 +64,9 @@ export function FarrowingSwitch({ breeding, caretakers, onChanged }: FarrowingSw
     // The shared "who" box: white = yours, green = given to a caretaker.
     // Green "Give to caretaker" (something to do); calm grey "Change" once
     // given — like the heat check and Next check.
-    <div className="py-1.5">
+    <div>
       <WhoBox
+        compact
         testId={`farrowing-who-${breeding.id}`}
         title={t('farrowingWhoLabel')}
         given={Boolean(farrower)}

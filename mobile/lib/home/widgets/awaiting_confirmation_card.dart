@@ -442,6 +442,10 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                           ),
                           Text(
                             '${b.breed.isEmpty ? '—' : b.breed}'
+                            // With the heat check box, her bred date sits up here.
+                            '${showChecks ? ' · ${context.t('sowCardBredOn', {'date': context.fmtDate(b.breedingDate).replaceFirst(RegExp(r',? \d{4}$'), '')})}' : ''}'
+                            // Needs rebreeding: when and with which boar, up here too.
+                            '${_isUnsuccessful ? ' · ${context.t('sowCardBredOn', {'date': context.fmtDate(b.breedingDate)})}${b.boarId.isEmpty ? '' : ' · ${context.watch<BoarController>().labelFor(b.boarId)}'}' : ''}'
                             '${attempts > 1 ? ' · ${context.t('attemptNumber', {'n': attempts})}' : ''}',
                             key: const Key('awaitingCardSubtitle'),
                             style: const TextStyle(
@@ -493,17 +497,6 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                     ),
                   ],
                 ),
-                if (_isUnsuccessful) ...[
-                  const SizedBox(height: 8),
-                  _BredLine(
-                    text: context.t('cardBredLine', {
-                      'date': context.fmtDate(b.breedingDate),
-                    }),
-                    boar: b.boarId.isEmpty
-                        ? null
-                        : context.watch<BoarController>().labelFor(b.boarId),
-                  ),
-                ],
                 // With the heat check box, the bred date sits in it.
                 if (!showChecks && !_isUnsuccessful) ...[
                   const SizedBox(height: 8),
@@ -552,6 +545,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                 if (showChecks)
                   PregnancyCheckPanel(
                     breeding: b,
+                    bredInHeader: true,
                     checks: checks.forBreeding(b.id),
                     currentUid: context.read<AuthController>().user?.uid,
                     onRecord: (input) => _recordCheck(checks, input),
@@ -1058,50 +1052,6 @@ class _RebreedSheetState extends State<_RebreedSheet> {
       onConfirm: () =>
           Navigator.of(context).pop((date: _date, boarId: _boarId)),
       onCancel: () => Navigator.of(context).pop(),
-    );
-  }
-}
-
-/// "Bred Aug 6, 2026 · DUROC-2" — one quiet line on a Needs rebreeding card.
-class _BredLine extends StatelessWidget {
-  const _BredLine({required this.text, required this.boar});
-
-  final String text;
-  final String? boar;
-
-  @override
-  Widget build(BuildContext context) {
-    final parts = text.split('**');
-    return Row(
-      key: const Key('cardBredLine'),
-      children: [
-        const LucideIcon(
-          Lucide.calendar,
-          size: 16,
-          color: AppColors.neutral500,
-        ),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text.rich(
-            TextSpan(
-              children: [
-                for (var i = 0; i < parts.length; i++)
-                  TextSpan(
-                    text: parts[i],
-                    style: i.isOdd
-                        ? const TextStyle(
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.neutral700,
-                          )
-                        : null,
-                  ),
-                if (boar != null) TextSpan(text: ' · $boar'),
-              ],
-            ),
-            style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
-          ),
-        ),
-      ],
     );
   }
 }

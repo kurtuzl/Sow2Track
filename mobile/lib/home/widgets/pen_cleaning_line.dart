@@ -169,6 +169,7 @@ class PenCleaningLine extends StatelessWidget {
       icon: view == 'done' ? Lucide.check : Lucide.droplets,
       iconColor: iconColor,
       label: context.t('penCleanLabel'),
+      compactLabel: view == 'done',
       value: head,
       valueKey: const Key('penCleaningHead'),
       valueColor: headColor,

@@ -146,7 +146,7 @@ export function CarePage() {
                 <button
                   type="button"
                   data-testid="care-back-to-gestation"
-                  onClick={() => navigate('/gestation', { state: { view: navState?.backView } })}
+                  onClick={() => navigate('/gestation', { state: { view: navState?.backView, flashSowId: navState?.vaxSowId } })}
                   className="flex items-center gap-2 text-sm font-medium text-emerald-700 hover:text-emerald-900"
                 >
                   <ArrowLeft className="size-4" />

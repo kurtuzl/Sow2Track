@@ -29,13 +29,45 @@ interface WhoBoxProps {
   note?: ReactNode
   noteTestId?: string
   button?: WhoBoxButton | null
+  /** One line, no box: "Farrows her: You" and the button as a small link. */
+  compact?: boolean
 }
 
 /** Who does it — the same box everywhere (heat check, next health check,
  *  farrowing): white when it's yours, soft green with a person icon when
  *  it's given to a caretaker. Green button = something to do; grey "Change"
  *  = already set. */
-export function WhoBox({ testId, title, value, valueTestId, given, late, muted, note, noteTestId, button }: WhoBoxProps) {
+export function WhoBox({ testId, title, value, valueTestId, given, late, muted, note, noteTestId, button, compact }: WhoBoxProps) {
+  if (compact)
+    return (
+      <div
+        data-testid={testId}
+        data-given={given ? 'caretaker' : 'me'}
+        className="flex items-center justify-between gap-2 px-1 py-2 text-xs text-neutral-600"
+      >
+        <span className="min-w-0">
+          {title}:{' '}
+          <span
+            data-testid={valueTestId}
+            data-late={late ? 'yes' : undefined}
+            className={`${muted ? 'font-normal text-neutral-500' : late ? 'font-semibold text-red-700' : given ? 'font-semibold text-emerald-700' : 'font-semibold text-neutral-900'}`}
+          >
+            {value}
+          </span>
+        </span>
+        {button && (
+          <button
+            type="button"
+            data-testid={button.testId}
+            onClick={button.onClick}
+            disabled={button.disabled}
+            className={`flex-shrink-0 text-xs font-semibold hover:underline disabled:opacity-60 ${button.kind === 'change' ? 'text-neutral-500' : 'text-emerald-700'}`}
+          >
+            {button.label}
+          </button>
+        )}
+      </div>
+    )
   return (
     <div
       data-testid={testId}

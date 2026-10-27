@@ -95,9 +95,10 @@ class CareRow extends StatelessWidget {
       ),
     );
 
+    final compact = CompactCardRows.of(context);
     return Container(
       key: Key('careRow-$breedingId'),
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+      padding: EdgeInsets.symmetric(horizontal: 4, vertical: compact ? 5 : 8),
       decoration: const BoxDecoration(
         border: Border(top: BorderSide(color: AppColors.neutral100)),
       ),
@@ -115,6 +116,7 @@ class CareRow extends StatelessWidget {
               children: [
                 Row(
                   children: [
+                    if (!compact)
                     Text(
                       context.t('afCareLabel'),
                       style: const TextStyle(
@@ -139,18 +141,19 @@ class CareRow extends StatelessWidget {
                   ],
                 ),
                 Text(
-                  none
+                  (compact ? '${context.t('afCareLabel')} · ' : '') +
+                  (none
                       ? context.t('afNoCarePlanned')
                       : next != null
                       ? context.t('afNextCare', {
                           'name': next.name,
                           'date': short(next.scheduledDate!),
                         })
-                      : context.t('afAllCareDone'),
+                      : context.t('afAllCareDone')),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: compact ? 12.5 : 14,
                     fontWeight: FontWeight.w600,
                     color: none ? AppColors.amber800 : AppColors.neutral900,
                   ),

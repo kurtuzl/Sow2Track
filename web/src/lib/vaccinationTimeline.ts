@@ -536,6 +536,17 @@ export function litterOf<B extends LifecycleBreeding>(breedings: B[], today: str
   return age >= 0 && age <= LACTATION_WINDOW_DAYS ? farrowed : null
 }
 
+/** Her latest litter while its care is still open: up to Day 37 after
+ *  farrowing, even once weaned (weaned piglets still get their shots, and
+ *  she her own care) or bred again. Same rule as the server (sowStatusOf's
+ *  `litter`). */
+export function litterCareOf<B extends LifecycleBreeding>(breedings: B[], today: string): B | null {
+  const farrowed = mostRecentFarrowingOf(breedings.filter((b) => b.completed && b.farrowingDate) as (B & FarrowedBreeding)[])
+  if (!farrowed?.farrowingDate) return null
+  const age = daysBetween(farrowed.farrowingDate, today)
+  return age >= 0 && age <= LACTATION_WINDOW_DAYS ? farrowed : null
+}
+
 /** Most recent completed breeding with a farrowing date, or null. Breedings
  *  need not be pre-sorted — this scans for the latest `farrowingDate`. */
 export function mostRecentFarrowingOf<T extends FarrowedBreeding>(breedings: T[]): T | null {

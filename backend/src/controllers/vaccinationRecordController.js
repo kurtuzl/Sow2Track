@@ -26,7 +26,7 @@ const CATEGORIES = ["vaccine", "medication", "practice"];
 const SELECT_COLUMNS = `id, farm_id, owner_id, sow_id, breeding_id, type, name, category, notes,
   timing_key, scheduled_date::text AS scheduled_date, completed,
   completed_date::text AS completed_date, completed_by, completion_notes, is_ad_hoc,
-  created_at, updated_at, created_by_uid, completed_by_uid,
+  not_needed_reason, created_at, updated_at, created_by_uid, completed_by_uid,
   (SELECT COALESCE(NULLIF(cu.display_name, ''), cc.email)
      FROM caretakers cc JOIN users cu ON cu.uid = cc.caretaker_uid
      WHERE cc.caretaker_uid = vaccination_records.created_by_uid
@@ -71,6 +71,8 @@ const serializeRecord = (row) => ({
   completedBy: row.completed_by ?? null,
   completionNotes: row.completion_notes ?? null,
   isAdHoc: row.is_ad_hoc,
+  // Never done, and not needed any more — why ("sow-died", "piglets-sold"…).
+  notNeededReason: row.not_needed_reason ?? null,
   // Who added it / who marked it done (null = unknown, before 2026-10-11).
   createdByUid: row.created_by_uid ?? null,
   completedByUid: row.completed_by_uid ?? null,
@@ -693,7 +695,11 @@ const createMyRecord = async (req, res) => {
 // is the existing PostgreSQL row. Every SET column name comes from a fixed
 // whitelist, never from user input; only values are parameterized. Mirrors
 // applyAssessmentUpdate's shape in healthAssessmentController.js.
+/** A plan that isn't needed any more is kept as history only. */
+const NOT_NEEDED_MESSAGE = "This plan isn't needed any more — it's kept in her history only.";
+
 const applyRecordUpdate = async (body, current) => {
+  if (current.not_needed_reason) return { error: { status: 409, message: NOT_NEEDED_MESSAGE } };
   const access = await cycleAccess({
     sowId: current.sow_id,
     breedingId: current.breeding_id,
@@ -858,6 +864,7 @@ const endedCycleAccess = async (current) => {
 };
 
 const applyComplete = async (req, current, exec = pool) => {
+  if (current.not_needed_reason) return { error: { status: 409, message: NOT_NEEDED_MESSAGE } };
   let access = await cycleAccess({
     sowId: current.sow_id,
     breedingId: current.breeding_id,
@@ -1151,6 +1158,7 @@ const deleteRecord = async (req, res) => {
   try {
     const current = await getOwned(req.params.id, req);
     if (!current) return res.status(404).json({ success: false, message: "Record not found." });
+    if (current.not_needed_reason) return res.status(409).json({ success: false, message: NOT_NEEDED_MESSAGE });
     if (rules.isLockedPlan(recordOf(current))) {
       return res.status(400).json({ success: false, message: rules.lockedPlanMessage(recordOf(current)) });
     }
@@ -1195,6 +1203,7 @@ const deleteMyRecord = async (req, res) => {
   try {
     const resolved = await resolveMyOwnedRecord(req, req.params.id);
     if (!resolved) return res.status(404).json({ success: false, message: "Record not found." });
+    if (resolved.current.not_needed_reason) return res.status(409).json({ success: false, message: NOT_NEEDED_MESSAGE });
     if (rules.isLockedPlan(recordOf(resolved.current))) {
       return res.status(400).json({ success: false, message: rules.lockedPlanMessage(recordOf(resolved.current)) });
     }
@@ -1255,7 +1264,7 @@ const listLinkableRecords = async (req, res) => {
 
     const { rows } = await pool.query(
       `SELECT ${SELECT_COLUMNS} FROM vaccination_records
-       WHERE farm_id = $1 AND NOT completed
+       WHERE farm_id = $1 AND NOT completed AND not_needed_reason IS NULL
          ${sowId ? "AND sow_id = $2" : ""}
        ORDER BY scheduled_date ASC NULLS LAST, created_at ASC`,
       sowId ? [req.farmId, sowId] : [req.farmId]

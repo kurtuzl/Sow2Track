@@ -5,12 +5,13 @@
 //
 // Effect: the breeding becomes "unsuccessful" (it then shows under Needs
 // Rebreeding, where she can be rebred as usual), the loss is kept on its
-// latest attempt ({ lostDate, lostReason }), its open plans go (their
-// caretaker tasks follow — ON DELETE CASCADE), and a farrowing hand-over
+// latest attempt ({ lostDate, lostReason }), its open plans become "Not
+// needed" (kept; their caretaker tasks go), and a farrowing hand-over
 // ends. Care already marked done stays. Reminders stop on their own: they
 // only run for pending / confirmed pregnancies.
 
 const { withLastAttempt } = require("./gestation");
+const { markNotNeeded } = require("./careNotNeeded");
 
 // How a confirmed pregnancy is found to have failed (RRL [30]): she returns
 // to heat (estrus), aborts, a scan (ultrasound) shows she's not pregnant, or
@@ -49,7 +50,11 @@ const endPregnancy = async (exec, breeding, { lostDate, lostReason, lostNote, de
       breeding.id,
     ]
   );
-  await exec.query(`DELETE FROM vaccination_records WHERE breeding_id = $1 AND NOT completed`, [breeding.id]);
+  // Kept as "Not needed" (her history still shows what was planned).
+  await markNotNeeded(exec, {
+    breedingId: breeding.id,
+    reason: lostReason === ARCHIVED_REASON ? "sow-archived" : "pregnancy-lost",
+  });
   return rows[0];
 };
 

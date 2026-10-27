@@ -73,6 +73,9 @@ export interface BreedingApi {
   wean(id: string, input: LitterEndInput): Promise<Breeding>
   /** Remove her litter's end (a mistake): nursing again, Weaning plan back. */
   clearWean(id: string): Promise<Breeding>
+  /** Her weaned piglets were sold (`sold`), or not after all: their plans
+   *  left are not needed / back. */
+  setPigletsSold(id: string, sold: boolean): Promise<void>
   /** Remove the farrowing record and reopen the gestation. */
   /** Remove a farrowing record: she's still pregnant (back to In Gestation,
    *  up to Day 125), or she didn't farrow (Needs Rebreeding from lostDate). */
@@ -165,6 +168,9 @@ export const breedingApi: BreedingApi = {
   async clearWean(id) {
     const res = await apiRequest<{ breeding: Breeding }>(`/api/breedings/${id}/wean`, { method: 'DELETE' })
     return res.breeding
+  },
+  async setPigletsSold(id, sold) {
+    await apiRequest(`/api/breedings/${id}/piglets-sold`, { method: sold ? 'POST' : 'DELETE' })
   },
   async wean(id, input) {
     const res = await apiRequest<{ breeding: Breeding }>(`/api/breedings/${id}/wean`, {

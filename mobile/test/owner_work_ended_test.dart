@@ -53,6 +53,7 @@ VaccinationRecord _plan(
   String key, {
   String category = VaccinationRecord.categoryVaccine,
   bool completed = false,
+  String? notNeededReason,
 }) => VaccinationRecord.fromJson({
       'id': id,
       'sowId': 's1',
@@ -64,6 +65,7 @@ VaccinationRecord _plan(
       'scheduledDate': vaxAddDays(_today, -3),
       'completed': completed,
       if (completed) 'completedDate': _today,
+      'notNeededReason': ?notNeededReason,
     });
 
 final _sow = Sow.fromJson({
@@ -100,7 +102,7 @@ void main() {
     expect(work, isEmpty);
   });
 
-  test("Weaning marked done: the litter's care has ended (Record as done only)", () {
+  test("Weaning marked done: her litter's care still goes on until Day 37 (weaned piglets still get their shots)", () {
     final work = ownerPlanWork(
       [
         _plan('Weaning', VaccinationRecord.typeSow, '30d-af', category: VaccinationRecord.categoryPractice, completed: true),
@@ -111,8 +113,18 @@ void main() {
       [_litter(20), _rebred],
       _today,
     );
-    expect(work.firstWhere((w) => w.id == 'plan-own').state, WorkState.ended);
-    expect(work.firstWhere((w) => w.id == 'plan-pig').state, WorkState.ended);
+    expect(work.firstWhere((w) => w.id == 'plan-own').writable, isTrue);
+    expect(work.firstWhere((w) => w.id == 'plan-pig').writable, isTrue);
+  });
+
+  test('a plan that is not needed any more (piglets sold…) is never on Tasks', () {
+    final work = ownerPlanWork(
+      [_plan('pig', VaccinationRecord.typePiglet, 'd21', notNeededReason: 'piglets-sold')],
+      [_sow],
+      [_litter(20), _rebred],
+      _today,
+    );
+    expect(work, isEmpty);
   });
 
   test('after weaning: both leave Tasks', () {

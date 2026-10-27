@@ -9,6 +9,7 @@ import { CareRow } from './CareRow'
 import { useLanguage } from '../../hooks/useLanguage'
 import { SowWithPigletIcon } from '../icons/PigIcons'
 import { Button } from '../ui/Button'
+import { SowDiedLink } from './SowDiedLink'
 
 interface Props {
   /** Her farrowed breeding (the litter she's nursing). */
@@ -25,6 +26,8 @@ interface Props {
   onRecordWeaning: (input: LitterEndInput) => Promise<boolean>
   /** Opens her care (Vaccination & Care, After Farrowing / Piglets). */
   onOpenCare: () => void
+  /** "Sow died?" — her Archive window, Died already picked. */
+  onSowDied?: () => void
 }
 
 // Same tones as the gestation card's (on track / near / overdue) — pink is
@@ -49,6 +52,7 @@ export function AfterFarrowingCard({
   busy,
   onRecordWeaning,
   onOpenCare,
+  onSowDied,
 }: Props) {
   const { t, language } = useLanguage()
   const today = getTodayString()
@@ -155,6 +159,11 @@ export function AfterFarrowingCard({
             {t('recordWeaningButton')}
           </Button>
           </>
+        )}
+        {onSowDied && (
+          <div className="pt-1.5 text-center">
+            <SowDiedLink onClick={onSowDied} />
+          </div>
         )}
       </div>
 

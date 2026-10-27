@@ -304,6 +304,8 @@ List<CalEvent> buildCalendarEvents({
   for (final r in plans) {
     final date = r.scheduledDate;
     if (date == null || date.isEmpty) continue;
+    // Not needed any more (pregnancy lost, sow died…): history only.
+    if (r.isNotNeeded) continue;
     Breeding? breeding;
     for (final b in breedings) {
       if (b.id == r.breedingId) breeding = b;

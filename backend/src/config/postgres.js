@@ -9,8 +9,13 @@ if (!process.env.DATABASE_URL) {
   console.warn("DATABASE_URL is not set — PostgreSQL queries will fail until it is configured.");
 }
 
+// Neon closes connections that sit idle (and a network blip can cut one):
+// drop ours first, and keep in-use ones alive, so a request never gets a
+// dead connection (read ECONNRESET).
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
+  idleTimeoutMillis: 30000,
+  keepAlive: true,
 });
 
 // Without a listener here, an error on an idle pooled client (e.g. the

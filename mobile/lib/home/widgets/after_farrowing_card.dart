@@ -25,6 +25,7 @@ import '../../state/vaccination_controller.dart';
 import 'care_row.dart';
 import 'litter_end_sheet.dart';
 import 'litter_end_words.dart';
+import 'sow_died_link.dart';
 
 typedef _Tone = ({Color strip, Color box, Color boxBorder, Color big});
 
@@ -64,7 +65,11 @@ class AfterFarrowingCard extends StatelessWidget {
     this.readOnly = false,
     this.caretakerRecords = false,
     this.caredBy,
+    this.showSowDied = false,
   });
+
+  /// "Sow died?" under her buttons (the Owner's Sow in Gestation).
+  final bool showSowDied;
 
   /// A caretaker's card: they record how her litter ended too (the Owner is
   /// told; fixing it stays the Owner's).
@@ -430,6 +435,7 @@ class AfterFarrowingCard extends StatelessWidget {
                     onPressed: () => _recordWeaning(context),
                   ),
                 ],
+                if (showSowDied) SowDiedLink(sowId: breeding.sowId),
               ],
             ),
           ),

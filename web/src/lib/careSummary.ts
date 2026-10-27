@@ -69,7 +69,8 @@ export function careItemsOf(
 ): CareItem[] {
   const refDate = breeding.completed && breeding.farrowingDate ? breeding.farrowingDate : breeding.expectedFarrowingDate
   return records
-    .filter((r) => r.breedingId === breeding.id)
+    // Not needed any more: folded on Vaccination & Care, not a care item.
+    .filter((r) => r.breedingId === breeding.id && !(!r.completed && r.notNeededReason))
     .map((record) => {
       const awaitingFarrowing =
         !record.completed && !breeding.completed && isDatedAtFarrowingKey(record.type, record.timingKey)

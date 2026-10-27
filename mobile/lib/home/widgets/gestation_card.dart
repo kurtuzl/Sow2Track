@@ -16,6 +16,7 @@ import 'delete_breeding_flow.dart';
 import 'care_row.dart';
 import 'farrowing_handler_line.dart';
 import 'pen_cleaning_line.dart';
+import 'sow_died_link.dart';
 import '../../breeding/sheets/pregnancy_lost_sheet.dart';
 import '../../shared/widgets/lucide_icons.dart';
 
@@ -26,10 +27,14 @@ class GestationCard extends StatelessWidget {
     required this.breeding,
     this.lockFarrowingDateToToday = false,
     this.showDelete = true,
+    this.showSowDied = false,
   });
 
   /// Off on the Calendar: deleting a breeding stays on Sow in Gestation.
   final bool showDelete;
+
+  /// "Sow died?" under her buttons (the Owner's Sow in Gestation).
+  final bool showSowDied;
 
   final Breeding breeding;
 
@@ -195,6 +200,7 @@ class GestationCard extends StatelessWidget {
                     child: Text(context.t('pregnancyLostButton')),
                   ),
                 ),
+                if (showSowDied) SowDiedLink(sowId: breeding.sowId),
               ],
             ),
           ),

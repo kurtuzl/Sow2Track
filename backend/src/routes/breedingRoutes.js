@@ -19,6 +19,8 @@ const {
   recordWeaning,
   recordMyWeaning,
   clearWeaning,
+  markPigletsSold,
+  undoPigletsSold,
 } = require("../controllers/breedingController");
 const {
   listChecks,
@@ -63,6 +65,8 @@ router.post("/:id/rebreed", rebreed);
 router.post("/:id/farrow", farrowBreeding);
 router.post("/:id/wean", recordWeaning);
 router.delete("/:id/wean", clearWeaning);
+router.post("/:id/piglets-sold", markPigletsSold);
+router.delete("/:id/piglets-sold", undoPigletsSold);
 router.post("/:id/farrowing-handler", setFarrowingHandler);
 router.delete("/:id/farrow", deleteFarrowingRecord);
 router.delete("/:id", deleteBreeding);

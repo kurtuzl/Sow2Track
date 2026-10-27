@@ -19,6 +19,7 @@ class VaccinationRecord {
     required this.completedBy,
     required this.completionNotes,
     required this.isAdHoc,
+    this.notNeededReason,
     this.task,
     this.createdByUid,
     this.completedByUid,
@@ -58,6 +59,13 @@ class VaccinationRecord {
   final String? completionNotes;
   final bool isAdHoc;
 
+  /// Never done, and not needed any more — why ('sow-died', 'piglets-sold'…;
+  /// same as the server). Kept in her history, folded "N plans not needed".
+  final String? notNeededReason;
+
+  /// Never done, and not needed any more.
+  bool get isNotNeeded => !completed && notNeededReason != null;
+
   /// Who added it / who marked it done (null = unknown, before 2026-10-11).
   final String? createdByUid;
   final String? completedByUid;
@@ -81,6 +89,7 @@ class VaccinationRecord {
         completedBy: json['completedBy'] as String?,
         completionNotes: json['completionNotes'] as String?,
         isAdHoc: json['isAdHoc'] as bool? ?? false,
+        notNeededReason: json['notNeededReason'] as String?,
         createdByUid: json['createdByUid'] as String?,
         completedByUid: json['completedByUid'] as String?,
         createdByCaretakerName: json['createdByCaretakerName'] as String?,

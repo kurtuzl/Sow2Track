@@ -677,6 +677,17 @@ export interface HealthAssessmentUpdateInput extends Partial<Omit<HealthAssessme
 export type VaccinationRecordType = 'sow' | 'piglet'
 export type VaccinationCategory = 'vaccine' | 'medication' | 'practice'
 
+/** Why a plan that was never done isn't needed any more (same as the server). */
+export type NotNeededReason =
+  | 'pregnancy-lost'
+  | 'sow-archived'
+  | 'sow-died'
+  | 'piglets-sold'
+  | 'piglets-gone'
+  | 'piglets-died'
+  | 'no-piglets'
+  | 'foster-litter'
+
 /**
  * A single vaccination, medication, or health-practice entry. `breedingId` is
  * null for a `type: 'sow'` record that stands outside any gestation cycle
@@ -703,6 +714,8 @@ export interface VaccinationRecord {
   completedBy: string | null
   completionNotes: string | null
   isAdHoc: boolean
+  /** Never done, and not needed any more — why (kept in her history). */
+  notNeededReason?: NotNeededReason | null
   /** Who added it / marked it done (null = unknown, before 2026-10-11). */
   createdByUid?: string | null
   completedByUid?: string | null

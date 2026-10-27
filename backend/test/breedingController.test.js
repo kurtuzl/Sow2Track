@@ -1079,7 +1079,7 @@ test("farrowBreeding — dates the cycle's after-farrowing vaccination records f
     res
   );
   assert.equal(res.statusCode, 200);
-  const vax = tx.filter((c) => /UPDATE vaccination_records/.test(c.sql));
+  const vax = tx.filter((c) => /UPDATE vaccination_records SET scheduled_date/.test(c.sql));
   assert.equal(vax.length, 2); // sow After Farrowing + piglet records
   assert.deepEqual(vax[0].params.slice(0, 2), ["b1", "2026-04-22"]);
   // Inside the transaction, before COMMIT.
@@ -1492,7 +1492,28 @@ test("recordWeaning — all piglets died: saved as 'died', and the Weaning plan 
   assert.equal(res.statusCode, 200);
   assert.equal(tx.find((c) => /UPDATE breedings SET weaned_on/.test(c.sql)).params[2], "died");
   assert.ok(tx.some((c) => /DELETE FROM vaccination_records/.test(c.sql)), "Weaning plan removed");
-  assert.equal(tx.some((c) => /UPDATE vaccination_records/.test(c.sql)), false);
+  assert.equal(tx.some((c) => /SET completed = true/.test(c.sql)), false, "no weaning done");
+  // Her piglets' plans left: not needed (kept).
+  const nn = tx.find((c) => /SET not_needed_reason = \$2/.test(c.sql));
+  assert.deepEqual(nn.params, ["b1", "piglets-died", "piglet"]);
+});
+
+test("recordWeaning — piglets still on the farm keep their plans; sold / gone: not needed", async () => {
+  const run = async (body) => {
+    queuePool([{ rows: [FARROWED_ROW] }, { rows: [] }]);
+    const tx = queueTransaction([{}, { rows: [{ ...FARROWED_ROW, weaned_on: "2026-10-03" }] }, {}, {}]);
+    const res = makeRes();
+    await recordWeaning(
+      { ...REQ, params: { id: "b1" }, body: { weanedOn: "2026-10-03", ...body }, userProfile: { displayName: "Kurt" } },
+      res
+    );
+    assert.equal(res.statusCode, 200);
+    return tx.find((c) => /SET not_needed_reason = \$2/.test(c.sql))?.params[1] ?? null;
+  };
+  assert.equal(await run({ reason: "gone", why: "bottle" }), null);
+  assert.equal(await run({ reason: "gone", why: "to-sow" }), null);
+  assert.equal(await run({ reason: "gone", why: "sold" }), "piglets-sold");
+  assert.equal(await run({ reason: "gone", why: "other", note: "Given away" }), "piglets-gone");
 });
 
 test("recordWeaning — gone early → Other: saved as 'gone' with the typed note, and the Weaning plan goes", async () => {

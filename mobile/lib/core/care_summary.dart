@@ -56,7 +56,8 @@ List<CareItem> careItemsOf(
   final refDate = farrowed ? breeding.farrowingDate! : breeding.expectedFarrowingDate;
   final items = <CareItem>[
     for (final r in records)
-      if (r.breedingId == breeding.id)
+      // Not needed any more: folded on Vaccination & Care, not a care item.
+      if (r.breedingId == breeding.id && !r.isNotNeeded)
         CareItem(
           record: r,
           group: careGroupOf(r, breeding),

@@ -605,15 +605,14 @@ test("rebred while nursing: her own after-farrowing care stays open too — not 
   assert.ok(rules.writableCycle({ type: "sow", breedingId: "b1", timingKey: rules.FLUSHING_KEY }, state).error);
 });
 
-test("rebred while nursing: once Weaning is marked done, the litter's care has ended", () => {
-  const litter = { ...farrowed(20), id: "b1", weaned: true };
+test("rebred after weaning: her litter's care stays open until Day 37 — not Flushing", () => {
+  const litter = { ...farrowed(20), id: "b1", weaned_on: plus(-1) };
   const rebred = { ...gestation(plus(110)), id: "b2", pregnancy_status: "pending" };
   const state = rules.sowStatusOf([litter, rebred], TODAY);
-  assert.equal(state.litter, null);
-  assert.ok(rules.writableCycle({ type: "piglet", breedingId: "b1" }, state).error);
-  assert.ok(rules.writableCycle({ type: "sow", breedingId: "b1", timingKey: "4w-af" }, state).error);
-  // Not bred again: Weaning done doesn't change her lactation.
-  assert.equal(rules.sowStatusOf([litter], TODAY).status, "lactating");
+  assert.equal(state.litter.id, "b1");
+  assert.equal(rules.writableCycle({ type: "piglet", breedingId: "b1" }, state).error, undefined);
+  assert.equal(rules.writableCycle({ type: "sow", breedingId: "b1", timingKey: "4w-af" }, state).error, undefined);
+  assert.ok(rules.writableCycle({ type: "sow", breedingId: "b1", timingKey: "35d-af" }, state).error);
 });
 
 test("Record as done on an ended cycle: care given but never ticked can still be recorded (with its date)", async () => {
@@ -659,11 +658,16 @@ test("nursingBreedError — bred only after her litter is weaned (or 37 days aft
   assert.equal(rules.nursingBreedError(null, TODAY), null);
 });
 
-test("sowStatusOf — weaning ends her After Farrowing stage", () => {
+test("sowStatusOf — weaning ends her After Farrowing stage; her litter's care (and Flushing) stays open", () => {
   assert.equal(rules.sowStatusOf([farrowed(20)], TODAY).status, "lactating");
-  const weaned = rules.sowStatusOf([{ ...farrowed(20), weaned_on: plus(-1) }], TODAY);
+  const weaned = rules.sowStatusOf([{ ...farrowed(20), id: "b1", weaned_on: plus(-1) }], TODAY);
   assert.equal(weaned.status, "none");
-  assert.equal(weaned.litter, null);
+  assert.equal(weaned.litter.id, "b1");
+  assert.equal(rules.writableCycle({ type: "piglet", breedingId: "b1" }, weaned).error, undefined);
+  assert.equal(rules.writableCycle({ type: "sow", breedingId: "b1", timingKey: "35d-af" }, weaned).error, undefined);
+  // Past Day 37: view only.
+  const late = rules.sowStatusOf([{ ...farrowed(40), id: "b1", weaned_on: plus(-15) }], TODAY);
+  assert.equal(late.litter, null);
 });
 
 test("Weaning: a farm event — can be marked done any day after she farrowed", () => {

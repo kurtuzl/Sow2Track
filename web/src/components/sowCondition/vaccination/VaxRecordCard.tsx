@@ -6,6 +6,7 @@ import { isFarrowingDayKey, isPenPrep, isWeaningPlan, vaxRecordStatus, vaxStatus
 import type { VaccinationRecord } from '../../../lib/types'
 import { CATEGORY_STYLES } from './categoryStyles'
 import { addedByLabelOf } from '../../../lib/careSummary'
+import { NOT_NEEDED_STATUS_KEY } from '../../../lib/notNeeded'
 
 interface Props {
   record: VaccinationRecord
@@ -105,7 +106,9 @@ export function VaxRecordCard({
   const [open, setOpen] = useState(false)
   const cat = CATEGORY_STYLES[record.category]
   const today = getTodayString()
-  const readOnly = readOnlyProp || (notNeeded && !record.completed)
+  // Not needed any more (pregnancy lost, sow died…): history, view only.
+  const notNeededReason = !record.completed ? (record.notNeededReason ?? null) : null
+  const readOnly = readOnlyProp || (notNeeded && !record.completed) || notNeededReason !== null
 
   function toggle() {
     setOpen((v) => !v)
@@ -118,7 +121,7 @@ export function VaxRecordCard({
     awaitingFarrowing,
     missed,
     ended: ended && !record.completed,
-    notNeeded: notNeeded && !record.completed,
+    notNeeded: (notNeeded || notNeededReason !== null) && !record.completed,
   })
   const notYetCompletable = !record.completed && status.blockedReason !== null
   // Planned automatically — the pen cleaning / pen move (part of every
@@ -322,7 +325,7 @@ export function VaxRecordCard({
   }
 
   const tone = PLANNED_STYLES[STATUS_TONE[status.kind]]
-  const statusText = vaxStatusLabel(status, t)
+  const statusText = notNeededReason ? t(NOT_NEEDED_STATUS_KEY[notNeededReason]) : vaxStatusLabel(status, t)
   const canDoEarly = status.canDoEarly
 
   return (
@@ -355,6 +358,11 @@ export function VaxRecordCard({
           </span>
         )}
       </div>
+      {notNeededReason && record.scheduledDate && (
+        <div data-testid="vax-record-was-planned" className="mt-1 text-[10px] text-neutral-500">
+          {t('vaxWasPlanned', { date: formatDate(record.scheduledDate) })}
+        </div>
+      )}
       {awaitingFarrowing && !record.completed && isFarrowingDayKey(record.type, record.timingKey) && (
         <div data-testid="vax-farrowing-form-hint" className="mt-1 text-[10px] font-medium text-pink-700">
           {t('farrowingDayFormHint')}

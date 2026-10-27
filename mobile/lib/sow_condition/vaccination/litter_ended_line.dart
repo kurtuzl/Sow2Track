@@ -12,9 +12,24 @@ import '../../shared/widgets/lucide_icons.dart';
 /// died / taken from her — "Weaning · Not needed" and what happened. Same as
 /// Web's `LitterEndedLine`.
 class LitterEndedLine extends StatelessWidget {
-  const LitterEndedLine({super.key, required this.breeding});
+  const LitterEndedLine({
+    super.key,
+    required this.breeding,
+    this.pigletsSold = false,
+    this.onPigletsSold,
+    this.onUndoPigletsSold,
+    this.busy = false,
+  });
 
   final Breeding breeding;
+
+  /// Her weaned piglets were marked sold (their plans left: not needed).
+  final bool pigletsSold;
+
+  /// "Piglets sold" — weaned piglets sold (the Owner, while her care is open).
+  final VoidCallback? onPigletsSold;
+  final VoidCallback? onUndoPigletsSold;
+  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -78,6 +93,54 @@ class LitterEndedLine extends StatelessWidget {
                     color: AppColors.amber800,
                   ),
                 ),
+              ),
+            if (pigletsSold) ...[
+              Container(
+                key: const Key('litterPigletsSold'),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.neutral50,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: AppColors.neutral200),
+                ),
+                child: Text(
+                  context.t('litterPigletsSoldOn'),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.neutral600,
+                  ),
+                ),
+              ),
+              if (onUndoPigletsSold != null)
+                GestureDetector(
+                  key: const Key('litterPigletsSoldUndo'),
+                  onTap: busy ? null : onUndoPigletsSold,
+                  child: Text(
+                    context.t('litterPigletsSoldUndo'),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.neutral500,
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
+                ),
+            ] else if (onPigletsSold != null)
+              OutlinedButton(
+                key: const Key('litterPigletsSoldButton'),
+                onPressed: busy ? null : onPigletsSold,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.neutral600,
+                  side: const BorderSide(color: AppColors.neutral200),
+                  minimumSize: const Size(0, 30),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  textStyle: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                child: Text(context.t('litterPigletsSoldButton')),
               ),
           ],
         ),

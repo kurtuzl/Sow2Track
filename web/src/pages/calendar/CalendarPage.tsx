@@ -361,6 +361,8 @@ export function CalendarPage() {
   const vaxRecordToEvent = useCallback(
     (record: VaccinationRecord): CalEvent | null => {
       if (!record.scheduledDate) return null
+      // Not needed any more (pregnancy lost, sow died…): history only.
+      if (!record.completed && record.notNeededReason) return null
       // A before-farrowing plan she never reached (she has farrowed) is
       // "Missed", not a task — keep it off the calendar.
       if (isMissedBeforeFarrowing(record, breedings.find((b) => b.id === record.breedingId))) return null

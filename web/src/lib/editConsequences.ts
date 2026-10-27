@@ -67,7 +67,9 @@ export function breedingEditPreview(input: {
   const firstHealth = [...healthCheckDates].sort()[0] ?? null
   const moving = breeding.completed
     ? []
-    : mine.filter((r) => r.type === 'sow' && !r.completed && r.scheduledDate && r.timingKey && BEFORE_KEYS.has(r.timingKey))
+    : mine.filter(
+        (r) => r.type === 'sow' && !r.completed && !r.notNeededReason && r.scheduledDate && r.timingKey && BEFORE_KEYS.has(r.timingKey),
+      )
   return {
     days,
     efdFrom: breeding.expectedFarrowingDate,
@@ -140,7 +142,7 @@ export function farrowingEditPreview(input: {
   const litterCare = records.filter(
     (r) => r.breedingId === breeding.id && (r.type === 'piglet' || (r.type === 'sow' && r.timingKey && AFTER_KEYS.has(r.timingKey))),
   )
-  const moving = litterCare.filter((r) => !r.completed && r.scheduledDate)
+  const moving = litterCare.filter((r) => !r.completed && !r.notNeededReason && r.scheduledDate)
   // Her planned weaning moves with it (one weaning date everywhere).
   const weaningFrom = addDaysToDate(old, PLANNED_WEANING_DAYS)
   const weaningTo = addDaysToDate(newFarrowingDate, PLANNED_WEANING_DAYS)

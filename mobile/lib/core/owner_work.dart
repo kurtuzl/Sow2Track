@@ -81,19 +81,19 @@ bool planWritable(
   String today, [
   List<VaccinationRecord> records = const [],
 ]) {
+  // Not needed any more (pregnancy lost, sow died, piglets sold…): history.
+  if (r.notNeededReason != null) return false;
   final hers = [
     for (final b in breedings)
       if (b.sowId == r.sowId) b,
   ];
-  // Her last litter's care (hers and the piglets') stays open until weaning,
-  // even after she is bred again — not Flushing, and not once its Weaning is
-  // marked done (same rule as the server).
-  final litter = litterOf(hers, today);
-  if (litter != null &&
-      litter.id == r.breedingId &&
-      litterWeanedOn(litter.id, records) == null &&
-      isLitterCare(r, litter.farrowingDate)) {
-    return true;
+  // Her last litter's care (hers and the piglets') stays open until Day 37,
+  // even once weaned or bred again — Flushing until she's bred again (same
+  // rule as the server).
+  final litter = litterCareOf(hers, today);
+  if (litter != null && litter.id == r.breedingId) {
+    if (isLitterCare(r, litter.farrowingDate)) return true;
+    if (isFlushingPlan(r) && !hers.any((b) => !b.completed)) return true;
   }
   final life = sowLifecycleOf(hers, today);
   return (life.status == SowLifecycle.lactating ||
@@ -112,11 +112,12 @@ bool endedUntilWeaning(
   List<VaccinationRecord> records = const [],
 ]) {
   if (r.completed ||
+      r.notNeededReason != null ||
       (r.scheduledDate ?? '').isEmpty ||
       flushingNotNeeded(r, breedings)) {
     return false;
   }
-  final litter = litterOf([
+  final litter = litterCareOf([
     for (final b in breedings)
       if (b.sowId == r.sowId) b,
   ], today);

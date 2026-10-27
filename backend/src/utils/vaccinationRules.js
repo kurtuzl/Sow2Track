@@ -24,6 +24,7 @@
 
 const { manilaToday, isRealDate, readableDate } = require("./gestation");
 const { syncLinkedTaskDueDates } = require("./vaccinationRecordTasks");
+const { markNotNeeded, restoreNotNeeded } = require("./careNotNeeded");
 
 /** Lactation ends with the last scheduled column (piglet "Day 37"). */
 const LACTATION_WINDOW_DAYS = 37;
@@ -136,19 +137,20 @@ const sowStatusOf = (breedings, today = manilaToday()) => {
     .filter((b) => b.completed && b.farrowing_date)
     .sort((a, b) => b.farrowing_date.localeCompare(a.farrowing_date))[0];
   const age = farrowed ? daysBetween(farrowed.farrowing_date, today) : -1;
-  // Weaned (weaned_on): the litter has ended — she's no longer nursing.
-  const litter = farrowed && age >= 0 && age <= LACTATION_WINDOW_DAYS && !isWeaned(farrowed, today) ? farrowed : null;
+  // Her litter's care (hers and the piglets') stays open until Day 37, even
+  // once weaned: weaned piglets still get their shots, and she her own care.
+  const litter = farrowed && age >= 0 && age <= LACTATION_WINDOW_DAYS ? farrowed : null;
+  // Weaned (weaned_on): she's no longer nursing.
+  const nursing = litter && !isWeaned(litter, today) ? litter : null;
   const active = list.find((b) => !b.completed);
   if (active) {
-    // Rebred (or awaiting a check): never lactating any more. Her litter's
-    // care stays open until weaning — unless its Weaning is marked done.
-    const open = litter && !litter.weaned ? litter : null;
+    // Rebred (or awaiting a check): never lactating any more.
     return active.pregnancy_status === "confirmed"
-      ? { status: "gestation", breeding: active, litter: open }
-      : { status: "none", breeding: active, litter: open };
+      ? { status: "gestation", breeding: active, litter, bredAgain: true }
+      : { status: "none", breeding: active, litter, bredAgain: true };
   }
-  if (litter) return { status: "lactating", breeding: litter, litter };
-  return { status: "none", breeding: null, litter: null };
+  if (nursing) return { status: "lactating", breeding: nursing, litter, bredAgain: false };
+  return { status: "none", breeding: null, litter, bredAgain: false };
 };
 
 const VIEW_ONLY_MESSAGE =
@@ -166,7 +168,9 @@ const writableCycle = ({ type, breedingId, timingKey = null, scheduledDate = nul
     breedingId &&
     state.litter &&
     state.litter.id === breedingId &&
-    isLitterCare({ type, timingKey, scheduledDate }, state.litter.farrowing_date)
+    (isLitterCare({ type, timingKey, scheduledDate }, state.litter.farrowing_date) ||
+      // Flushing (feeding her up before breeding): until she's bred again.
+      (type === "sow" && timingKey === FLUSHING_KEY && !state.bredAgain))
   ) {
     return { refDate: state.litter.farrowing_date, status: "lactating" };
   }
@@ -607,12 +611,14 @@ const autoPlanWeaning = async (exec, breedingId, farrowingDate, bornAlive) => {
   );
 };
 
+/** 0 born alive: her piglets' plans aren't needed (kept). Born alive fixed
+ *  from 0: they're back. */
 const removePigletPlansIfNoLitter = async (exec, breedingId, bornAlive) => {
-  if (Number(bornAlive) !== 0) return;
-  await exec.query(
-    `DELETE FROM vaccination_records WHERE breeding_id = $1 AND type = 'piglet' AND NOT completed`,
-    [breedingId]
-  );
+  if (Number(bornAlive) !== 0) {
+    await restoreNotNeeded(exec, { breedingId, reasons: ["no-piglets"], type: "piglet" });
+    return;
+  }
+  await markNotNeeded(exec, { breedingId, reason: "no-piglets", type: "piglet" });
 };
 
 // ── "Use last cycle's plan" ──────────────────────────────────────────────

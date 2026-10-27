@@ -41,9 +41,11 @@ import '../../shared/widgets/highlight_frame.dart';
 import '../../core/owner_work.dart' show planWritable;
 import '../../shared/widgets/task_banner.dart';
 import 'litter_ended_line.dart';
+import 'vax_not_needed_fold.dart';
+import '../../core/not_needed.dart' show pigletsSoldFor;
 import '../../shared/widgets/view_all_sows_button.dart';
 import '../../core/litter_care.dart'
-    show flushingKey, flushingNotNeeded, litterWeanedOn, litterWeaningDate;
+    show flushingKey, flushingNotNeeded, litterWeaningDate;
 
 /// "Vaccination, Medication, & Practice" tab on the Owner's Sow Condition
 /// screen — Mobile port of Web's `VaccinationTab`, using the same backend
@@ -99,11 +101,10 @@ Breeding? openLitterOf(
   List<VaccinationRecord> records,
   String today,
 ) {
-  final l = litterOf([
+  return litterCareOf([
     for (final b in breedings)
       if (b.sowId == sowId) b,
   ], today);
-  return l != null && litterWeanedOn(l.id, records) == null ? l : null;
 }
 
 /// Forgets the remembered sow (tests start fresh).
@@ -254,6 +255,21 @@ class _VaccinationTabState extends State<VaccinationTab> {
         isError: true,
       );
     }
+  }
+
+  /// "Piglets sold" on her weaned litter (or Undo): their plans left are
+  /// not needed / back. Same as Web.
+  Future<void> _setPigletsSold(Breeding litter, bool sold) async {
+    final api = context.read<BreedingController>().breedingApi;
+    final vax = context.read<VaccinationController>();
+    await _run(
+      () async {
+        await api.setPigletsSold(litter.id, sold);
+        await vax.load(silent: true);
+      },
+      sold ? 'litterPigletsSoldToast' : 'litterPigletsSoldUndone',
+      'couldNotUpdateRecordGeneric',
+    );
   }
 
   void _complete(VaccinationRecord r) {
@@ -592,11 +608,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
     // Her last litter, still nursing after she was bred again: its care
     // (hers and the piglets') stays open until weaning — or until its
     // Weaning is marked done (same rule as the server and Web).
-    final nursing = litterOf(sowBreedings, today);
-    final litter =
-        nursing != null && litterWeanedOn(nursing.id, records) == null
-        ? nursing
-        : null;
+    final litter = litterCareOf(sowBreedings, today);
     final litterOpen = litter != null && status != SowLifecycle.lactating;
     final viewingLitter = litterOpen && viewingBreeding?.id == litter.id;
     // One weaning date everywhere: her Weaning task's, else farrowing + 37.
@@ -663,11 +675,22 @@ class _VaccinationTabState extends State<VaccinationTab> {
 
     String countsOf(List<VaccinationRecord> list) {
       final done = list.where((r) => r.completed).length;
-      return context.t('vaxSectionCounts', {
-        'planned': list.length - done,
-        'done': done,
-      });
+      final nn = list.where((r) => r.isNotNeeded).length;
+      return nn > 0
+          ? context.t('vaxSectionCountsNotNeeded', {
+              'planned': list.length - done - nn,
+              'done': done,
+              'nn': nn,
+            })
+          : context.t('vaxSectionCounts', {
+              'planned': list.length - done,
+              'done': done,
+            });
     }
+
+    // Still to do: not done, and still needed.
+    int openOf(List<VaccinationRecord> list) =>
+        list.where((r) => !r.completed && !r.isNotNeeded).length;
 
     // A section's suggestions: those that can still be planned (pending),
     // and those whose timing has passed — kept, but only to record as done.
@@ -784,11 +807,11 @@ class _VaccinationTabState extends State<VaccinationTab> {
             : layout == _Layout.lactating
             ? _SectionState.done
             : _SectionState.viewOnly,
-        openCount: beforeRecords.where((r) => !r.completed).length,
+        openCount: openOf(beforeRecords),
         summary: cycleFarrowed
             ? context.t('vaxDoneMissedSummary', {
                 'done': beforeRecords.where((r) => r.completed).length,
-                'open': beforeRecords.where((r) => !r.completed).length,
+                'open': openOf(beforeRecords),
               })
             : countsOf(beforeRecords),
         pending: beforeRecs.pending,
@@ -810,7 +833,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
             : layout == _Layout.lactating || viewingLitter
             ? _SectionState.now
             : _SectionState.viewOnly,
-        openCount: afterRecords.where((r) => !r.completed).length,
+        openCount: openOf(afterRecords),
         summary: countsOf(afterRecords),
         pending: afterRecs.pending,
         passed: afterRecs.passed,
@@ -831,7 +854,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
             : layout == _Layout.lactating || viewingLitter
             ? _SectionState.now
             : _SectionState.viewOnly,
-        openCount: pigletRecords.where((r) => !r.completed).length,
+        openCount: openOf(pigletRecords),
         summary: countsOf(pigletRecords),
         pending: pigletRecs.pending,
         passed: pigletRecs.passed,
@@ -1366,12 +1389,30 @@ class _VaccinationTabState extends State<VaccinationTab> {
                 children: [
                   // Her litter has ended: weaned (early?) or Weaning not needed.
                   if (sec.key == 'after' || sec.key == 'piglets')
-                    LitterEndedLine(breeding: viewingBreeding),
+                    LitterEndedLine(
+                      breeding: viewingBreeding,
+                      pigletsSold: pigletsSoldFor(viewingBreeding.id, records),
+                      // Her weaned piglets sold — the Owner, while her
+                      // litter's care is open.
+                      onPigletsSold:
+                          viewingLitter &&
+                              viewingBreeding.litterEndReason == 'weaned' &&
+                              !viewerIsCaretaker(context)
+                          ? () => _setPigletsSold(viewingBreeding!, true)
+                          : null,
+                      onUndoPigletsSold:
+                          viewingLitter && !viewerIsCaretaker(context)
+                          ? () => _setPigletsSold(viewingBreeding!, false)
+                          : null,
+                    ),
                   VaxTimeline(
                     bare: true,
                     cols: sec.cols,
                     refDate: anchor,
-                    records: sec.records,
+                    records: [
+                      for (final r in sec.records)
+                        if (!r.isNotNeeded) r,
+                    ],
                     busyId: vax.busyId,
                     readOnly: !sec.editable,
                     awaitingFarrowing: sec.awaiting,
@@ -1408,13 +1449,16 @@ class _VaccinationTabState extends State<VaccinationTab> {
                   // In gestation nothing can have been given after farrowing
                   // yet (and the piglets aren't born) — only Before Farrowing
                   // records care given.
-                  if (sec.others.isNotEmpty ||
+                  if (sec.others.any((r) => !r.isNotNeeded) ||
                       canRecordGivenIn(sec) ||
                       otherCareWaits(sec))
                     _OtherCare(
                       key: Key('vaxOtherCare-${sec.key}'),
                       sectionKey: sec.key,
-                      records: sec.others,
+                      records: [
+                        for (final r in sec.others)
+                          if (!r.isNotNeeded) r,
+                      ],
                       editable: sec.editable,
                       ended: cycleEnded && !sec.editable,
                       onRecordDone: _recordDone,
@@ -1432,6 +1476,18 @@ class _VaccinationTabState extends State<VaccinationTab> {
                       ),
                       onDelete: _delete,
                     ),
+                  // Never done, and not needed any more: folded, view only.
+                  VaxNotNeededFold(
+                    sectionKey: sec.key,
+                    records: [
+                      for (final r in sec.records)
+                        if (r.isNotNeeded &&
+                            sec.cols.any((c) => c.key == r.timingKey))
+                          r,
+                      for (final r in sec.others)
+                        if (r.isNotNeeded) r,
+                    ],
+                  ),
                 ],
               ),
             ),

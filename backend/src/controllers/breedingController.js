@@ -17,6 +17,13 @@ const {
 const AFTER_KEYS = VAX_SOW_COLS.filter((c) => c.offset > 0).map((c) => c.key);
 const { LOST_REASONS, LOST_NOTE_MAX, endPregnancy } = require("../utils/pregnancyLoss");
 const {
+  OPEN_PLAN_SQL,
+  PIGLET_REASONS,
+  markNotNeeded,
+  restoreNotNeeded,
+  pigletReasonForLitterEnd,
+} = require("../utils/careNotNeeded");
+const {
   DEFAULT_GESTATION_DAYS,
   MIN_GESTATION_DAYS,
   MAX_GESTATION_DAYS,
@@ -1781,6 +1788,8 @@ const deleteFarrowingRecord = async (req, res) => {
 
       // Back in gestation: after-farrowing records wait for a farrowing day again.
       await syncVaccinationDatesToFarrowing(client, req.params.id, null);
+      // No litter recorded any more: her piglets' plans are plans again.
+      await restoreNotNeeded(client, { breedingId: req.params.id, reasons: PIGLET_REASONS, type: "piglet" });
 
       // She didn't farrow: her pregnancy ended → Needs Rebreeding.
       if (notFarrowed && current.pregnancy_status === "confirmed") {
@@ -2039,6 +2048,21 @@ const reopenLitter = async (client, current) => {
     [current.id, WEANING.timingKey]
   );
   await autoPlanWeaning(client, current.id, current.farrowing_date, current.born_alive);
+  // Her piglets' plans were set aside by how it ended: back to plans.
+  await restoreNotNeeded(client, { breedingId: current.id, reasons: PIGLET_REASONS.filter((r) => r !== "no-piglets"), type: "piglet" });
+};
+
+/** The sow nurses her own litter now, with piglet plans still to do — they
+ *  cover piglets given to her. */
+const nursesOwnLitter = async (exec, sowId) => {
+  const { rows } = await exec.query(
+    `SELECT 1 FROM breedings b
+     JOIN vaccination_records v ON v.breeding_id = b.id AND v.type = 'piglet' AND ${OPEN_PLAN_SQL("v")}
+     WHERE b.sow_id = $1 AND b.completed AND b.farrowing_date IS NOT NULL AND b.weaned_on IS NULL
+     LIMIT 1`,
+    [sowId]
+  );
+  return rows.length > 0;
 };
 
 /** Bred again since her farrowing: her litter record can't change anymore. */
@@ -2077,6 +2101,30 @@ const clearWeaning = async (req, res) => {
     res.status(500).json({ success: false, message: "Failed to remove the litter record." });
   }
 };
+
+// POST /api/breedings/:id/piglets-sold — Owner. Her weaned piglets were
+// sold: their plans still to do aren't needed (kept). DELETE undoes it.
+const setPigletsSold = async (req, res, sold) => {
+  try {
+    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [req.params.id]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) {
+      return res.status(404).json({ success: false, message: "Breeding not found." });
+    }
+    if (current.litter_end_reason !== "weaned") {
+      return res.status(409).json({ success: false, message: "Record her weaning first." });
+    }
+    const n = sold
+      ? await markNotNeeded(pool, { breedingId: current.id, reason: "piglets-sold", type: "piglet" })
+      : await restoreNotNeeded(pool, { breedingId: current.id, reasons: ["piglets-sold"], type: "piglet" });
+    res.json({ success: true, plans: n });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to save." });
+  }
+};
+const markPigletsSold = (req, res) => setPigletsSold(req, res, true);
+const undoPigletsSold = (req, res) => setPigletsSold(req, res, false);
 
 // Owner (`caretaker` null) or a Caretaker of her farm (any non-archived
 // sow of the farm — same rule as care and health checks).
@@ -2224,6 +2272,15 @@ const saveLitterEnd = async (req, res, caretaker = null) => {
           [current.id, WEANING.timingKey]
         );
       }
+      // Her piglets' plans: kept while they're still on the farm (weaned,
+      // bottle-fed, with a sow that has no litter of her own); else not needed.
+      const pigletReason = pigletReasonForLitterEnd({
+        reason,
+        why,
+        takenTo,
+        fosterHasLitter: takenSowId ? await nursesOwnLitter(client, takenSowId) : false,
+      });
+      if (pigletReason) await markNotNeeded(client, { breedingId: current.id, reason: pigletReason, type: "piglet" });
       return updated[0];
     });
     if (caretaker) {
@@ -2259,6 +2316,8 @@ const recordMyWeaning = async (req, res) => {
 };
 
 module.exports = {
+  markPigletsSold,
+  undoPigletsSold,
   recordWeaning,
   recordMyWeaning,
   clearWeaning,

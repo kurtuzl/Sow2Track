@@ -22,6 +22,7 @@ import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding } from '../../lib/types'
 import type { NotPregnantReason, RebreedInput } from '../../lib/api/breedings'
 import { PregnancyCheckPanel } from './PregnancyCheckPanel'
+import { SowDiedLink } from './SowDiedLink'
 import { LOST_REASON_KEYS, confirmFromDate } from '../../lib/gestation'
 import { addDaysToDate } from '../../lib/vaccinationTimeline'
 import {
@@ -69,6 +70,8 @@ interface PendingBreedingCardProps {
   openRebreed?: boolean
   /** Called once that window was opened, so it isn't opened again. */
   onRebreedOpened?: () => void
+  /** "Sow died?" — her Archive window, Died already picked. */
+  onSowDied?: () => void
 }
 
 // "Awaiting Confirmation" card from the Figma Make "Sow in Gestation" page:
@@ -95,6 +98,7 @@ export function PendingBreedingCard({
   caretakerName = null,
   openRebreed = false,
   onRebreedOpened,
+  onSowDied,
 }: PendingBreedingCardProps) {
   const { t, language } = useLanguage()
   const isUnsuccessful = breeding.pregnancyStatus === 'unsuccessful'
@@ -379,8 +383,9 @@ export function PendingBreedingCard({
             </p>
           )}
         </div>
-        {/* Row 11: the buttons. */}
-        <div className={`flex gap-2 ${isUnsuccessful ? 'mt-auto pt-4' : 'pt-2'}`}>
+        {/* Row 11: the buttons (and "Sow died?" under them). */}
+        <div className={isUnsuccessful ? 'mt-auto pt-4' : 'pt-2'}>
+        <div className="flex gap-2">
           {isUnsuccessful ? (
             <button
               type="button"
@@ -423,6 +428,12 @@ export function PendingBreedingCard({
               </button>
             </>
           )}
+        </div>
+        {onSowDied && (
+          <div className="pt-1.5 text-center">
+            <SowDiedLink onClick={onSowDied} />
+          </div>
+        )}
         </div>
         </div>
       </div>

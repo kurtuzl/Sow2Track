@@ -51,7 +51,7 @@ test("attemptsWithLoss — the latest attempt fails and keeps when/why; earlier 
   assert.equal(before[1].result, "confirmed"); // not mutated
 });
 
-test("endPregnancy — unsuccessful + loss kept, hand-over cleared, open plans removed (done care kept)", async () => {
+test("endPregnancy — unsuccessful + loss kept, hand-over cleared, open plans kept as Not needed (done care kept)", async () => {
   const exec = fakeExec();
   await endPregnancy(
     exec,
@@ -66,18 +66,33 @@ test("endPregnancy — unsuccessful + loss kept, hand-over cleared, open plans r
     lostDate: "2026-07-20",
     lostReason: "returned-to-heat",
   });
-  assert.match(exec.calls[1].sql, /DELETE FROM vaccination_records WHERE breeding_id = \$1 AND NOT completed/);
+  assert.match(exec.calls[1].sql, /UPDATE vaccination_records SET not_needed_reason = \$2/);
+  assert.deepEqual(exec.calls[1].params.slice(0, 2), ["b1", "pregnancy-lost"]);
+  // Their open caretaker tasks go.
+  assert.match(exec.calls[2].sql, /DELETE FROM tasks WHERE vaccination_record_id = ANY/);
+
+  // Archived while pregnant: "Not needed · sow archived".
+  const archived = fakeExec();
+  await endPregnancy(
+    archived,
+    { id: "b1", breeding_attempts: [] },
+    { lostDate: "2026-07-20", lostReason: "sow-archived", decidedBy: { uid: "u", name: "Kurt", role: "Owner" } }
+  );
+  assert.equal(archived.calls[1].params[1], "sow-archived");
 });
 
-test("removePigletPlansIfNoLitter — only with 0 born alive, only open piglet plans", async () => {
+test("removePigletPlansIfNoLitter — 0 born alive: open piglet plans Not needed; fixed from 0: back", async () => {
   const none = fakeExec();
   await removePigletPlansIfNoLitter(none, "b1", 0);
-  assert.equal(none.calls.length, 1);
-  assert.match(none.calls[0].sql, /type = 'piglet' AND NOT completed/);
+  assert.match(none.calls[0].sql, /SET not_needed_reason = \$2/);
+  assert.match(none.calls[0].sql, /NOT completed AND not_needed_reason IS NULL/);
+  assert.deepEqual(none.calls[0].params, ["b1", "no-piglets", "piglet"]);
 
   const some = fakeExec();
   await removePigletPlansIfNoLitter(some, "b1", 3);
-  assert.equal(some.calls.length, 0);
+  assert.equal(some.calls.length, 1);
+  assert.match(some.calls[0].sql, /SET not_needed_reason = NULL/);
+  assert.deepEqual(some.calls[0].params, ["b1", ["no-piglets"], "piglet"]);
 });
 
 // ── POST /api/breedings/:id/lost ─────────────────────────────────────────
@@ -115,7 +130,7 @@ function stubDb(breeding, { assignedTo = null } = {}) {
   return { poolCalls, txCalls };
 }
 
-test("lost — a confirmed pregnancy becomes a failed breeding (kept), sow open, plans removed", async () => {
+test("lost — a confirmed pregnancy becomes a failed breeding (kept), sow open, plans Not needed", async () => {
   const { txCalls, poolCalls } = stubDb({ ...CONFIRMED, farrowing_caretaker_id: "c1" });
   const res = makeRes();
   await markPregnancyLost({ ...REQ, params: { id: "b1" }, body: { lostDate: "2026-07-20", reason: "returned-to-heat" } }, res);
@@ -123,7 +138,8 @@ test("lost — a confirmed pregnancy becomes a failed breeding (kept), sow open,
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.breeding.pregnancyStatus, "unsuccessful");
   assert.ok(txCalls.some((c) => /UPDATE breedings SET pregnancy_status = 'unsuccessful'/.test(c.sql)));
-  assert.ok(txCalls.some((c) => /DELETE FROM vaccination_records/.test(c.sql)));
+  assert.ok(txCalls.some((c) => /UPDATE vaccination_records SET not_needed_reason/.test(c.sql)));
+  assert.ok(!txCalls.some((c) => /DELETE FROM vaccination_records/.test(c.sql)), "plans kept");
   assert.ok(txCalls.some((c) => /UPDATE sows SET status/.test(c.sql)));
   assert.ok(!txCalls.some((c) => /DELETE FROM breedings/.test(c.sql)), "never deleted");
   // The caretaker picked to farrow her hears about it.

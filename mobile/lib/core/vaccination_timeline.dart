@@ -800,6 +800,16 @@ Breeding? litterOf(List<Breeding> breedings, String today) {
   return age >= 0 && age <= lactationWindowDays ? farrowed : null;
 }
 
+/// Her latest litter while its care is still open: up to Day 37 after
+/// farrowing, even once weaned (weaned piglets still get their shots, and she
+/// her own care) or bred again. Same rule as the server and Web.
+Breeding? litterCareOf(List<Breeding> breedings, String today) {
+  final farrowed = mostRecentFarrowingOf(breedings);
+  if (farrowed == null) return null;
+  final age = vaxDaysBetween(farrowed.farrowingDate!, today);
+  return age >= 0 && age <= lactationWindowDays ? farrowed : null;
+}
+
 /// The Piglet view is only usable once the sow has a recorded farrowing.
 bool canUsePigletView(Breeding? mostRecentFarrowing) =>
     mostRecentFarrowing != null &&

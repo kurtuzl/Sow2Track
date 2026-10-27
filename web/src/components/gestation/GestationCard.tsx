@@ -7,6 +7,7 @@ import { addDaysToDate, completableFromOf, daysBetween, PEN_CLEANING, PEN_TRANSF
 import { penTransferStatus } from '../../lib/vaccinationTimeline'
 import { useLanguage } from '../../hooks/useLanguage'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
+import { SowDiedLink } from './SowDiedLink'
 import {
   cappedGestationDay,
   daysUntilFarrowing,
@@ -349,6 +350,8 @@ interface GestationCardProps {
   careSlot?: ReactNode
   /** She came back into heat / aborted before farrowing. */
   onLost?: () => void
+  /** "Sow died?" — her Archive window, Died already picked. */
+  onSowDied?: () => void
 }
 
 // Confirmed-gestation card — the gestation-tracking parts of the Figma Make
@@ -373,6 +376,7 @@ export function GestationCard({
   caretakerSlot,
   careSlot,
   onLost,
+  onSowDied,
 }: GestationCardProps) {
   const { t, language } = useLanguage()
   const day = gestationDay(breeding.breedingDate)
@@ -538,15 +542,21 @@ export function GestationCard({
         >
           {t('farrowed')}
         </button>
-        {onLost && (
-          <button
-            type="button"
-            data-testid="pregnancy-lost"
-            onClick={onLost}
-            className="w-full text-center text-xs text-neutral-500 underline-offset-2 hover:text-red-600 hover:underline"
-          >
-            {t('pregnancyLostButton')}
-          </button>
+        {(onLost || onSowDied) && (
+          <div className="flex items-center justify-center gap-2 text-xs text-neutral-300">
+            {onLost && (
+              <button
+                type="button"
+                data-testid="pregnancy-lost"
+                onClick={onLost}
+                className="text-center text-xs text-neutral-500 underline-offset-2 hover:text-red-600 hover:underline"
+              >
+                {t('pregnancyLostButton')}
+              </button>
+            )}
+            {onLost && onSowDied && <span aria-hidden="true">·</span>}
+            {onSowDied && <SowDiedLink onClick={onSowDied} />}
+          </div>
         )}
       </div>
     </div>

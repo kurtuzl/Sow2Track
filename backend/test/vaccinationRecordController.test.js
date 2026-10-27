@@ -213,6 +213,7 @@ test("serializeRecord — maps snake_case columns to the camelCase API shape", (
     completedBy: null,
     completionNotes: null,
     isAdHoc: false,
+    notNeededReason: null,
     createdByUid: null,
     completedByUid: null,
     createdByCaretakerName: null,

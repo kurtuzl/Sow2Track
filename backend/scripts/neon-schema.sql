@@ -550,6 +550,13 @@ CREATE TABLE vaccination_records (
   completed_by      TEXT,
   completion_notes  TEXT,
   is_ad_hoc         BOOLEAN NOT NULL DEFAULT false,
+  -- Never done, and not needed any more — why (2026-10-29): pregnancy-lost,
+  -- sow-archived, sow-died, piglets-sold, piglets-gone, piglets-died,
+  -- no-piglets, foster-litter. Kept in her history (never deleted).
+  not_needed_reason TEXT CONSTRAINT chk_vax_not_needed_reason CHECK (
+    not_needed_reason IS NULL OR (NOT completed AND not_needed_reason IN (
+      'pregnancy-lost', 'sow-archived', 'sow-died', 'piglets-sold',
+      'piglets-gone', 'piglets-died', 'no-piglets', 'foster-litter'))),
   -- Who added it / who marked it done (NULL created_by_uid = the Owner's,
   -- from before 2026-10-11). Only the completer or the Owner may undo.
   created_by_uid    TEXT REFERENCES users(uid) ON DELETE SET NULL,

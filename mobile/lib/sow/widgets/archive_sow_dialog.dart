@@ -26,25 +26,30 @@ typedef ArchiveChoice = ({String reason, String? note});
 Future<ArchiveChoice?> showArchiveSowDialog(
   BuildContext context, {
   String? warning,
+  String? initialReason,
 }) {
   return showDialog<ArchiveChoice>(
     context: context,
     animationStyle: dialogAnimation,
-    builder: (_) => _ArchiveSowDialog(warning: warning),
+    builder: (_) =>
+        _ArchiveSowDialog(warning: warning, initialReason: initialReason),
   );
 }
 
 class _ArchiveSowDialog extends StatefulWidget {
-  const _ArchiveSowDialog({this.warning});
+  const _ArchiveSowDialog({this.warning, this.initialReason});
 
   final String? warning;
+
+  /// Already picked ('died' from a card's "Sow died?").
+  final String? initialReason;
 
   @override
   State<_ArchiveSowDialog> createState() => _ArchiveSowDialogState();
 }
 
 class _ArchiveSowDialogState extends State<_ArchiveSowDialog> {
-  String? _reason;
+  late String? _reason = widget.initialReason;
   final _note = TextEditingController();
 
   @override

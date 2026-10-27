@@ -125,6 +125,17 @@ class BreedingApi {
   Future<Breeding> clearWean(String id) =>
       _one(_client.delete('/api/breedings/$id/wean'));
 
+  /// Her weaned piglets were sold ([sold]), or not after all: their plans
+  /// left are not needed / back.
+  Future<void> setPigletsSold(String id, bool sold) async {
+    final path = '/api/breedings/$id/piglets-sold';
+    if (sold) {
+      await _client.post(path);
+    } else {
+      await _client.delete(path);
+    }
+  }
+
   Future<Breeding> recordFarrowing(
     String id, {
     required String farrowingDate,

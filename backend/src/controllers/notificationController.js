@@ -474,9 +474,11 @@ const OWNER_CARE_PLANS_SQL = `
   SELECT v.id, v.sow_id, v.breeding_id, v.name, v.category, v.type,
     v.scheduled_date::text AS scheduled_date, s.tag_id AS sow_number
   FROM vaccination_records v
-  JOIN sows s ON s.id = v.sow_id AND NOT s.archived
+  -- Archived (died / sold): her piglets' care goes on while they're on the farm.
+  JOIN sows s ON s.id = v.sow_id AND (NOT s.archived OR v.type = 'piglet')
   JOIN breedings b ON b.id = v.breeding_id
-  WHERE v.farm_id = $1 AND v.owner_id = $2 AND NOT v.completed AND v.scheduled_date IS NOT NULL
+  WHERE v.farm_id = $1 AND v.owner_id = $2 AND NOT v.completed AND v.not_needed_reason IS NULL
+    AND v.scheduled_date IS NOT NULL
     AND v.scheduled_date <= $3::date
     AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.vaccination_record_id = v.id)
     -- Her pen cleaning / pen move when a caretaker farrows her: theirs.
@@ -485,17 +487,12 @@ const OWNER_CARE_PLANS_SQL = `
       (NOT b.completed AND b.pregnancy_status = 'confirmed' AND v.type = 'sow')
       OR (b.completed AND b.farrowing_date IS NOT NULL
           AND b.farrowing_date >= ($3::date - ${CARE_LACTATION_DAYS})
-          -- Weaned: her litter's care has ended.
-          AND (b.weaned_on IS NULL OR b.weaned_on > $3::date)
+          -- Her litter's care (hers and the piglets') stays open until done,
+          -- even once weaned — up to Day 37.
           AND NOT (v.type = 'sow' AND v.scheduled_date < b.farrowing_date)
-          -- Bred again: her litter's care (hers and the piglets') stays open
-          -- until weaning — not Flushing (she's bred), and not once its
-          -- Weaning is marked done (same as the Tasks page).
+          -- Bred again: not Flushing (she's bred).
           AND (NOT EXISTS (SELECT 1 FROM breedings b2 WHERE b2.sow_id = v.sow_id AND NOT b2.completed)
-               OR (v.timing_key IS DISTINCT FROM '35d-af'
-                   AND NOT EXISTS (SELECT 1 FROM vaccination_records w
-                                   WHERE w.breeding_id = b.id AND w.completed AND w.category = 'practice'
-                                     AND w.timing_key IN ('30d-af', 'd30')))))
+               OR v.timing_key IS DISTINCT FROM '35d-af'))
     )`;
 
 const generateCareReminders = async (req, settings, today, hour = manilaHour()) => {
@@ -523,11 +520,9 @@ const generateCareReminders = async (req, settings, today, hour = manilaHour()) 
 const STALE_CARE_REMINDER = `(n.type IN ('careDue', 'careOverdue')
   AND NOT EXISTS (SELECT 1 FROM vaccination_records v
                   JOIN breedings b ON b.id = v.breeding_id
-                  WHERE v.id = n.data->>'planId' AND NOT v.completed
+                  WHERE v.id = n.data->>'planId' AND NOT v.completed AND v.not_needed_reason IS NULL
                     AND NOT EXISTS (SELECT 1 FROM tasks t2 WHERE t2.vaccination_record_id = v.id)
                     AND NOT (b.farrowing_caretaker_id IS NOT NULL AND ${PEN_PREP_SQL("v")})
-                    -- Weaned: her litter's care has ended.
-                    AND (b.weaned_on IS NULL OR NOT (v.type = 'piglet' OR (v.type = 'sow' AND v.scheduled_date >= b.farrowing_date)))
                     -- Flushing once she's bred again: not needed.
                     AND NOT (v.type = 'sow' AND v.timing_key = '35d-af'
                              AND EXISTS (SELECT 1 FROM breedings b3 WHERE b3.sow_id = v.sow_id
@@ -542,7 +537,8 @@ const MY_PEN_PREP_SQL = `
   FROM vaccination_records v
   JOIN sows s ON s.id = v.sow_id AND NOT s.archived
   JOIN breedings b ON b.id = v.breeding_id
-  WHERE v.farm_id = $1 AND NOT v.completed AND v.scheduled_date IS NOT NULL AND v.scheduled_date <= $3::date
+  WHERE v.farm_id = $1 AND NOT v.completed AND v.not_needed_reason IS NULL
+    AND v.scheduled_date IS NOT NULL AND v.scheduled_date <= $3::date
     AND NOT b.completed AND b.pregnancy_status = 'confirmed' AND b.farrowing_caretaker_id = $2
     AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.vaccination_record_id = v.id)
     AND ${PEN_PREP_SQL("v")}`;
@@ -577,7 +573,7 @@ const generateMyCareReminders = async (caretaker, settings, today, hour = manila
 const STALE_MY_CARE_REMINDER = `(n.type IN ('careDue', 'careOverdue')
   AND NOT EXISTS (SELECT 1 FROM vaccination_records v
                   JOIN breedings b ON b.id = v.breeding_id
-                  WHERE v.id = n.data->>'planId' AND NOT v.completed
+                  WHERE v.id = n.data->>'planId' AND NOT v.completed AND v.not_needed_reason IS NULL
                     AND b.farrowing_caretaker_id = n.caretaker_id
                     AND NOT EXISTS (SELECT 1 FROM tasks t2 WHERE t2.vaccination_record_id = v.id)))`;
 
@@ -587,7 +583,11 @@ const STALE_MY_CARE_REMINDER = `(n.type IN ('careDue', 'careOverdue')
 // farm invitation); she farrowed or lost the pregnancy; the heat check
 // was recorded; or a newer assessment says she's fine.
 const SETTLED_SQL = `(CASE
-  WHEN n.sow_id IS NOT NULL AND (s.id IS NULL OR s.archived) THEN true
+  -- (Not her piglets' care still to do: they're still on the farm.)
+  WHEN n.sow_id IS NOT NULL AND (s.id IS NULL OR (s.archived AND NOT (
+    n.type IN ('careDue', 'careOverdue') AND EXISTS (
+      SELECT 1 FROM vaccination_records pv WHERE pv.id = n.data->>'planId' AND pv.type = 'piglet'
+        AND NOT pv.completed AND pv.not_needed_reason IS NULL)))) THEN true
   WHEN n.type IN ('taskReminder', 'taskOverdue') THEN EXISTS (
     SELECT 1 FROM notifications n2
     WHERE n2.task_id = n.task_id AND n2.type IN ('taskReminder', 'taskOverdue')

@@ -33,11 +33,16 @@ describe('ownerPlanWork after she is bred again while nursing', () => {
     expect(work).toEqual([])
   })
 
-  it("Weaning marked done: the litter's care has ended (Record as done only)", () => {
+  it("Weaning marked done: her litter's care still goes on until Day 37 (weaned piglets still get their shots)", () => {
     const weaning = plan('wean', 'sow', '30d-af', { name: 'Weaning', category: 'practice', completed: true, completedDate: today })
     const work = ownerPlanWork([weaning, plan('own', 'sow', '2w-af'), plan('pig', 'piglet', 'd21')], [sow], [litter(20), rebred], today)
-    expect(work.find((w) => w.id === 'plan-own')?.state).toBe('ended')
-    expect(work.find((w) => w.id === 'plan-pig')?.state).toBe('ended')
+    expect(work.find((w) => w.id === 'plan-own')?.writable).toBe(true)
+    expect(work.find((w) => w.id === 'plan-pig')?.writable).toBe(true)
+  })
+
+  it('a plan that is not needed any more (piglets sold…) is never on Tasks', () => {
+    const work = ownerPlanWork([plan('pig', 'piglet', 'd21', { notNeededReason: 'piglets-sold' })], [sow], [litter(20), rebred], today)
+    expect(work).toEqual([])
   })
 
   it('after weaning: both leave Tasks', () => {

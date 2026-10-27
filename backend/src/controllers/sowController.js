@@ -6,6 +6,7 @@ const {
 const { findMyActiveCaretaker, canViewSow } = require("../utils/caretakerAccess");
 const { manilaToday } = require("../utils/gestation");
 const { ARCHIVED_REASON, endPregnancy } = require("../utils/pregnancyLoss");
+const { OPEN_PLAN_SQL } = require("../utils/careNotNeeded");
 const { parseIdentification, serializeIdentification } = require("../utils/identification");
 
 // Archiving a sow (died, sold) ends a pregnancy she's in — confirmed or
@@ -13,11 +14,37 @@ const { parseIdentification, serializeIdentification } = require("../utils/ident
 // breeding, her open plans and reminders stop. Restoring her later finds it
 // under Needs Rebreeding. Kept on an object so tests can stub it.
 const archiveEffects = {
-  /** Her not-done tasks (anyone's) — she left the farm. */
+  /** Her not-done tasks (anyone's) — she left the farm. Not her piglets'
+   *  care still to do: they're still on the farm (bottle-fed, another sow). */
   async removeOpenTasks(sowId, farmId) {
     const { rowCount } = await pool.query(
-      `DELETE FROM tasks WHERE farm_id = $1 AND sow_id = $2 AND NOT completed`,
+      `DELETE FROM tasks t WHERE t.farm_id = $1 AND t.sow_id = $2 AND NOT t.completed
+         AND NOT EXISTS (SELECT 1 FROM vaccination_records v
+                         WHERE v.id = t.vaccination_record_id AND v.type = 'piglet' AND ${OPEN_PLAN_SQL("v")})`,
       [farmId, sowId]
+    );
+    return rowCount ?? 0;
+  },
+  /** Her own plans not done yet (after farrowing, between cycles): not
+   *  needed — she died / left. Kept in her history. */
+  async setHerPlansNotNeeded(sowId, reason) {
+    const { rows } = await pool.query(
+      `UPDATE vaccination_records SET not_needed_reason = $2, updated_at = now()
+       WHERE sow_id = $1 AND type = 'sow' AND ${OPEN_PLAN_SQL("vaccination_records")}
+       RETURNING id`,
+      [sowId, reason]
+    );
+    return rows.length;
+  },
+  /** Restored: her own plans set aside when she was archived are back —
+   *  not a pregnancy archiving ended (that stays a failed breeding). */
+  async restoreHerPlans(sowId) {
+    const { rowCount } = await pool.query(
+      `UPDATE vaccination_records v SET not_needed_reason = NULL, updated_at = now()
+       WHERE v.sow_id = $1 AND v.type = 'sow' AND v.not_needed_reason IN ('sow-died', 'sow-archived')
+         AND (v.breeding_id IS NULL
+              OR EXISTS (SELECT 1 FROM breedings b WHERE b.id = v.breeding_id AND b.completed))`,
+      [sowId]
     );
     return rowCount ?? 0;
   },
@@ -590,9 +617,15 @@ const updateSow = async (req, res) => {
         name: req.userProfile?.displayName || req.userProfile?.email || "Owner",
         role: "Owner",
       });
-      // Her open tasks go (no reminders or "overdue" for a sow who left);
-      // done ones stay as history. Her caretaker hears once.
+      // Her own plans left: not needed (kept). Her open tasks go (no
+      // reminders or "overdue" for a sow who left) — not her piglets' care,
+      // while they're still on the farm. Done ones stay as history. Her
+      // caretaker hears once.
       try {
+        await archiveEffects.setHerPlansNotNeeded(
+          req.params.id,
+          saved.archive_reason === "died" ? "sow-died" : "sow-archived"
+        );
         await archiveEffects.removeOpenTasks(req.params.id, req.farmId);
         if (current.assigned_to) {
           await notifyCaretaker(current.assigned_to, req.farmId, "sowUnassigned", {
@@ -604,6 +637,15 @@ const updateSow = async (req, res) => {
         }
       } catch (archiveError) {
         console.error(archiveError);
+      }
+    }
+
+    // Restored: her own plans set aside when she was archived are back.
+    if (nextArchived === false && current.archived) {
+      try {
+        await archiveEffects.restoreHerPlans(req.params.id);
+      } catch (restoreError) {
+        console.error(restoreError);
       }
     }
 

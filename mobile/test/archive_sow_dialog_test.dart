@@ -112,6 +112,29 @@ void main() {
     expect(result?.note, 'Given to a relative');
   });
 
+  testWidgets('"Sow died?" on a card: Died is already picked — Archive is ready', (tester) async {
+    ArchiveChoice? result;
+    await tester.pumpWidget(
+      _app(
+        Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async => result = await showArchiveSowDialog(context, initialReason: 'died'),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    final archive = find.byKey(const Key('archiveConfirm'));
+    expect(tester.widget<ElevatedButton>(archive).onPressed, isNotNull);
+    await tester.tap(archive);
+    await tester.pumpAndSettle();
+    expect(result?.reason, 'died');
+  });
+
   testWidgets('fits a 360 dp phone; Cancel returns nothing', (tester) async {
     tester.view.physicalSize = const Size(360 * 3, 640 * 3);
     tester.view.devicePixelRatio = 3;

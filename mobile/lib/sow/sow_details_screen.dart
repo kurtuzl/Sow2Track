@@ -42,9 +42,12 @@ import 'widgets/archive_piglets_sheet.dart';
 /// Sow Details — Figma `pages/SowDetails.tsx`. Sow Information + Reproductive
 /// History, with Edit / Archive / Restore / Delete (Owner-only).
 /// Opens her page with Archive asked right away ("Sell or cull her" after
-/// Mark as lost). Pass as the route's `extra`.
+/// Mark as lost; a card's "Sow died?" with [reason] 'died' already picked).
+/// Pass as the route's `extra`.
 class OpenArchiveLaunch {
-  const OpenArchiveLaunch();
+  const OpenArchiveLaunch({this.reason});
+
+  final String? reason;
 }
 
 class SowDetailsScreen extends StatefulWidget {
@@ -53,6 +56,7 @@ class SowDetailsScreen extends StatefulWidget {
     required this.sowId,
     this.initialSow,
     this.openArchive = false,
+    this.archiveReason,
   });
 
   final String sowId;
@@ -60,6 +64,9 @@ class SowDetailsScreen extends StatefulWidget {
 
   /// Ask Archive as soon as she's shown (once).
   final bool openArchive;
+
+  /// Its reason already picked ('died' from a card's "Sow died?").
+  final String? archiveReason;
 
   @override
   State<SowDetailsScreen> createState() => _SowDetailsScreenState();
@@ -156,7 +163,8 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
     }
   }
 
-  Future<void> _archive(Sow sow) async {
+  /// [preset]: the reason already picked ('died' from a card's "Sow died?").
+  Future<void> _archive(Sow sow, {String? preset}) async {
     // Pregnant / waiting for her check: archiving ends it — say so.
     final active = context
         .read<BreedingController>()
@@ -181,7 +189,11 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
       });
     }
     // "Why is she leaving?" — Archive waits for an answer.
-    final choice = await showArchiveSowDialog(context, warning: warning);
+    final choice = await showArchiveSowDialog(
+      context,
+      warning: warning,
+      initialReason: preset,
+    );
     if (choice == null || !mounted) return;
     final reason = choice.reason;
     // Nursing: what happened to her piglets — her litter ends first (today).
@@ -441,7 +453,7 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
           if (widget.openArchive && !_archiveAsked && isOwner && !sow.archived) {
             _archiveAsked = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) _archive(sow);
+              if (mounted) _archive(sow, preset: widget.archiveReason);
             });
           }
           final vax = context.watch<VaccinationController?>();

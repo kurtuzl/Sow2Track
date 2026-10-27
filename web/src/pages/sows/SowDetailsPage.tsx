@@ -99,18 +99,18 @@ export function SowDetailsPage() {
   const [viewAssessmentsFor, setViewAssessmentsFor] = useState<Breeding | null>(
     null,
   )
-  // Opened from "Sell or cull her" (after Mark as lost): Archive opens first.
+  // Opened from "Sell or cull her" (after Mark as lost) or a card's "Sow
+  // died?": Archive opens first (Died already picked for the latter).
   const location = useLocation()
-  const [showArchiveConfirm, setShowArchiveConfirm] = useState(
-    Boolean((location.state as { openArchive?: boolean } | null)?.openArchive),
-  )
+  const archiveLaunch = location.state as { openArchive?: boolean; archiveReason?: ArchiveReason } | null
+  const [showArchiveConfirm, setShowArchiveConfirm] = useState(Boolean(archiveLaunch?.openArchive))
   /** Archive → Other: why she's leaving, typed (required). */
   const [archiveNote, setArchiveNote] = useState('')
   // Archiving while she's nursing: what happened to her piglets (her litter
   // ends with it). Sold / culled: "went with her" first.
   const [archivePiglets, setArchivePiglets] = useState<LitterTakenTo | 'died' | null>(null)
   /** "Why is she leaving?" — Archive waits until one is picked. */
-  const [archiveReason, setArchiveReason] = useState<ArchiveReason | null>(null)
+  const [archiveReason, setArchiveReason] = useState<ArchiveReason | null>(archiveLaunch?.archiveReason ?? null)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   // Delete with her records: what will be erased (then the code).
   const [deleteImpact, setDeleteImpact] = useState<SowDeleteImpact | null>(null)

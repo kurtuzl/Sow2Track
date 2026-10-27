@@ -77,6 +77,9 @@ GoRouter createRouter(AuthController auth) {
           sowId: state.pathParameters['id']!,
           initialSow: state.extra is Sow ? state.extra as Sow : null,
           openArchive: state.extra is OpenArchiveLaunch,
+          archiveReason: state.extra is OpenArchiveLaunch
+              ? (state.extra as OpenArchiveLaunch).reason
+              : null,
         ),
       ),
       GoRoute(path: '/calendar', builder: (_, _) => const CalendarScreen()),

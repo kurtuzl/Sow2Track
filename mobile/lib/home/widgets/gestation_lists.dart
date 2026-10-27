@@ -182,7 +182,7 @@ class _GestationListsState extends State<GestationLists> {
             RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             HighlightFrame(
               markKey: JustDone.sow(a.sow.id),
-              child: AfterFarrowingCard(breeding: a.breeding, sow: a.sow),
+              child: AfterFarrowingCard(breeding: a.breeding, sow: a.sow, showSowDied: true),
             ),
             const SizedBox(height: 12),
             ])),
@@ -264,7 +264,7 @@ class _GestationListsState extends State<GestationLists> {
             ),
           for (final (i, b) in shown.indexed)
             RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            HighlightFrame(markKey: JustDone.sow(b.sowId), child: GestationCard(breeding: b)),
+            HighlightFrame(markKey: JustDone.sow(b.sowId), child: GestationCard(breeding: b, showSowDied: true)),
             const SizedBox(height: 12),
             ])),
         ])),

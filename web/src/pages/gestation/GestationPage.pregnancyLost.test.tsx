@@ -5,7 +5,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup, fireEvent, within, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { GestationPage } from './GestationPage'
 import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
 import { LanguageContext } from '../../context/language-context'
@@ -111,6 +111,28 @@ describe('Pregnancy lost', () => {
     const chip = await screen.findByTestId('card-lost-chip')
     expect(chip.textContent).toBe(`Pregnancy lost · ${formatDisplayDate(today, 'en')} · ${en.lostReasonAborted}`)
     expect(screen.queryByTestId('card-heat-chip')).toBeNull()
+  })
+
+  it('"Sow died?" on her card opens her Archive window with Died already picked', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockReset().mockResolvedValue([breeding('b1', 's1')])
+    function SowProbe() {
+      const state = useLocation().state as { openArchive?: boolean; archiveReason?: string } | null
+      return <p data-testid="sow-probe">{`${state?.openArchive}:${state?.archiveReason}`}</p>
+    }
+    render(
+      <MemoryRouter initialEntries={['/gestation']}>
+        <LanguageContext.Provider value={{ language: 'en', setLanguage: vi.fn(async () => {}), t }}>
+          <Routes>
+            <Route path="/gestation" element={<GestationPage />} />
+            <Route path="/sows/:id" element={<SowProbe />} />
+          </Routes>
+        </LanguageContext.Provider>
+      </MemoryRouter>,
+    )
+    const link = await screen.findByTestId('sow-died')
+    expect(link.textContent).toBe(en.sowDiedLink)
+    fireEvent.click(link)
+    expect((await screen.findByTestId('sow-probe')).textContent).toBe('true:died')
   })
 
   it('an archived sow (died / sold) is not listed', async () => {

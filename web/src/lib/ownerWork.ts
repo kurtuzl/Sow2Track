@@ -5,11 +5,11 @@ import type { Breeding, Sow, Task, VaccinationRecord } from './types'
 import {
   completableFromOf,
   isMissedBeforeFarrowing,
-  litterOf, sowLifecycleOf,
+  litterCareOf, sowLifecycleOf,
   isPenPrep,
   waitsForFarrowingDay,
 } from './vaccinationTimeline'
-import { flushingNotNeeded, isLitterCare, litterWeanedOn } from './litterCare'
+import { flushingNotNeeded, isFlushingPlan, isLitterCare } from './litterCare'
 
 /**
  * The Owner's own care work that isn't a task: a planned vaccine /
@@ -56,21 +56,21 @@ export function planWritable(
   record: VaccinationRecord,
   breedings: Breeding[],
   today: string,
-  records: VaccinationRecord[] = [],
+  // Kept so callers can pass every plan (no longer needed for the rule).
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _records: VaccinationRecord[] = [],
 ): boolean {
+  // Not needed any more (pregnancy lost, sow died, piglets sold…): history.
+  if (record.notNeededReason) return false
   const hers = breedings.filter((b) => b.sowId === record.sowId)
   const life = sowLifecycleOf(hers, today)
-  // Her last litter's care (hers and the piglets') stays open until weaning,
-  // even after she is bred again — not Flushing, and not once its Weaning is
-  // marked done (same rule as the server).
-  const litter = litterOf(hers, today)
-  if (
-    litter &&
-    litter.id === record.breedingId &&
-    !litterWeanedOn(litter.id, records) &&
-    isLitterCare(record, litter.farrowingDate)
-  ) {
-    return true
+  // Her last litter's care (hers and the piglets') stays open until Day 37,
+  // even once weaned or bred again — Flushing until she's bred again (same
+  // rule as the server).
+  const litter = litterCareOf(hers, today)
+  if (litter && litter.id === record.breedingId) {
+    if (isLitterCare(record, litter.farrowingDate)) return true
+    if (isFlushingPlan(record) && !hers.some((b) => !b.completed)) return true
   }
   return (
     (life.status === 'lactating' || (life.status === 'gestation' && record.type === 'sow')) &&
@@ -87,9 +87,11 @@ export function endedUntilWeaning(
   today: string,
   records: VaccinationRecord[] = [],
 ): boolean {
-  if (record.completed || !record.scheduledDate || flushingNotNeeded(record, breedings)) return false
+  if (record.completed || record.notNeededReason || !record.scheduledDate || flushingNotNeeded(record, breedings)) {
+    return false
+  }
   const hers = breedings.filter((b) => b.sowId === record.sowId)
-  const litter = litterOf(hers, today)
+  const litter = litterCareOf(hers, today)
   return Boolean(litter) && litter!.id === record.breedingId && !planWritable(record, breedings, today, records)
 }
 

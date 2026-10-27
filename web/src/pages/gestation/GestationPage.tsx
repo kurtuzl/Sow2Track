@@ -95,6 +95,10 @@ export function GestationPage() {
   // Opened from a caretaker's details: back reopens them on that task.
   const backToCaretaker = (location.state as { backToCaretaker?: BackToCaretaker } | null)?.backToCaretaker ?? null
   const navigate = useNavigate()
+  // "Sow died?" on a card: her Archive window, Died already picked (nursing:
+  // it asks about her piglets there too).
+  const archiveAsDied = (sowId: string) =>
+    navigate(`/sows/${sowId}`, { state: { openArchive: true, archiveReason: 'died' } })
   // One list at a time: In Gestation / Awaiting Check / Needs Rebreeding
   // (a heat check notification opens Awaiting Check).
   const [view, setView] = useState<GestationView>(() => {
@@ -990,6 +994,7 @@ export function GestationPage() {
                         busy={busyId === breeding.id}
                         onRecordWeaning={(input) => handleWean(breeding, input)}
                         onOpenCare={() => openCareFor(sow.id)}
+                        onSowDied={() => archiveAsDied(sow.id)}
                       />
                     ))}
                   </div>
@@ -1038,6 +1043,7 @@ export function GestationPage() {
                             }}
                             onRecordCheck={(input) => handleRecordCheck(breeding.id, input)}
                             onDeleteCheck={(id) => void handleDeleteCheck(id)}
+                            onSowDied={() => archiveAsDied(breeding.sowId)}
                           />
                         ))}
                       </div>
@@ -1165,6 +1171,7 @@ export function GestationPage() {
                           />
                         }
                         onLost={() => setLosing(breeding)}
+                        onSowDied={() => archiveAsDied(breeding.sowId)}
                       />
                     ))}
                   </div>

@@ -9,6 +9,7 @@ import '../../core/date_utils.dart';
 import '../../core/vaccination_timeline.dart';
 import '../../i18n/t.dart';
 import '../../models/vaccination_record.dart';
+import '../../core/not_needed.dart';
 import '../../state/auth_controller.dart';
 import '../../state/my_caretaker_controller.dart';
 import '../../state/my_home_controller.dart';
@@ -231,9 +232,12 @@ class VaxRecordCard extends StatefulWidget {
 class _VaxRecordCardState extends State<VaxRecordCard> {
   bool _open = false;
 
-  /// View only — or Flushing she no longer needs.
+  /// View only — or Flushing she no longer needs, or a plan not needed any
+  /// more (pregnancy lost, sow died…).
   bool get _readOnly =>
-      widget.readOnly || (widget.notNeeded && !widget.record.completed);
+      widget.readOnly ||
+      (widget.notNeeded && !widget.record.completed) ||
+      widget.record.isNotNeeded;
 
   @override
   Widget build(BuildContext context) {
@@ -253,7 +257,8 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
       awaitingFarrowing: widget.awaitingFarrowing,
       missed: widget.missed,
       ended: widget.ended && !widget.record.completed,
-      notNeeded: widget.notNeeded && !widget.record.completed,
+      notNeeded:
+          (widget.notNeeded || r.isNotNeeded) && !widget.record.completed,
     );
     String statusText = '';
     if (r.completed) {
@@ -285,7 +290,9 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
           accent = AppColors.neutral200;
           statusColor = AppColors.neutral500;
       }
-      statusText = context.t(status.labelKey, status.labelValues);
+      statusText = r.isNotNeeded
+          ? context.t(notNeededStatusKey(r.notNeededReason!))
+          : context.t(status.labelKey, status.labelValues);
     }
     final canDoEarly = status.canDoEarly;
 
@@ -298,7 +305,9 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
         if ((r.completedBy ?? '').isNotEmpty) r.completedBy!,
       ] else ...[
         statusText,
-        if (widget.showDate && (r.scheduledDate ?? '').isNotEmpty)
+        if (r.isNotNeeded && (r.scheduledDate ?? '').isNotEmpty)
+          context.t('vaxWasPlanned', {'date': formatDate(r.scheduledDate)})
+        else if (widget.showDate && (r.scheduledDate ?? '').isNotEmpty)
           formatDate(r.scheduledDate),
       ],
     ].join(' · ');

@@ -30,6 +30,7 @@ import '../../state/task_controller.dart';
 import '../../tasks/sheets/edit_task_sheet.dart';
 import 'delete_breeding_flow.dart';
 import 'previous_plan_sheet.dart';
+import 'sow_died_link.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import '../../breeding/widgets/breeding_form_parts.dart';
 import '../../shared/widgets/highlight_frame.dart';
@@ -37,9 +38,16 @@ import '../../shared/widgets/highlight_frame.dart';
 /// Figma `Home.tsx` "Awaiting Confirmation" card: pending → Confirm Pregnant /
 /// Unsuccessful; unsuccessful → Rebreed Sow (inline form).
 class AwaitingConfirmationCard extends StatefulWidget {
-  const AwaitingConfirmationCard({super.key, required this.breeding});
+  const AwaitingConfirmationCard({
+    super.key,
+    required this.breeding,
+    this.showSowDied = false,
+  });
 
   final Breeding breeding;
+
+  /// "Sow died?" under her buttons (the Owner's Sow in Gestation).
+  final bool showSowDied;
 
   @override
   State<AwaitingConfirmationCard> createState() =>
@@ -586,7 +594,10 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-            child: _isUnsuccessful
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+            _isUnsuccessful
                 ? _FullButton(
                     label: context.t('rebreedTitle', {'sow': b.sowNumber}),
                     icon: Lucide.refreshCw,
@@ -732,6 +743,9 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                       ),
                     ],
                   ),
+                if (widget.showSowDied) SowDiedLink(sowId: b.sowId),
+              ],
+            ),
           ),
         ],
       ),

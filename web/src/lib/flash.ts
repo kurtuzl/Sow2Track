@@ -60,21 +60,39 @@ function outline(el: HTMLElement, tag?: string): () => void {
   el.setAttribute('data-flash', 'on')
   let label: HTMLSpanElement | null = null
   let madeRelative = false
+  let place: (() => void) | null = null
   if (tag) {
-    if (getComputedStyle(el).position === 'static') {
-      el.classList.add('relative')
-      madeRelative = true
-    }
     label = document.createElement('span')
     label.className = TAG_CLASSES.join(' ')
     label.setAttribute('data-flash-tag', '')
     label.textContent = tag
-    el.appendChild(label)
+    const style = getComputedStyle(el)
+    // A card that hides what sticks out (overflow-hidden, for its top strip)
+    // would cut the tag off: put it next to the card instead, over its top
+    // edge, so it shows in full.
+    if ((style.overflowX !== 'visible' || style.overflowY !== 'visible') && el.parentElement) {
+      label.classList.remove('-top-2.5', 'right-3')
+      el.insertAdjacentElement('afterend', label)
+      const tagEl = label
+      place = () => {
+        tagEl.style.top = `${el.offsetTop - 10}px`
+        tagEl.style.left = `${el.offsetLeft + el.offsetWidth - tagEl.offsetWidth - 12}px`
+      }
+      place()
+      window.addEventListener('resize', place)
+    } else {
+      if (style.position === 'static') {
+        el.classList.add('relative')
+        madeRelative = true
+      }
+      el.appendChild(label)
+    }
   }
   return () => {
     el.classList.remove(...FLASH_CLASSES)
     el.removeAttribute('data-flash')
     if (madeRelative) el.classList.remove('relative')
+    if (place) window.removeEventListener('resize', place)
     label?.remove()
   }
 }

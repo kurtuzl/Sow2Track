@@ -115,6 +115,7 @@ class _FakeSowApi extends SowApi {
     bool clearPreviousGestationDays = false,
     bool? archived,
     String? archiveReason,
+    String? archiveNote,
     Object? assignedTo = _unset,
     String? idType,
     String? looks,

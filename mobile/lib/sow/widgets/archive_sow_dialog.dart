@@ -16,11 +16,18 @@ String archiveReasonKey(String reason) => switch (reason) {
   _ => 'archiveReasonOther',
 };
 
+/// What was picked: why she's leaving, and — for "Other" — why, typed.
+typedef ArchiveChoice = ({String reason, String? note});
+
 /// "Archive this sow?" with "Why is she leaving?" — Archive waits until a
-/// reason is picked. Returns the reason, or null when cancelled. [warning]:
-/// she's pregnant / waiting for her check (archiving ends it). Same as Web.
-Future<String?> showArchiveSowDialog(BuildContext context, {String? warning}) {
-  return showDialog<String>(
+/// reason is picked ("Other" also needs its reason written). Returns the
+/// choice, or null when cancelled. [warning]: she's pregnant / waiting for
+/// her check (archiving ends it). Same as Web.
+Future<ArchiveChoice?> showArchiveSowDialog(
+  BuildContext context, {
+  String? warning,
+}) {
+  return showDialog<ArchiveChoice>(
     context: context,
     animationStyle: dialogAnimation,
     builder: (_) => _ArchiveSowDialog(warning: warning),
@@ -38,6 +45,16 @@ class _ArchiveSowDialog extends StatefulWidget {
 
 class _ArchiveSowDialogState extends State<_ArchiveSowDialog> {
   String? _reason;
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  bool get _ready =>
+      _reason != null && (_reason != 'other' || _note.text.trim().isNotEmpty);
 
   @override
   Widget build(BuildContext context) {
@@ -153,6 +170,33 @@ class _ArchiveSowDialogState extends State<_ArchiveSowDialog> {
                         ),
                     ],
                   ),
+                  // Other: why she's leaving, in the farmer's words.
+                  if (_reason == 'other') ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      '${context.t('archiveOtherLabel')} *',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.neutral700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextField(
+                      key: const Key('archiveNote'),
+                      controller: _note,
+                      maxLength: 120,
+                      minLines: 2,
+                      maxLines: 3,
+                      autofocus: true,
+                      textCapitalization: TextCapitalization.sentences,
+                      decoration: InputDecoration(
+                        hintText: context.t('archiveOtherPlaceholder'),
+                        counterText: '',
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -174,9 +218,12 @@ class _ArchiveSowDialogState extends State<_ArchiveSowDialog> {
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.amber500,
                     ),
-                    onPressed: _reason == null
+                    onPressed: !_ready
                         ? null
-                        : () => Navigator.pop(context, _reason),
+                        : () => Navigator.pop(context, (
+                            reason: _reason!,
+                            note: _reason == 'other' ? _note.text.trim() : null,
+                          )),
                     child: Text(context.t('archive')),
                   ),
                 ),

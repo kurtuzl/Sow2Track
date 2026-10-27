@@ -87,6 +87,8 @@ export interface Sow {
   /** Why she left the farm — null when not archived, or archived before
    *  this was asked. */
   archiveReason?: ArchiveReason | null
+  /** Archived as "Other": why, in the farmer's words. */
+  archiveNote?: string | null
   /** A `Caretaker.id` this sow is assigned to, or null/absent when unassigned.
    *  Mirrors `Task.assignedTo`. Only an active caretaker may hold this. */
   assignedTo?: string | null
@@ -122,6 +124,8 @@ export interface SowUpdateInput {
   archived?: boolean
   /** With `archived: true` — why she's leaving. */
   archiveReason?: ArchiveReason
+  /** With archiveReason "other": why, typed (up to 120 letters). */
+  archiveNote?: string
   /** Pass a `Caretaker.id` to assign, or `null` to unassign. */
   assignedTo?: string | null
 }

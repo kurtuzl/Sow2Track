@@ -41,17 +41,32 @@ import 'widgets/archive_piglets_sheet.dart';
 
 /// Sow Details — Figma `pages/SowDetails.tsx`. Sow Information + Reproductive
 /// History, with Edit / Archive / Restore / Delete (Owner-only).
+/// Opens her page with Archive asked right away ("Sell or cull her" after
+/// Mark as lost). Pass as the route's `extra`.
+class OpenArchiveLaunch {
+  const OpenArchiveLaunch();
+}
+
 class SowDetailsScreen extends StatefulWidget {
-  const SowDetailsScreen({super.key, required this.sowId, this.initialSow});
+  const SowDetailsScreen({
+    super.key,
+    required this.sowId,
+    this.initialSow,
+    this.openArchive = false,
+  });
 
   final String sowId;
   final Sow? initialSow;
+
+  /// Ask Archive as soon as she's shown (once).
+  final bool openArchive;
 
   @override
   State<SowDetailsScreen> createState() => _SowDetailsScreenState();
 }
 
 class _SowDetailsScreenState extends State<SowDetailsScreen> {
+  bool _archiveAsked = false;
   late Future<List<Breeding>> _future;
   String? _farmId;
 
@@ -166,8 +181,9 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
       });
     }
     // "Why is she leaving?" — Archive waits for an answer.
-    final reason = await showArchiveSowDialog(context, warning: warning);
-    if (reason == null || !mounted) return;
+    final choice = await showArchiveSowDialog(context, warning: warning);
+    if (choice == null || !mounted) return;
+    final reason = choice.reason;
     // Nursing: what happened to her piglets — her litter ends first (today).
     final nursing = context
         .read<BreedingController>()
@@ -201,7 +217,11 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
         );
         if (!mounted) return;
       }
-      await context.read<SowController>().archiveSow(sow.id, reason: reason);
+      await context.read<SowController>().archiveSow(
+        sow.id,
+        reason: reason,
+        note: choice.note,
+      );
       if (!mounted) return;
       showSnack(context, context.tRead('sowArchivedToast', {'tag': sow.tagId}));
       context.go('/sow');
@@ -417,6 +437,13 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
 
           final history = snapshot.data ?? const <Breeding>[];
           final isOwner = context.watch<AuthController>().isOwner;
+          // "Sell or cull her": Archive, once, as soon as she's shown.
+          if (widget.openArchive && !_archiveAsked && isOwner && !sow.archived) {
+            _archiveAsked = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _archive(sow);
+            });
+          }
           final vax = context.watch<VaccinationController?>();
           final care = [
             for (final r in vax?.records ?? const <VaccinationRecord>[])
@@ -693,6 +720,10 @@ class _Header extends StatelessWidget {
                             : '') +
                         (sow.archiveReason != null
                             ? ' · ${context.t(archiveReasonKey(sow.archiveReason!))}'
+                            : '') +
+                        (sow.archiveReason == 'other' &&
+                                (sow.archiveNote ?? '').isNotEmpty
+                            ? ': ${sow.archiveNote}'
                             : ''),
                     style: const TextStyle(
                       fontSize: 14,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
 import { METHOD_KEYS, RESULT_KEYS, type PregnancyCheck } from '../../lib/pregnancyCheck'
 import { toast } from 'sonner'
@@ -45,6 +45,7 @@ import { useAuth } from '../../hooks/useAuth'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { ArchiveReason, Boar, Breeding, HealthAssessment, LitterTakenTo, Sow, VaccinationRecord } from '../../lib/types'
 import { ARCHIVE_REASONS, ARCHIVE_REASON_KEY } from '../../lib/archiveReason'
+import { REQUIRED_MARK } from '../../lib/formStyles'
 import { compareChronology } from '../../lib/cycles'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { IdTypeBadge } from '../../components/sows/IdentificationFields'
@@ -98,7 +99,13 @@ export function SowDetailsPage() {
   const [viewAssessmentsFor, setViewAssessmentsFor] = useState<Breeding | null>(
     null,
   )
-  const [showArchiveConfirm, setShowArchiveConfirm] = useState(false)
+  // Opened from "Sell or cull her" (after Mark as lost): Archive opens first.
+  const location = useLocation()
+  const [showArchiveConfirm, setShowArchiveConfirm] = useState(
+    Boolean((location.state as { openArchive?: boolean } | null)?.openArchive),
+  )
+  /** Archive → Other: why she's leaving, typed (required). */
+  const [archiveNote, setArchiveNote] = useState('')
   // Archiving while she's nursing: what happened to her piglets (her litter
   // ends with it). Sold / culled: "went with her" first.
   const [archivePiglets, setArchivePiglets] = useState<LitterTakenTo | 'died' | null>(null)
@@ -242,7 +249,11 @@ export function SowDetailsPage() {
           why: archiveReason === 'died' ? 'sow-died' : null,
         })
       }
-      await sowApi.update(sow.id, { archived: true, archiveReason })
+      await sowApi.update(sow.id, {
+        archived: true,
+        archiveReason,
+        ...(archiveReason === 'other' ? { archiveNote: archiveNote.trim() } : {}),
+      })
       toast.success(t('sowArchivedToast', { tag: sow.tagId }))
       navigate('/sows')
     } catch (error) {
@@ -482,6 +493,7 @@ export function SowDetailsPage() {
             {t('thisSowIsArchived')}
             {sow.archivedAt ? ` · ${formatDisplayDate(sow.archivedAt, language)}` : ''}
             {sow.archiveReason ? ` · ${t(ARCHIVE_REASON_KEY[sow.archiveReason])}` : ''}
+            {sow.archiveReason === 'other' && sow.archiveNote ? `: ${sow.archiveNote}` : ''}
           </p>
         </div>
       )}
@@ -1006,12 +1018,14 @@ export function SowDetailsPage() {
           busy={busy}
           confirmDisabled={
             !archiveReason ||
+            (archiveReason === 'other' && !archiveNote.trim()) ||
             (breedings.some((b) => b.completed && b.farrowingDate && !b.weanedOn) && !archivePiglets)
           }
           onCancel={() => {
             setShowArchiveConfirm(false)
             setArchiveReason(null)
             setArchivePiglets(null)
+            setArchiveNote('')
           }}
           onConfirm={handleArchive}
         >
@@ -1058,6 +1072,24 @@ export function SowDetailsPage() {
               </button>
             ))}
           </div>
+          {/* Other: why she's leaving, in the farmer's words (required). */}
+          {archiveReason === 'other' && (
+            <div className="mt-3">
+              <label htmlFor="archive-note" className={`mb-1.5 block text-sm font-medium text-neutral-700 ${REQUIRED_MARK}`}>
+                {t('archiveOtherLabel')}
+              </label>
+              <textarea
+                id="archive-note"
+                data-testid="archive-note"
+                rows={2}
+                maxLength={120}
+                value={archiveNote}
+                onChange={(e) => setArchiveNote(e.target.value)}
+                placeholder={t('archiveOtherPlaceholder')}
+                className="w-full resize-y rounded-xl border border-neutral-300 px-3 py-2.5 text-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+          )}
           {/* Nursing: what happened to her piglets — her litter ends too. */}
           {(() => {
             const nursing = breedings.find((b) => b.completed && b.farrowingDate && !b.weanedOn)

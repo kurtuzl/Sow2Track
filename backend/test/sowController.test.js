@@ -180,6 +180,7 @@ test("getSows — returns sows scoped to req.farmId, serialized to the API shape
       archived: false,
       archivedAt: null,
       archiveReason: null,
+      archiveNote: null,
       assignedTo: null,
       farmId: "farm-1",
       ownerId: "owner-1",

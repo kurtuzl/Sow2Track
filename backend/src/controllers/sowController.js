@@ -204,6 +204,8 @@ const serializeSow = (row) => ({
   // Why she left the farm (sold / culled / died / other) — null when not
   // archived, or archived before reasons were asked.
   archiveReason: row.archive_reason ?? null,
+  // Archived as "Other": why, in the farmer's words.
+  archiveNote: row.archive_note ?? null,
   assignedTo: row.assigned_to ?? null,
   farmId: row.farm_id,
   ownerId: row.owner_id,
@@ -521,6 +523,16 @@ const updateSow = async (req, res) => {
       }
       values.push(reason);
       setClauses.push(`archive_reason = $${values.length}`);
+      // "Other": why she's leaving, typed (required for Other on the apps).
+      let note = null;
+      if (reason === "other" && typeof body.archiveNote === "string" && body.archiveNote.trim()) {
+        note = body.archiveNote.trim();
+        if (note.length > 120) {
+          return res.status(400).json({ success: false, message: "Keep it to 120 letters or fewer." });
+        }
+      }
+      values.push(note);
+      setClauses.push(`archive_note = $${values.length}`);
       // She left the farm: off her caretaker's list. Restored, she comes
       // back unassigned (the Owner assigns her again if wanted).
       if (body.archived) setClauses.push("assigned_to = NULL");

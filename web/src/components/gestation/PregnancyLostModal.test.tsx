@@ -56,6 +56,21 @@ describe('PregnancyLostModal', () => {
     expect(screen.getByTestId('lost-reason-not-farrowed').textContent).toContain('From her due date')
   })
 
+  it('"didn\'t farrow" before about Day 125: a note that she may still farrow — saving still works', async () => {
+    // Due 2 days ago (Day 116): before Day 125 → the note.
+    const onSave = renderModal(breeding(-2))
+    fireEvent.click(screen.getByTestId('lost-reason-not-farrowed').querySelector('input')!)
+    expect(screen.getByTestId('lost-may-still-farrow').textContent).toMatch(/^Some sows farrow up to about 125 days after breeding \(around .+\)\. You can still save it\.$/)
+    fireEvent.click(screen.getByRole('button', { name: en.markPregnancyLost }))
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ reason: 'not-farrowed' })))
+  })
+
+  it('"didn\'t farrow" from Day 125: no note', () => {
+    renderModal(breeding(-12))
+    fireEvent.click(screen.getByTestId('lost-reason-not-farrowed').querySelector('input')!)
+    expect(screen.queryByTestId('lost-may-still-farrow')).toBeNull()
+  })
+
   it('"Other" needs a note, which is sent', async () => {
     const onSave = renderModal(breeding(50))
     fireEvent.click(screen.getByText(en.lostReasonOther))

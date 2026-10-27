@@ -6,6 +6,7 @@ import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../core/gestation.dart';
+import '../../core/vaccination_timeline.dart' show vaxAddDays;
 import '../../core/pregnancy_check.dart';
 import '../../pregnancy_check/assign_heat_check_sheet.dart';
 import '../../pregnancy_check/pregnancy_check_panel.dart';
@@ -254,6 +255,10 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
     return last.lostDate != null ? last : null;
   }
 
+  /// Lost because she came back into heat: she was in heat the day it was
+  /// noticed. Same as Web.
+  bool get _seenInHeat => _lost?.lostReason == 'returned-to-heat';
+
   /// Rebreed form in a bottom sheet (same as Web's modal) — the card never
   /// grows. The sheet returns the chosen date + boar; null on cancel.
   Future<void> _openRebreedSheet() async {
@@ -266,6 +271,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
         breeding: b,
         failedAttemptDate: _failedAttemptDate,
         lost: _lost != null,
+        seenInHeat: _seenInHeat,
       ),
     );
     if (result == null || !mounted) return;
@@ -313,6 +319,23 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
   }
 
   Widget _heatBox(BuildContext context) {
+    // Came back into heat: "In heat now" that day, then her next heat in
+    // about 3 weeks — not "too early" 18 days later. Same as Web.
+    if (_seenInHeat) {
+      final seen = _short(context, _failedAttemptDate);
+      final now = todayString().compareTo(_failedAttemptDate) <= 0;
+      return RebreedHeatBox(
+        phase: now ? ReturnToHeatPhase.window : ReturnToHeatPhase.before,
+        title: now
+            ? context.t('heatSeenNowTitle', {'date': seen})
+            : context.t('heatSeenTitle', {'date': seen}),
+        body: now
+            ? context.t('heatSeenNowBody')
+            : context.t('heatSeenNextBody', {
+                'date': _short(context, vaxAddDays(_failedAttemptDate, 21)),
+              }),
+      );
+    }
     final heat = returnToHeatStatus(_failedAttemptDate);
     final from = _short(context, heat.windowStart);
     final to = _short(context, heat.windowEnd);
@@ -804,6 +827,7 @@ class _RebreedForm extends StatelessWidget {
   const _RebreedForm({
     required this.breed,
     required this.lost,
+    this.seenInHeat = false,
     required this.boars,
     required this.currentBoarLabel,
     required this.selectedBoarId,
@@ -820,6 +844,9 @@ class _RebreedForm extends StatelessWidget {
 
   /// The pregnancy was lost (the heat days count from that day).
   final bool lost;
+
+  /// Lost because she came back into heat: in heat on [minDate] itself.
+  final bool seenInHeat;
   final List<Boar> boars;
 
   /// The previous attempt's boar — named in the "Same as before" option.
@@ -851,9 +878,13 @@ class _RebreedForm extends StatelessWidget {
     final gap = from == null || to == null
         ? null
         : calendarDaysBetween(from, to);
-    final early = gap != null && gap >= 0 && gap < returnToHeatMinDays;
+    final early =
+        !seenInHeat && gap != null && gap >= 0 && gap < returnToHeatMinDays;
     final inHeat =
-        gap != null && gap >= returnToHeatMinDays && gap <= returnToHeatMaxDays;
+        !seenInHeat &&
+        gap != null &&
+        gap >= returnToHeatMinDays &&
+        gap <= returnToHeatMaxDays;
     const label = TextStyle(
       fontSize: 13,
       fontWeight: FontWeight.w600,
@@ -869,8 +900,13 @@ class _RebreedForm extends StatelessWidget {
             const SizedBox(height: 12),
           ],
           BreedingInfoLine(
-            '${context.t(lost ? 'rebreedLostOn' : 'rebreedLastBredOn', {'date': short(minDate)})} '
-            '${context.t('rebreedHeatLine', {'from': short(heat.windowStart), 'to': short(heat.windowEnd)})}',
+            seenInHeat
+                ? context.t('rebreedSeenInHeat', {
+                    'date': short(minDate),
+                    'next': short(vaxAddDays(minDate, 21)),
+                  })
+                : '${context.t(lost ? 'rebreedLostOn' : 'rebreedLastBredOn', {'date': short(minDate)})} '
+                      '${context.t('rebreedHeatLine', {'from': short(heat.windowStart), 'to': short(heat.windowEnd)})}',
             key: const Key('rebreedHeatInfo'),
           ),
           const SizedBox(height: 14),
@@ -891,6 +927,12 @@ class _RebreedForm extends StatelessWidget {
           else if (inHeat)
             BreedingDateNote(
               context.t('rebreedInHeatDays'),
+              key: const Key('rebreedGap'),
+              tone: BreedingNoteTone.ok,
+            )
+          else if (seenInHeat && date == minDate)
+            BreedingDateNote(
+              context.t('rebreedSeenThatDay'),
               key: const Key('rebreedGap'),
               tone: BreedingNoteTone.ok,
             ),
@@ -932,16 +974,48 @@ class _RebreedForm extends StatelessWidget {
 
 /// Holds the rebreed form's state inside the bottom sheet; pops the chosen
 /// date + boar on Confirm Rebreed, or nothing on Cancel.
+/// "Rebreed her" from the question after Mark as lost: her Rebreed sheet,
+/// the same as the Rebreed button on her card. Same as Web.
+Future<void> openRebreedFor(BuildContext context, Breeding b) async {
+  final c = context.read<BreedingController>();
+  final okMessage = context.tRead('rebreedingRecordedAwaitingConfirmation');
+  final movedTag = context.tRead('flashMovedHere');
+  final last = b.breedingAttempts.isNotEmpty ? b.breedingAttempts.last : null;
+  final lost = last?.lostDate != null ? last : null;
+  final failed = lost?.lostDate ?? last?.date ?? b.breedingDate;
+  final result = await showAppBottomSheet<({String date, String? boarId})>(
+    context,
+    title: context.tRead('rebreedTitle', {'sow': b.sowNumber}),
+    child: _RebreedSheet(
+      breeding: b,
+      failedAttemptDate: failed,
+      lost: lost != null,
+      seenInHeat: lost?.lostReason == 'returned-to-heat',
+    ),
+  );
+  if (result == null || !context.mounted) return;
+  try {
+    await c.rebreed(b.id, breedingDate: result.date, boarId: result.boarId);
+    if (!context.mounted) return;
+    showSnack(context, okMessage);
+    JustDone.mark([JustDone.sow(b.sowId)], movedTag);
+  } catch (error) {
+    if (context.mounted) showSnack(context, describeError(error), isError: true);
+  }
+}
+
 class _RebreedSheet extends StatefulWidget {
   const _RebreedSheet({
     required this.breeding,
     required this.failedAttemptDate,
     required this.lost,
+    this.seenInHeat = false,
   });
 
   final Breeding breeding;
   final String failedAttemptDate;
   final bool lost;
+  final bool seenInHeat;
 
   @override
   State<_RebreedSheet> createState() => _RebreedSheetState();
@@ -958,6 +1032,7 @@ class _RebreedSheetState extends State<_RebreedSheet> {
     return _RebreedForm(
       breed: widget.breeding.breed,
       lost: widget.lost,
+      seenInHeat: widget.seenInHeat,
       boars: boars.activeBoars,
       currentBoarLabel: boarId.isEmpty ? null : boars.labelFor(boarId),
       selectedBoarId: _boarId,

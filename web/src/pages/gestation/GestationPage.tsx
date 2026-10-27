@@ -17,6 +17,7 @@ import { sowLifecycleOf } from '../../lib/vaccinationTimeline'
 import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
 import { UsePreviousPlanModal } from '../../components/gestation/UsePreviousPlanModal'
 import { PregnancyLostModal } from '../../components/gestation/PregnancyLostModal'
+import { RebreedAskDialog } from '../../components/gestation/RebreedAskDialog'
 import { breedingApi, type LitterEndInput, type NotPregnantReason, type RebreedInput } from '../../lib/api/breedings'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
 import { heatAfterLitter } from '../../lib/litterEnd'
@@ -145,6 +146,11 @@ export function GestationPage() {
     flash(sowCard(sowId), t(tag))
   }
 
+  // Right after Mark as lost: rebreed her now, not yet, or sell / cull her.
+  const [askAfterLost, setAskAfterLost] = useState<{ breedingId: string; sowId: string; sowTag: string; inHeat: boolean } | null>(null)
+  // "Rebreed her": her card in Needs Rebreeding opens its Rebreed window.
+  const [rebreedNow, setRebreedNow] = useState<string | null>(null)
+
   async function handleLost(input: { lostDate: string; reason: LostReason; note?: string }): Promise<boolean> {
     if (!losing) return false
     try {
@@ -152,7 +158,12 @@ export function GestationPage() {
       setBreedings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
       toast.success(t('pregnancyLostToast', { sow: losing.sowNumber }))
       setLosing(null)
-      showHer(updated.sowId, 'rebreed', 'flashMovedHere')
+      setAskAfterLost({
+        breedingId: updated.id,
+        sowId: updated.sowId,
+        sowTag: losing.sowNumber,
+        inHeat: input.reason === 'returned-to-heat',
+      })
       // Her open plans for it are gone.
       loadVaccinationRecords()
       void loadPreviousPlans()
@@ -1005,6 +1016,8 @@ export function GestationPage() {
                           <PendingBreedingCard
                             caretakerName={null}
                             key={breeding.id}
+                            openRebreed={rebreedNow === breeding.id}
+                            onRebreedOpened={() => setRebreedNow(null)}
                             breeding={breeding}
                             busy={busyId === breeding.id}
                             onConfirm={() => handleConfirm(breeding.id)}
@@ -1189,6 +1202,26 @@ export function GestationPage() {
       )}
 
       {losing && <PregnancyLostModal breeding={losing} onClose={() => setLosing(null)} onSave={handleLost} />}
+      {askAfterLost && (
+        <RebreedAskDialog
+          sowTag={askAfterLost.sowTag}
+          inHeat={askAfterLost.inHeat}
+          onRebreed={() => {
+            setRebreedNow(askAfterLost.breedingId)
+            showHer(askAfterLost.sowId, 'rebreed', 'flashMovedHere')
+            setAskAfterLost(null)
+          }}
+          onNotYet={() => {
+            showHer(askAfterLost.sowId, 'rebreed', 'flashMovedHere')
+            setAskAfterLost(null)
+          }}
+          onCull={() => {
+            const sowId = askAfterLost.sowId
+            setAskAfterLost(null)
+            navigate(`/sows/${sowId}`, { state: { openArchive: true } })
+          }}
+        />
+      )}
 
       {previousPlanFor && (
         <UsePreviousPlanModal

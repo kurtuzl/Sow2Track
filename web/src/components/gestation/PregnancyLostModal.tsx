@@ -1,11 +1,12 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Modal, ModalFooter } from '../ui/Modal'
 import { DateField } from '../ui/DateField'
 import { useLanguage } from '../../hooks/useLanguage'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
 import { LOST_REASON_KEYS } from '../../lib/gestation'
 import type { Breeding, LostReason } from '../../lib/types'
-import { FieldError, StillNeeded } from '../ui/FormNotes'
+import { FieldError, FieldNote, StillNeeded } from '../ui/FormNotes'
+import { addDaysToDate } from '../../lib/vaccinationTimeline'
 import { REQUIRED_MARK } from '../../lib/formStyles'
 import { useFormCheck } from '../../hooks/useFormCheck'
 
@@ -37,6 +38,10 @@ export function PregnancyLostModal({
   const beforeDue = Boolean(lostDate) && lostDate < breeding.expectedFarrowingDate
   const noteMissing = reason === 'other' && !note.trim()
   const notFarrowedEarly = reason === 'not-farrowed' && beforeDue
+  // Gestation can run up to about 125 days (her due date is Day 114): before
+  // that, a note — never a block.
+  const latestFarrowing = addDaysToDate(breeding.expectedFarrowingDate, 11)
+  const mayStillFarrow = reason === 'not-farrowed' && !beforeDue && Boolean(lostDate) && lostDate < latestFarrowing
   // What needs fixing — red on its field once Save is pressed.
   const check = useFormCheck()
   const problems = {
@@ -75,8 +80,8 @@ export function PregnancyLostModal({
             {CHOICES.map((value) => {
               const disabled = value === 'not-farrowed' && beforeDue
               return (
+                <Fragment key={value}>
                 <label
-                  key={value}
                   data-testid={`lost-reason-${value}`}
                   className={`flex items-start gap-3 rounded-xl border px-3 py-2.5 text-sm ${
                     disabled
@@ -105,6 +110,14 @@ export function PregnancyLostModal({
                     )}
                   </span>
                 </label>
+                {value === 'not-farrowed' && mayStillFarrow && (
+                  <FieldNote tone="warn" testId="lost-may-still-farrow">
+                    {t('lostNotFarrowedLateNote', {
+                      date: formatDisplayDate(latestFarrowing, language).replace(/,? \d{4}$/, ''),
+                    })}
+                  </FieldNote>
+                )}
+                </Fragment>
               )
             })}
           </div>

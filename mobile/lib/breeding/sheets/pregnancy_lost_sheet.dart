@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../core/gestation.dart';
+import '../../core/vaccination_timeline.dart' show vaxAddDays;
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
@@ -15,17 +17,44 @@ import '../../state/breeding_controller.dart';
 import '../../state/vaccination_controller.dart';
 import '../../shared/widgets/highlight_frame.dart';
 import '../../shared/widgets/form_notes.dart';
+import '../../home/widgets/awaiting_confirmation_card.dart' show openRebreedFor;
+import '../../sow/sow_details_screen.dart' show OpenArchiveLaunch;
+import 'rebreed_ask_dialog.dart';
 
 /// "Pregnancy lost?" on a confirmed card — she came back into heat or
 /// aborted before farrowing (`POST /api/breedings/:id/lost`). Kept as a
-/// failed breeding (she moves to Needs Rebreeding), never deleted. Same as
-/// Web's PregnancyLostModal.
-Future<void> openPregnancyLostSheet(BuildContext context, Breeding breeding) {
-  return showAppBottomSheet<void>(
+/// failed breeding (she moves to Needs Rebreeding), never deleted. Then it
+/// asks: rebreed her now, not yet, or sell / cull her. Same as Web's
+/// PregnancyLostModal + RebreedAskDialog.
+Future<void> openPregnancyLostSheet(
+  BuildContext context,
+  Breeding breeding,
+) async {
+  // Taken now: her gestation card (this context) leaves its list on save.
+  final root = Navigator.of(context, rootNavigator: true).context;
+  final router = GoRouter.maybeOf(context);
+  final reason = await showAppBottomSheet<String>(
     context,
     title: context.tRead('pregnancyLostTitle', {'sow': breeding.sowNumber}),
     child: _PregnancyLostForm(breeding: breeding),
   );
+  if (reason == null || !root.mounted) return;
+  final choice = await showRebreedAskDialog(
+    root,
+    sowTag: breeding.sowNumber,
+    inHeat: reason == 'returned-to-heat',
+  );
+  if (!root.mounted) return;
+  if (choice == 'rebreed') {
+    final updated = root
+        .read<BreedingController>()
+        .breedings
+        .where((b) => b.id == breeding.id)
+        .firstOrNull;
+    if (updated != null) await openRebreedFor(root, updated);
+  } else if (choice == 'cull') {
+    router?.push('/sow/${breeding.sowId}', extra: const OpenArchiveLaunch());
+  }
 }
 
 // How a confirmed pregnancy is found to have failed (RRL [30]); "Other"
@@ -66,6 +95,16 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
   /// "Didn't farrow by her due date" — only from her due date.
   bool get _beforeDue =>
       _lostDate.compareTo(widget.breeding.expectedFarrowingDate) < 0;
+
+  /// Gestation can run up to about 125 days (her due date is Day 114).
+  String get _latestFarrowing =>
+      vaxAddDays(widget.breeding.expectedFarrowingDate, 11);
+
+  /// "Didn't farrow" before about Day 125: a note, never a block. Same as Web.
+  bool get _mayStillFarrow =>
+      _reason == 'not-farrowed' &&
+      !_beforeDue &&
+      _lostDate.compareTo(_latestFarrowing) < 0;
   bool get _blocked =>
       (_reason == 'other' && _note.text.trim().isEmpty) ||
       (_reason == 'not-farrowed' && _beforeDue);
@@ -92,7 +131,8 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
         await vax.loadPreviousPlans();
       }
       if (!mounted) return;
-      Navigator.of(context).pop();
+      // The reason goes back, for the question that follows.
+      Navigator.of(context).pop(reason);
       showSnack(
         context,
         context.tRead('pregnancyLostToast', {'sow': widget.breeding.sowNumber}),
@@ -162,6 +202,16 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
                           ),
                         )
                       : null,
+                ),
+              if (_mayStillFarrow)
+                FieldNote(
+                  key: const Key('lostMayStillFarrow'),
+                  tone: NoteTone.warn,
+                  text: context.t('lostNotFarrowedLateNote', {
+                    'date': context
+                        .fmtDate(_latestFarrowing)
+                        .replaceFirst(RegExp(r',? \d{4}$'), ''),
+                  }),
                 ),
             ],
           ),

@@ -18,6 +18,7 @@ class Sow {
     this.assignedTo,
     this.archivedAt,
     this.archiveReason,
+    this.archiveNote,
     this.createdAt,
     this.assignmentStatus,
     this.assignedToName,
@@ -62,6 +63,9 @@ class Sow {
   /// Why she left the farm: sold / culled / died / other — null when not
   /// archived, or archived before this was asked.
   final String? archiveReason;
+
+  /// Archived as "Other": why, in the farmer's words. Same as Web.
+  final String? archiveNote;
   final DateTime? createdAt;
 
   /// Phase 4 (Caretaker Access redesign) — present only on responses from the
@@ -104,6 +108,7 @@ class Sow {
         assignedTo: json['assignedTo'] as String?,
         archivedAt: _parseDate(json['archivedAt']),
         archiveReason: json['archiveReason'] as String?,
+        archiveNote: json['archiveNote'] as String?,
         createdAt: _parseDate(json['createdAt']),
         assignmentStatus: json['assignmentStatus'] as String?,
         assignedToName: json['assignedToName'] as String?,

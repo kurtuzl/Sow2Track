@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import {
   Calendar,
   CheckCircle2,
@@ -23,6 +23,7 @@ import type { Boar, Breeding } from '../../lib/types'
 import type { NotPregnantReason, RebreedInput } from '../../lib/api/breedings'
 import { PregnancyCheckPanel } from './PregnancyCheckPanel'
 import { LOST_REASON_KEYS, confirmFromDate } from '../../lib/gestation'
+import { addDaysToDate } from '../../lib/vaccinationTimeline'
 import {
   attemptChecks,
   checkStatusOf,
@@ -64,6 +65,10 @@ interface PendingBreedingCardProps {
   caretakerSlot?: ReactNode
   /** Her active caretaker's name — "Give to Kurtaker" (null: none). */
   caretakerName?: string | null
+  /** Open her Rebreed window right away ("Rebreed her" after Mark as lost). */
+  openRebreed?: boolean
+  /** Called once that window was opened, so it isn't opened again. */
+  onRebreedOpened?: () => void
 }
 
 // "Awaiting Confirmation" card from the Figma Make "Sow in Gestation" page:
@@ -88,6 +93,8 @@ export function PendingBreedingCard({
   reminderHour,
   caretakerSlot,
   caretakerName = null,
+  openRebreed = false,
+  onRebreedOpened,
 }: PendingBreedingCardProps) {
   const { t, language } = useLanguage()
   const isUnsuccessful = breeding.pregnancyStatus === 'unsuccessful'
@@ -103,7 +110,12 @@ export function PendingBreedingCard({
   const failedAttemptDate = lost?.lostDate ?? lastAttempt?.date ?? breeding.breedingDate
   const boarSelectId = useId()
 
-  const [rebreeding, setRebreeding] = useState(false)
+  const [rebreeding, setRebreeding] = useState(isUnsuccessful && openRebreed)
+  useEffect(() => {
+    if (isUnsuccessful && openRebreed) onRebreedOpened?.()
+    // Only when the card first shows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   // "Are you sure?" before Confirm Pregnant / Not pregnant.
   const [confirming, setConfirming] = useState(false)
   const [markingNotPregnant, setMarkingNotPregnant] = useState(false)
@@ -146,9 +158,14 @@ export function PendingBreedingCard({
   // Two different values: days elapsed since the failed attempt as of TODAY
   // (the indicator), and the gap to the SELECTED rebreeding date (below).
   const heat = returnToHeatStatus(failedAttemptDate, today)
+  // Lost because she came back into heat: she was in heat the day it was
+  // noticed — no "too early" from then; her next heat is ~3 weeks later.
+  const seenInHeat = lost?.lostReason === 'returned-to-heat'
+  const nextHeat = addDaysToDate(failedAttemptDate, 21)
   const rebreedGap = rebreedDate ? daysBetweenDates(failedAttemptDate, rebreedDate) : null
-  const earlyRebreed = rebreedGap !== null && rebreedGap >= 0 && rebreedGap < RETURN_TO_HEAT_MIN_DAYS
-  const inHeatDays = rebreedGap !== null && rebreedGap >= RETURN_TO_HEAT_MIN_DAYS && rebreedGap <= RETURN_TO_HEAT_MAX_DAYS
+  const earlyRebreed = !seenInHeat && rebreedGap !== null && rebreedGap >= 0 && rebreedGap < RETURN_TO_HEAT_MIN_DAYS
+  const inHeatDays =
+    !seenInHeat && rebreedGap !== null && rebreedGap >= RETURN_TO_HEAT_MIN_DAYS && rebreedGap <= RETURN_TO_HEAT_MAX_DAYS
   const heatDaysToGo = daysBetweenDates(today, heat.windowStart)
   /** "Nov 13" — a date without its year. */
   const shortDate = (iso: string) => formatReadableDate(iso, language).replace(/,? \d{4}$/, '')
@@ -280,7 +297,22 @@ export function PendingBreedingCard({
             {!(showChecks && onRecordCheck) && (
               <>
             <div>
-            {isUnsuccessful && (
+            {isUnsuccessful && seenInHeat && (
+              <RebreedHeatBox
+                phase={today <= failedAttemptDate ? 'window' : 'before'}
+                title={
+                  today <= failedAttemptDate
+                    ? t('heatSeenNowTitle', { date: shortDate(failedAttemptDate) })
+                    : t('heatSeenTitle', { date: shortDate(failedAttemptDate) })
+                }
+                body={
+                  today <= failedAttemptDate
+                    ? t('heatSeenNowBody')
+                    : t('heatSeenNextBody', { date: shortDate(nextHeat) })
+                }
+              />
+            )}
+            {isUnsuccessful && !seenInHeat && (
               <RebreedHeatBox
                 phase={heat.phase}
                 title={
@@ -477,7 +509,11 @@ export function PendingBreedingCard({
             {/* Her heat days — guidance only, it never blocks the date. */}
             <BreedingInfoLine
               testId="rebreed-heat-info"
-              text={`${t(lost ? 'rebreedLostOn' : 'rebreedLastBredOn', { date: shortDate(failedAttemptDate) })} ${t('rebreedHeatLine', { from: shortDate(heat.windowStart), to: shortDate(heat.windowEnd) })}`}
+              text={
+                seenInHeat
+                  ? t('rebreedSeenInHeat', { date: shortDate(failedAttemptDate), next: shortDate(nextHeat) })
+                  : `${t(lost ? 'rebreedLostOn' : 'rebreedLastBredOn', { date: shortDate(failedAttemptDate) })} ${t('rebreedHeatLine', { from: shortDate(heat.windowStart), to: shortDate(heat.windowEnd) })}`
+              }
             />
             <div>
               <DateField
@@ -496,6 +532,8 @@ export function PendingBreedingCard({
                 />
               ) : inHeatDays ? (
                 <BreedingDateNote testId="rebreed-gap" tone="ok" text={t('rebreedInHeatDays')} />
+              ) : seenInHeat && rebreedDate === failedAttemptDate ? (
+                <BreedingDateNote testId="rebreed-gap" tone="ok" text={t('rebreedSeenThatDay')} />
               ) : null}
             </div>
             <div>

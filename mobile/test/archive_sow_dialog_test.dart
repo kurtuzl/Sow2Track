@@ -19,8 +19,8 @@ Widget _app(Widget home) => ChangeNotifierProvider<AuthController>.value(
 void main() {
   setUpAll(setUpFirebaseAuthTestMocks);
 
-  Future<String?> open(WidgetTester tester, {String? warning}) async {
-    String? result = 'untouched';
+  Future<ArchiveChoice?> open(WidgetTester tester, {String? warning}) async {
+    ArchiveChoice? result = (reason: 'untouched', note: null);
     await tester.pumpWidget(
       _app(
         Builder(
@@ -42,7 +42,7 @@ void main() {
   }
 
   testWidgets('Archive waits for a reason, then returns it', (tester) async {
-    String? result;
+    ArchiveChoice? result;
     await tester.pumpWidget(
       _app(
         Builder(
@@ -80,7 +80,36 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('archiveConfirm')));
     await tester.pumpAndSettle();
-    expect(result, 'died');
+    expect(result?.reason, 'died');
+    expect(result?.note, isNull);
+  });
+
+  testWidgets('Other: Archive waits for why she is leaving, typed — and returns it', (tester) async {
+    ArchiveChoice? result;
+    await tester.pumpWidget(
+      _app(
+        Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async => result = await showArchiveSowDialog(context),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('archiveReason-other')));
+    await tester.pumpAndSettle();
+    final archive = find.byKey(const Key('archiveConfirm'));
+    expect(tester.widget<ElevatedButton>(archive).onPressed, isNull);
+    await tester.enterText(find.byKey(const Key('archiveNote')), '  Given to a relative ');
+    await tester.pumpAndSettle();
+    await tester.tap(archive);
+    await tester.pumpAndSettle();
+    expect(result?.reason, 'other');
+    expect(result?.note, 'Given to a relative');
   });
 
   testWidgets('fits a 360 dp phone; Cancel returns nothing', (tester) async {

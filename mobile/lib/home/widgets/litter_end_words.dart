@@ -48,10 +48,11 @@ const litterDiedWhy = [
   ('other', 'litterDiedWhyOther'),
 ];
 
-/// Gone early: what happened — one each; "Other" is typed (same as Web).
+/// Gone early: what happened — one each; "Other" is typed (e.g. given to
+/// another sow). Older records may still say "to-sow" (shown, not offered).
+/// Same as Web.
 const litterGoneWhy = [
   ('sold', 'litterGoneSold'),
-  ('to-sow', 'litterGoneToSow'),
   ('bottle', 'litterGoneBottle'),
   ('other', 'litterDiedWhyOther'),
 ];

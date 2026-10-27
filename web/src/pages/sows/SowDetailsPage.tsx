@@ -1099,7 +1099,6 @@ export function SowDetailsPage() {
                 ? [{ value: 'with-her' as const, key: 'litterTakenWithHer' as const }]
                 : []),
               { value: 'bottle', key: 'litterTakenBottle' },
-              { value: 'sow', key: 'litterTakenSow' },
               { value: 'farm', key: 'litterTakenFarm' },
               { value: 'died', key: 'litterEndDied' },
             ]

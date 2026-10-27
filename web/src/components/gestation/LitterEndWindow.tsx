@@ -227,7 +227,7 @@ export function LitterEndWindow({
               t(reason === 'died' ? 'litterWhyLabel' : 'litterGoneNoteLabel'),
               true,
               <>
-                <div className={`grid gap-1.5 ${reason === 'died' ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                <div className="grid grid-cols-3 gap-1.5">
                   {(reason === 'died' ? LITTER_DIED_WHY : LITTER_GONE_WHY).map(({ value, key }) => {
                     const on = why === value
                     return (

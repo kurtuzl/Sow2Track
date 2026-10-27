@@ -17,7 +17,6 @@ const {
 const AFTER_KEYS = VAX_SOW_COLS.filter((c) => c.offset > 0).map((c) => c.key);
 const { LOST_REASONS, LOST_NOTE_MAX, endPregnancy } = require("../utils/pregnancyLoss");
 const {
-  OPEN_PLAN_SQL,
   PIGLET_REASONS,
   markNotNeeded,
   restoreNotNeeded,
@@ -2052,19 +2051,6 @@ const reopenLitter = async (client, current) => {
   await restoreNotNeeded(client, { breedingId: current.id, reasons: PIGLET_REASONS.filter((r) => r !== "no-piglets"), type: "piglet" });
 };
 
-/** The sow nurses her own litter now, with piglet plans still to do — they
- *  cover piglets given to her. */
-const nursesOwnLitter = async (exec, sowId) => {
-  const { rows } = await exec.query(
-    `SELECT 1 FROM breedings b
-     JOIN vaccination_records v ON v.breeding_id = b.id AND v.type = 'piglet' AND ${OPEN_PLAN_SQL("v")}
-     WHERE b.sow_id = $1 AND b.completed AND b.farrowing_date IS NOT NULL AND b.weaned_on IS NULL
-     LIMIT 1`,
-    [sowId]
-  );
-  return rows.length > 0;
-};
-
 /** Bred again since her farrowing: her litter record can't change anymore. */
 const bredSinceFarrowing = async (current) => {
   const { rows } = await pool.query(
@@ -2273,13 +2259,8 @@ const saveLitterEnd = async (req, res, caretaker = null) => {
         );
       }
       // Her piglets' plans: kept while they're still on the farm (weaned,
-      // bottle-fed, with a sow that has no litter of her own); else not needed.
-      const pigletReason = pigletReasonForLitterEnd({
-        reason,
-        why,
-        takenTo,
-        fosterHasLitter: takenSowId ? await nursesOwnLitter(client, takenSowId) : false,
-      });
+      // bottle-fed); else not needed.
+      const pigletReason = pigletReasonForLitterEnd({ reason, why, takenTo });
       if (pigletReason) await markNotNeeded(client, { breedingId: current.id, reason: pigletReason, type: "piglet" });
       return updated[0];
     });

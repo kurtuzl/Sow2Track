@@ -54,10 +54,10 @@ export const LITTER_DIED_WHY: { value: LitterEndWhy; key: TranslationKey }[] = [
   { value: 'other', key: 'litterDiedWhyOther' },
 ]
 
-/** Gone early: what happened — one each; "Other" is typed. */
+/** Gone early: what happened — one each; "Other" is typed (e.g. given to
+ *  another sow). Older records may still say "to-sow" (shown, not offered). */
 export const LITTER_GONE_WHY: { value: LitterEndWhy; key: TranslationKey }[] = [
   { value: 'sold', key: 'litterGoneSold' },
-  { value: 'to-sow', key: 'litterGoneToSow' },
   { value: 'bottle', key: 'litterGoneBottle' },
   { value: 'other', key: 'litterDiedWhyOther' },
 ]

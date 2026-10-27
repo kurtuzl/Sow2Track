@@ -296,10 +296,10 @@ class _LitterEndFormState extends State<_LitterEndForm> {
             optional: true,
           ),
           const SizedBox(height: 8),
-          // All died: 3 per row; gone early: 2 per row. Same as Web.
+          // 3 per row. Same as Web.
           for (final (r, row) in _rows(
             _reason == 'died' ? litterDiedWhy : litterGoneWhy,
-            _reason == 'died' ? 3 : 2,
+            3,
           ).indexed) ...[
             if (r > 0) const SizedBox(height: 6),
             Row(

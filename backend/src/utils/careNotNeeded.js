@@ -56,16 +56,14 @@ const restoreNotNeeded = async (exec, { breedingId, reasons, type = null }) => {
 
 /**
  * Her litter ended: are her piglets' plans still needed? Kept while the
- * piglets are still on the farm (weaned, bottle-fed, with another sow that
- * has no litter of her own); else why not. `fosterHasLitter`: the sow they
- * went to is nursing her own litter, whose plans cover them.
+ * piglets are still on the farm (weaned, bottle-fed — or, on older records,
+ * given to another sow); else why not.
  */
-const pigletReasonForLitterEnd = ({ reason, why = null, takenTo = null, fosterHasLitter = false }) => {
+const pigletReasonForLitterEnd = ({ reason, why = null, takenTo = null }) => {
   if (reason === "weaned") return null;
   if (reason === "died") return "piglets-died";
   const to = reason === "gone" ? why : takenTo;
-  if (to === "bottle") return null;
-  if (to === "to-sow" || to === "sow") return fosterHasLitter ? "foster-litter" : null;
+  if (to === "bottle" || to === "to-sow" || to === "sow") return null;
   if (to === "sold") return "piglets-sold";
   return "piglets-gone";
 };

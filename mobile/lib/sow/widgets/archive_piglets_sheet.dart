@@ -8,7 +8,7 @@ import 'archive_sow_dialog.dart' show archiveReasonKey;
 
 /// Archiving a sow who is nursing: "What happened to her piglets?" — her
 /// litter ends with it. Sold / culled: "Went with her" is picked first.
-/// Returns 'with-her' / 'bottle' / 'sow' / 'farm' / 'died', or null when
+/// Returns 'with-her' / 'bottle' / 'farm' / 'died', or null when
 /// cancelled. Same as Web's archive dialog.
 Future<String?> showArchivePigletsSheet(
   BuildContext context, {
@@ -46,7 +46,6 @@ class _ArchivePigletsState extends State<_ArchivePiglets> {
     final options = [
       if (_leaving) ('with-her', 'litterTakenWithHer'),
       ('bottle', 'litterTakenBottle'),
-      ('sow', 'litterTakenSow'),
       ('farm', 'litterTakenFarm'),
       ('died', 'litterEndDied'),
     ];

@@ -107,7 +107,9 @@ void main() {
   testWidgets('Gone early → Other opens a box; its text is returned', (tester) async {
     final results = await _open(tester, 1);
     await _tap(tester, 'afterFarrowingReason-gone');
-    expect(find.text('Given to another sow'), findsOneWidget);
+    // Sold · Fed by bottle · Other — no "Given to another sow" (type it in Other).
+    expect(find.text('Given to another sow'), findsNothing);
+    expect(find.byKey(const Key('litterGoneWhy-bottle')), findsOneWidget);
     expect(find.byKey(const Key('litterGoneNote')), findsNothing);
     await _tap(tester, 'litterGoneWhy-other');
     await tester.enterText(

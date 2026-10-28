@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType, type SVGProps } from 'react'
-import { Bell, Calendar, CheckSquare, ClipboardCheck, PiggyBank, Syringe, User, UserCheck, Users, X, Zap } from 'lucide-react'
+import { Bell, Calendar, CheckSquare, ClipboardCheck, Hand, PiggyBank, Syringe, User, UserCheck, Users, X, Zap } from 'lucide-react'
 import { HealthIcon } from '../icons/HealthIcon'
 import { FarmIcon } from '../icons/FarmIcon'
 import { BrandMark } from '../BrandMark'
@@ -92,6 +92,7 @@ const ROLE_GROUPS: { label: TranslationKey; dot: string; rows: { what: Translati
     dot: 'bg-blue-500',
     rows: [
       { what: 'aboutRoleFarrowing', caretaker: 'given' },
+      { what: 'aboutRoleWeaning', caretaker: 'given' },
       { what: 'aboutRoleCareGiven', caretaker: 'given' },
       { what: 'aboutRoleTasks', caretaker: 'given' },
     ],
@@ -114,6 +115,7 @@ const CARETAKER_WHEN: { icon: Icon; when: TranslationKey; doIt: TranslationKey; 
   { icon: HealthIcon, when: 'aboutCtHealthWhen', doIt: 'aboutCtHealthDo', anyone: true },
   { icon: Syringe, when: 'aboutCtCareWhen', doIt: 'aboutCtCareDo', anyone: false },
   { icon: FarmIcon, when: 'aboutCtFarrowWhen', doIt: 'aboutCtFarrowDo', anyone: false },
+  { icon: Hand, when: 'aboutCtWeanWhen', doIt: 'aboutCtWeanDo', anyone: false },
   { icon: CheckSquare, when: 'aboutCtTaskWhen', doIt: 'aboutCtTaskDo', anyone: false },
 ]
 

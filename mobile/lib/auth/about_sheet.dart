@@ -726,6 +726,7 @@ class _RolesTable extends StatelessWidget {
           row(context.t('aboutRoleChecks'), _Can.yes),
           head(context.t('aboutRolesGiven'), AppColors.blue500),
           row(context.t('aboutRoleFarrowing'), _Can.given),
+          row(context.t('aboutRoleWeaning'), _Can.given),
           row(context.t('aboutRoleCareGiven'), _Can.given),
           row(context.t('aboutRoleTasks'), _Can.given),
           head(context.t('aboutRolesOwner'), AppColors.neutral400),
@@ -1272,6 +1273,12 @@ class _CaretakerHowTo extends StatelessWidget {
                 _icon(pigGlyph(PigIconKind.sowWithPiglet)),
                 context.t('aboutCtFarrowWhen'),
                 context.t('aboutCtFarrowDo'),
+                false,
+              ),
+              row(
+                _icon(Lucide.hand),
+                context.t('aboutCtWeanWhen'),
+                context.t('aboutCtWeanDo'),
                 false,
               ),
               row(

@@ -100,8 +100,7 @@ export function GestationPage() {
   const navigate = useNavigate()
   // "Sow died?" on a card: her Archive window, Died already picked (nursing:
   // it asks about her piglets there too).
-  const archiveAsDied = (sowId: string) =>
-    navigate(`/sows/${sowId}`, { state: { openArchive: true, archiveReason: 'died' } })
+  const archiveAsDied = (sowId: string) => toSowPage(sowId, { openArchive: true, archiveReason: 'died' })
   // One list at a time: In Gestation / Awaiting Check / Needs Rebreeding
   // (a heat check notification opens Awaiting Check).
   const [view, setView] = useState<GestationView>(() => {
@@ -473,6 +472,14 @@ export function GestationPage() {
   const shownAwaiting = (shownView === 'rebreed' ? needsRebreeding : awaitingCheck).filter(
     (b) => (!heatTask || shownView !== 'awaiting' || b.sowId === heatTask.sowId) && (!calSowId || b.sowId === calSowId),
   )
+  /** Her Sow page — Back returns to this tab, with her card outlined. */
+  function toSowPage(sowId: string, state: Record<string, unknown>) {
+    navigate(location.pathname, {
+      replace: true,
+      state: { ...((location.state as object | null) ?? {}), view: shownView, flashSowId: sowId },
+    })
+    navigate(`/sows/${sowId}`, { state })
+  }
   function pickView(next: GestationView) {
     setView(next)
     setViewPicked(true)
@@ -1025,10 +1032,6 @@ export function GestationPage() {
                         onRecordWeaning={(input) => handleWean(breeding, input)}
                         onOpenCare={() => openCareFor(sow.id)}
                         onSowDied={() => archiveAsDied(sow.id)}
-                        onBreedAgain={() => {
-                          setBreedFor(sow.id)
-                          setCreateOpen(true)
-                        }}
                       />
                     ))}
                   </div>
@@ -1266,7 +1269,7 @@ export function GestationPage() {
           onCull={() => {
             const sowId = askAfterLost.sowId
             setAskAfterLost(null)
-            navigate(`/sows/${sowId}`, { state: { openArchive: true } })
+            toSowPage(sowId, { openArchive: true })
           }}
         />
       )}

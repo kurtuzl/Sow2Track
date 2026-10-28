@@ -194,9 +194,6 @@ class AfterFarrowingCard extends StatelessWidget {
             .where((c) => c.id == breeding.farrowingCaretakerId)
             .firstOrNull
             ?.name;
-    // No live piglets: nothing to wean — she can be bred again (same rule as
-    // the server: a litter with none born alive never blocks breeding).
-    final noLitter = (breeding.bornAlive ?? 0) == 0;
     return Container(
       key: Key('afterFarrowingCard-${breeding.id}'),
       clipBehavior: Clip.antiAlias,
@@ -231,31 +228,6 @@ class AfterFarrowingCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 10),
-                if (noLitter)
-                  Container(
-                    key: Key('afterFarrowingNoLitter-${breeding.id}'),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.neutral50,
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.neutral200),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          context.t('afNoLiveTitle'),
-                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral800),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          context.t('afNoLiveBody', {'date': short(vaxAddDays(farrowed, 1))}),
-                          style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.neutral600),
-                        ),
-                      ],
-                    ),
-                  )
-                else
                 // One big number for what matters now: days to weaning.
                 Container(
                   padding: const EdgeInsets.all(12),
@@ -413,15 +385,7 @@ class AfterFarrowingCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 // The weaning: a small link before its day, the button from it.
-                if (noLitter && !readOnly)
-                  PrimaryButton(
-                    key: Key('afterFarrowingBreedAgain-${breeding.id}'),
-                    label: context.t('afBreedAgain'),
-                    onPressed: () => openCreateBreedingSheet(context, sowId: sow.id),
-                  )
-                else if (noLitter)
-                  const SizedBox.shrink()
-                else if (readOnly && !caretakerRecords)
+                if (readOnly && !caretakerRecords)
                   Text(
                     context.t('afWeaningOwnerRecords', {
                       'date': short(weaning),

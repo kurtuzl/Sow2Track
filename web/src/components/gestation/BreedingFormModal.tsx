@@ -104,7 +104,8 @@ export function BreedingFormModal({
           })
         : weanedOnDate
           ? t('breedWeanedOn', { date: formatDisplayDate(weanedOnDate, language) })
-          : !breedingDate
+          : // No live piglets: her second-heat tip says when, not "the day after".
+            !breedingDate && weanedLitter?.bornAlive !== 0
             ? t('canBreedFrom', {
                 sow: pickedSow.tagId,
                 date: formatDisplayDate(lastFarrowing, language),

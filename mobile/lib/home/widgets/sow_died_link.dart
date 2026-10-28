@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
+import '../../shared/widgets/highlight_frame.dart' show JustDone;
 import '../../sow/sow_details_screen.dart' show OpenArchiveLaunch;
 
 /// "Sow died?" — a small grey link under a Sows in Gestation card's buttons
@@ -22,9 +23,13 @@ class SowDiedLink extends StatelessWidget {
           foregroundColor: AppColors.neutral500,
           textStyle: const TextStyle(fontSize: 12),
         ),
-        onPressed: () => GoRouter.maybeOf(
-          context,
-        )?.push('/sow/$sowId', extra: const OpenArchiveLaunch(reason: 'died')),
+        onPressed: () async {
+          await GoRouter.maybeOf(
+            context,
+          )?.push('/sow/$sowId', extra: const OpenArchiveLaunch(reason: 'died'));
+          // Back on the same tab: her card outlined (if she's still here).
+          JustDone.mark([JustDone.sow(sowId)], '');
+        },
         child: Text(context.t('sowDiedLink')),
       ),
     );

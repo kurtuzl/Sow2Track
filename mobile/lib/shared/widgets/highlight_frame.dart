@@ -161,7 +161,8 @@ class _HighlightFrameState extends State<HighlightFrame> {
       clipBehavior: Clip.none,
       children: [
         frame,
-        if (tag != null)
+        // An empty tag: just the outline ("here she is" — back from her page).
+        if (tag != null && tag.isNotEmpty)
           Positioned(
             top: -9,
             right: 12,

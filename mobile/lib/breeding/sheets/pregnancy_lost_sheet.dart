@@ -53,7 +53,9 @@ Future<void> openPregnancyLostSheet(
         .firstOrNull;
     if (updated != null) await openRebreedFor(root, updated);
   } else if (choice == 'cull') {
-    router?.push('/sow/${breeding.sowId}', extra: const OpenArchiveLaunch());
+    await router?.push('/sow/${breeding.sowId}', extra: const OpenArchiveLaunch());
+    // Back on the same tab: her card outlined (if she's still here).
+    JustDone.mark([JustDone.sow(breeding.sowId)], '');
   }
 }
 

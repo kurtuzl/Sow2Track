@@ -369,7 +369,11 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
               block == null &&
               canBreedFrom != null &&
               lastFarrowing != null &&
-              (dateTooEarly || _breedingDate.isEmpty || weanedOn != null)) ...[
+              // No live piglets: her second-heat tip says when, not "the day after".
+              (dateTooEarly ||
+                  (_breedingDate.isEmpty &&
+                      _latestLitterOf(pickedSow.id)?.bornAlive != 0) ||
+                  weanedOn != null)) ...[
             const SizedBox(height: 8),
             FieldNote(
               key: const Key('breedingDateNote'),

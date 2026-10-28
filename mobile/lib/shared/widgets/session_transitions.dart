@@ -226,13 +226,16 @@ class _SessionTransitionsState extends State<SessionTransitions>
     _intro.forward().whenComplete(_maybeLeaveLaunch);
     // The rings start once the logo has popped in.
     _pulseStart = Timer(const Duration(milliseconds: 500), () {
-      if (mounted && !(MediaQuery.maybeOf(context)?.disableAnimations ?? false))
+      if (mounted &&
+          !(MediaQuery.maybeOf(context)?.disableAnimations ?? false)) {
         _pulse.repeat();
+      }
     });
     // The flying logo crossfades into the header's own logo at the end.
     _exit.addListener(() {
-      if (_flyFrom != null && _exit.value >= 0.8)
+      if (_flyFrom != null && _exit.value >= 0.8) {
         _HeaderLogoAnchorState._hidden.value = false;
+      }
     });
     // Never hold the app longer than this, even if loading is stuck (the
     // app's own loading screen shows underneath).
@@ -277,8 +280,12 @@ class _SessionTransitionsState extends State<SessionTransitions>
 
   /// After the opening has played and we know who's here: leave the launch.
   Future<void> _maybeLeaveLaunch() async {
-    if (_phase != _Phase.launch || _leaving || !_intro.isCompleted || !mounted)
+    if (_phase != _Phase.launch ||
+        _leaving ||
+        !_intro.isCompleted ||
+        !mounted) {
       return;
+    }
     final auth = context.read<AuthController>();
     if (!_resolved(auth)) return;
     _leaving = true;

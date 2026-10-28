@@ -34,7 +34,8 @@ Future<void> _pump(
             child: AssessmentPhotoField(
               photos: photos,
               loading: loading,
-              onAdd: onAdd ?? () {},
+              onTakePhoto: onAdd ?? () {},
+              onChoosePhoto: onAdd ?? () {},
               onRemove: onRemove ?? (_) {},
             ),
           ),

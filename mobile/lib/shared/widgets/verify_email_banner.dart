@@ -115,8 +115,9 @@ class _VerifyEmailGateState extends State<VerifyEmailGate>
     WidgetsBinding.instance.addObserver(this);
     SharedPreferences.getInstance()
         .then((prefs) {
-          if (mounted && prefs.getString(_hiddenKey) == todayString())
+          if (mounted && prefs.getString(_hiddenKey) == todayString()) {
             setState(() => _hiddenToday = true);
+          }
         })
         .catchError((_) {});
   }
@@ -141,8 +142,9 @@ class _VerifyEmailGateState extends State<VerifyEmailGate>
     user
         .reload()
         .then((_) {
-          if (FirebaseAuth.instance.currentUser?.emailVerified == true)
+          if (FirebaseAuth.instance.currentUser?.emailVerified == true) {
             _verifiedNow.value = true;
+          }
         })
         .catchError((_) {});
   }
@@ -176,8 +178,9 @@ class _VerifyEmailGateState extends State<VerifyEmailGate>
   @override
   Widget build(BuildContext context) {
     final user = context.watch<AuthController?>()?.user;
-    if (_hiddenToday || emailIsVerified(context) || user == null)
+    if (_hiddenToday || emailIsVerified(context) || user == null) {
       return widget.child;
+    }
     final padding = MediaQuery.paddingOf(context);
     final message = _message;
     return Column(

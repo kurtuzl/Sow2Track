@@ -1,25 +1,24 @@
-// Demo farm for presentations: an Owner, a Caretaker and "Demo Farm" with
-// sows at every stage, each with history — built through the app's own API
-// (so every rule and automatic plan is the real one), with dates counted back
-// from the day it runs. Re-run it any time (e.g. the day before a demo): it
-// first removes ONLY the demo farm and the two demo accounts, then rebuilds.
-// Tasks are left empty on purpose (to demonstrate them).
+// Demo farm for the screen recording: an Owner and "Demo Farm" with six named
+// sows, each waiting at the stage her step in the video needs — built through
+// the app's own API (so every rule and automatic plan is the real one), with
+// dates counted back from the day it runs. Re-run it any time (e.g. the day
+// before recording): it first removes ONLY the demo farm and the two demo
+// accounts, then rebuilds. The Caretaker is NOT made here: they sign up and
+// join during the video. Tasks are left empty on purpose (to demonstrate them).
 //
 //   cd backend
 //   node --env-file=.env scripts/seed-demo.js
 //
-// Passwords: DEMO_OWNER_PASSWORD / DEMO_CARETAKER_PASSWORD, else new ones are
-// made and printed once.
+// Password: DEMO_OWNER_PASSWORD, else a new one is made and printed once.
 
 const path = require("path");
 const fs = require("fs");
 const crypto = require("crypto");
 const { spawn } = require("child_process");
 
-const OWNER_EMAIL = "sow2track.capstone+owner@outlook.ph";
-const CARETAKER_EMAIL = "sow2track.capstone+caretaker@outlook.ph";
-const OWNER_NAME = "Ramon Dela Cruz";
-const CARETAKER_NAME = "Ana Reyes";
+const OWNER_EMAIL = "owner@sow2track.demo";
+const CARETAKER_EMAIL = "caretaker@sow2track.demo";
+const OWNER_NAME = "Owner";
 const FARM_NAME = "Demo Farm";
 const PORT = 5099;
 const API = `http://localhost:${PORT}`;
@@ -145,55 +144,40 @@ async function makeAccount(email, pw, displayName, role, extra = {}) {
 }
 
 // ── The farm ─────────────────────────────────────────────────────────────────
+// Bruno is registered during the video.
 const BOARS = [
-  { boarNumber: "BRAHH", breed: "Large White" },
-  { boarNumber: "DUROC-2", breed: "Duroc" },
-  { boarNumber: "LW-07", breed: "Landrace" },
+  { boarNumber: "Toro", breed: "Large White" },
 ];
 
 // Each sow: how she's identified, and her cycles oldest first. A cycle:
 //   { bred, boar, tries: [...extra failed tries before it took], litter: [total, alive, still, mumm], farrowDay, weanAfter }
 //   or the current one: { bred, boar, now: 'gestation' | 'awaiting-early' | 'awaiting-check' | 'awaiting-decide'
 //                          | 'not-pregnant' | 'lost' | 'nursing' }
+// One sow per step of the video (Angel is registered during the video).
 const SOWS = [
-  // In Gestation
-  { tagId: "Bella", idType: "name", looks: "Black spot on left ear", pen: "3", breed: "Landrace",
-    cycles: [{ bred: 520, boar: 0, litter: [13, 12, 1, 0] }, { bred: 370, boar: 2, litter: [12, 11, 1, 0] }, { bred: 112, boar: 0, now: "gestation" }] },
-  { tagId: "LW-21", idType: "ear_tag", pen: "2", breed: "Large White",
-    cycles: [{ bred: 500, boar: 2, litter: [12, 11, 1, 0] }, { bred: 350, boar: 0, litter: [13, 12, 0, 1] }, { bred: 114, boar: 0, now: "gestation", caretakerFarrows: true }] },
-  { tagId: "23-4", idType: "ear_notch", pen: "4", breed: "Landrace",
-    cycles: [{ bred: 300, boar: 1, litter: [11, 10, 1, 0] }, { bred: 70, boar: 1, now: "gestation" }] },
-  { tagId: "105", idType: "ear_tag", pen: "1", breed: "Large White",
-    cycles: [{ bred: 330, boar: 0, tries: 1, litter: [10, 9, 1, 0] }, { bred: 30, boar: 2, now: "gestation" }] },
-  // Awaiting Check
-  { tagId: "Rosa", idType: "name", looks: "White with a brown patch on her back", pen: "5", breed: "Duroc",
-    cycles: [{ bred: 260, boar: 1, litter: [12, 11, 0, 1] }, { bred: 10, boar: 1, now: "awaiting-early" }] },
-  { tagId: "112", idType: "ear_tag", pen: "6", breed: "Large White",
-    cycles: [{ bred: 480, boar: 0, litter: [11, 10, 1, 0] }, { bred: 330, boar: 2, litter: [12, 11, 1, 0] }, { bred: 20, boar: 0, now: "awaiting-check" }] },
-  { tagId: "31-2", idType: "ear_notch", pen: "7", breed: "Landrace",
-    cycles: [{ bred: 290, boar: 2, litter: [11, 10, 0, 1] }, { bred: 41, boar: 2, now: "awaiting-decide" }] },
-  // Needs Rebreeding
-  { tagId: "88", idType: "ear_tag", pen: "8", breed: "Large White",
-    cycles: [{ bred: 470, boar: 1, litter: [10, 9, 1, 0] }, { bred: 300, boar: 0, litter: [11, 10, 1, 0] }, { bred: 25, boar: 1, now: "not-pregnant" }] },
-  { tagId: "Luna", idType: "name", looks: "Short tail, black ears", pen: "9", breed: "Duroc",
-    cycles: [{ bred: 280, boar: 1, litter: [9, 7, 2, 0] }, { bred: 75, boar: 1, now: "lost" }] },
-  // After Farrowing
-  { tagId: "120", idType: "ear_tag", pen: "10", breed: "Landrace",
-    cycles: [{ bred: 400, boar: 2, litter: [12, 11, 1, 0] }, { bred: 122, boar: 0, now: "nursing", litter: [11, 10, 1, 0] }] },
-  { tagId: "Maya", idType: "name", looks: "Big and all white, notch on right ear", pen: "11", breed: "Large White",
-    cycles: [{ bred: 420, boar: 0, litter: [12, 11, 1, 0] }, { bred: 143, boar: 2, now: "nursing", litter: [13, 12, 1, 0] }] },
-  // Open (weaned, ready to breed)
-  { tagId: "77-1", idType: "ear_notch", pen: "12", breed: "Duroc",
-    cycles: [{ bred: 440, boar: 1, litter: [8, 6, 2, 0] }, { bred: 280, boar: 1, tries: 2, litter: [7, 5, 1, 1] }] },
-  { tagId: "99", idType: "ear_tag", pen: "13", breed: "Large White",
-    cycles: [{ bred: 330, boar: 0, litter: [11, 10, 1, 0] }, { bred: 155, boar: 2, litter: [12, 11, 1, 0] }] },
-  { tagId: "Ganda", idType: "name", looks: "Brown with a spotted belly", pen: "14", breed: "Landrace",
-    cycles: [{ bred: 170, boar: 2, litter: [13, 12, 1, 0] }] },
+  // Open (weaned, ready to breed) — bred on camera
+  { tagId: "Bella", idType: "name", looks: "Black spot on left ear", pen: "1", breed: "Landrace",
+    cycles: [{ bred: 400, boar: 0, litter: [12, 11, 1, 0] }, { bred: 230, boar: 0, litter: [13, 12, 1, 0] }] },
+  // Day 20 — her heat check is due
+  { tagId: "Rosa", idType: "name", looks: "White with a brown patch on her back", pen: "2", breed: "Duroc",
+    cycles: [{ bred: 330, boar: 0, litter: [12, 11, 0, 1] }, { bred: 20, boar: 0, now: "awaiting-check" }] },
+  // No heat twice — ready to confirm
+  { tagId: "Luna", idType: "name", looks: "Short tail, black ears", pen: "3", breed: "Duroc",
+    cycles: [{ bred: 290, boar: 0, litter: [11, 10, 1, 0] }, { bred: 41, boar: 0, now: "awaiting-decide" }] },
+  // In gestation — vaccine and health check
+  { tagId: "Maya", idType: "name", looks: "Big and all white, notch on right ear", pen: "4", breed: "Large White",
+    cycles: [{ bred: 300, boar: 0, litter: [12, 11, 1, 0] }, { bred: 70, boar: 0, now: "gestation" }] },
+  // At her due date — farrowed on camera
+  { tagId: "Detdet", idType: "name", looks: "Brown with a spotted belly", pen: "5", breed: "Landrace",
+    cycles: [{ bred: 350, boar: 0, litter: [13, 12, 0, 1] }, { bred: 114, boar: 0, now: "gestation" }] },
+  // Nursing — weaned on camera
+  { tagId: "Tisay", idType: "name", looks: "Pink with a white face", pen: "6", breed: "Large White",
+    cycles: [{ bred: 420, boar: 0, litter: [11, 10, 1, 0] }, { bred: 143, boar: 0, now: "nursing", litter: [12, 11, 1, 0] }] },
 ];
 
 const HEAT = { method: "back-pressure" };
 
-async function buildSow(call, sowDef, boarIds, caretakerId, healthLog) {
+async function buildSow(call, sowDef, boarIds, healthLog) {
   const { sow } = await call("POST", "/api/sows", {
     tagId: sowDef.tagId, idType: sowDef.idType, looks: sowDef.looks || "", pen: sowDef.pen,
     breed: sowDef.breed, weight: "", notes: "",
@@ -233,7 +217,6 @@ async function buildSow(call, sowDef, boarIds, caretakerId, healthLog) {
       continue;
     }
     if (c.now === "gestation") {
-      if (c.caretakerFarrows) await call("POST", `/api/breedings/${breeding.id}/farrowing-handler`, { caretakerId });
       healthLog.push({ sowId: sow.id, breedingId: breeding.id, bred: attemptDate, dayNow });
       continue;
     }
@@ -254,7 +237,6 @@ async function buildSow(call, sowDef, boarIds, caretakerId, healthLog) {
 
 async function main() {
   const ownerPw = password("DEMO_OWNER_PASSWORD");
-  const caretakerPw = password("DEMO_CARETAKER_PASSWORD");
 
   console.log(`Today (Manila): ${TODAY}`);
   console.log("Removing the old demo farm and demo accounts (only those)…");
@@ -268,15 +250,6 @@ async function main() {
     await owner.call("GET", "/api/farms"); // makes "Demo Farm"
     await owner.call("PATCH", "/api/users/me", { phone: "0917 555 0101" });
 
-    console.log("Inviting the Caretaker…");
-    await owner.call("POST", "/api/caretakers", { email: CARETAKER_EMAIL });
-    const caretaker = await makeAccount(CARETAKER_EMAIL, caretakerPw, CARETAKER_NAME, "Caretaker");
-    await caretaker.call("GET", "/api/caretakers/me"); // links the invite, like the app does
-    await caretaker.call("POST", "/api/caretakers/me/accept");
-    await caretaker.call("PATCH", "/api/users/me", { phone: "0918 555 0202" });
-    const { caretakers } = await owner.call("GET", "/api/caretakers");
-    const caretakerId = caretakers.find((c) => c.status === "active").id;
-
     console.log("Boars…");
     const boarIds = [];
     for (const b of BOARS) {
@@ -287,24 +260,20 @@ async function main() {
     console.log("Sows and their history…");
     const healthLog = [];
     for (const s of SOWS) {
-      await buildSow(owner.call, s, boarIds, caretakerId, healthLog);
+      await buildSow(owner.call, s, boarIds, healthLog);
       process.stdout.write(`  ${s.tagId} ✓\n`);
     }
 
     console.log("Health checks on the current pregnancies and litters…");
     const NORMAL = { appetite: "normal", activityLevel: "normal", movement: "normal", bodyCondition: "good", bodySigns: [], pregnancySigns: [], udderSigns: [], behavior: "normal" };
     for (const h of healthLog) {
-      const isBella = (await pool.query(`SELECT tag_id FROM sows WHERE id = $1`, [h.sowId])).rows[0].tag_id === "Bella";
       // Two earlier normal checks (dated back), then the latest.
       const dates = h.nursing ? [] : [Math.max(25, h.dayNow - 60), Math.max(35, h.dayNow - 20)].filter((d) => d < h.dayNow);
       for (const d of dates) {
         const { assessment } = await owner.call("POST", "/api/health-assessments", { formVersion: 2, sowId: h.sowId, ...NORMAL });
         await pool.query(`UPDATE health_assessments SET assessment_date = $1, gestation_day = $2 WHERE id = $3`, [plus(h.bred, d), d, assessment.id]);
       }
-      const latest = isBella
-        ? { ...NORMAL, appetite: "no-appetite", activityLevel: "very-inactive", notes: "Not eating since yesterday; feels warm." }
-        : NORMAL;
-      const { assessment } = await owner.call("POST", "/api/health-assessments", { formVersion: 2, sowId: h.sowId, ...latest });
+      const { assessment } = await owner.call("POST", "/api/health-assessments", { formVersion: 2, sowId: h.sowId, ...NORMAL });
       await pool.query(`UPDATE health_assessments SET assessment_date = $1 WHERE id = $2`, [ago(1), assessment.id]);
     }
 
@@ -324,8 +293,7 @@ async function main() {
     console.log("\nDone. Demo Farm is ready.\n");
     console.log(`  Owner      ${OWNER_EMAIL}`);
     console.log(`             password: ${ownerPw}`);
-    console.log(`  Caretaker  ${CARETAKER_EMAIL}`);
-    console.log(`             password: ${caretakerPw}`);
+    console.log(`  Caretaker  ${CARETAKER_EMAIL} — signs up during the video`);
     console.log(`  Tasks on the farm: ${tasks[0].n} (empty for the demo)`);
   } finally {
     server.kill();

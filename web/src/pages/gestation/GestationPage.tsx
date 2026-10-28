@@ -13,7 +13,7 @@ import { GestationCard } from '../../components/gestation/GestationCard'
 import { PendingBreedingCard } from '../../components/gestation/PendingBreedingCard'
 import { AfterFarrowingCard } from '../../components/gestation/AfterFarrowingCard'
 import { CareRow } from '../../components/gestation/CareRow'
-import { sowLifecycleOf } from '../../lib/vaccinationTimeline'
+import { noLiveLitter, sowLifecycleOf } from '../../lib/vaccinationTimeline'
 import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
 import { UsePreviousPlanModal } from '../../components/gestation/UsePreviousPlanModal'
 import { PregnancyLostModal } from '../../components/gestation/PregnancyLostModal'
@@ -447,7 +447,9 @@ export function GestationPage() {
         breedings.filter((b) => b.sowId === sow.id),
         today,
       )
-      if (life.status === 'lactating' && life.breeding?.farrowingDate) out.push({ breeding: life.breeding, sow })
+      // No live piglets: nothing to wean — she's Open (Sows & Boars), not here.
+      if (life.status === 'lactating' && life.breeding?.farrowingDate && !noLiveLitter(life.breeding))
+        out.push({ breeding: life.breeding, sow })
     }
     return out.sort((a, b) => a.breeding.farrowingDate!.localeCompare(b.breeding.farrowingDate!))
   }, [sows, breedings])

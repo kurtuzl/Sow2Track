@@ -406,7 +406,8 @@ class AfterFarrowingCard extends StatelessWidget {
                       : AppColors.neutral900,
                 ),
                 // Her litter's care: what's next — or that none is planned.
-                if (!readOnly) CareRow(breedingId: breeding.id, sowId: sow.id),
+                if (!readOnly || caretakerRecords)
+                  CareRow(breedingId: breeding.id, sowId: sow.id, caretaker: readOnly),
                     ],
                   ),
                 ),
@@ -456,11 +457,26 @@ class AfterFarrowingCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  PrimaryButton(
-                    key: Key('afterFarrowingWean-${breeding.id}'),
-                    label: context.t('recordWeaningButton'),
-                    onPressed: () => _recordWeaning(context),
-                  ),
+                  if (day < 21)
+                    OutlinedButton(
+                      key: Key('afterFarrowingWean-${breeding.id}'),
+                      onPressed: () => _recordWeaning(context),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.emerald700,
+                        backgroundColor: AppColors.white,
+                        side: const BorderSide(color: AppColors.emerald600, width: 2),
+                        minimumSize: const Size.fromHeight(48),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                      ),
+                      child: Text(context.t('recordWeaningButton')),
+                    )
+                  else
+                    PrimaryButton(
+                      key: Key('afterFarrowingWean-${breeding.id}'),
+                      label: context.t('recordWeaningButton'),
+                      onPressed: () => _recordWeaning(context),
+                    ),
                 ],
                 if (showSowDied) SowDiedLink(sowId: breeding.sowId),
               ],

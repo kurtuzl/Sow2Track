@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/date_utils.dart';
 import '../core/errors.dart';
-import '../core/vaccination_timeline.dart' show SowLifecycle, sowLifecycleOf;
+import '../core/vaccination_timeline.dart' show SowLifecycle, noLiveLitter, sowLifecycleOf;
 import '../models/breeding.dart';
 import '../models/health_assessment.dart';
 import '../models/sow.dart';
@@ -207,9 +207,11 @@ class MyHomeController extends ChangeNotifier {
           if (b.sowId == sow.id) b,
       ], today);
       final b = life.breeding;
+      // No live piglets: nothing to wean — she's Open (Sows), not here.
       if (life.status == SowLifecycle.lactating &&
           b != null &&
-          (b.farrowingDate ?? '').isNotEmpty) {
+          (b.farrowingDate ?? '').isNotEmpty &&
+          !noLiveLitter(b)) {
         out.add((breeding: b, sow: sow));
       }
     }

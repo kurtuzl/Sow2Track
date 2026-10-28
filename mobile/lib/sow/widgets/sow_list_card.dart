@@ -18,6 +18,8 @@ import '../../shared/widgets/sow_stage_chip.dart';
 import 'archive_sow_dialog.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import 'identification_fields.dart';
+import '../../home/widgets/litter_end_words.dart' show heatAfterLitter;
+import '../../shared/widgets/confirm_dialog.dart';
 
 /// The sow card on Sow Management — the same card for the Owner's list and
 /// the Caretaker's (their own assigned sows), and the same as Web's
@@ -113,8 +115,9 @@ class SowListCard extends StatelessWidget {
               )
               .firstOrNull
         : null;
-    // Nursing her litter: day of lactation and weaning date.
-    final lactation = lactationOf(sowBreedings, today);
+    // Nursing her litter: day of lactation and weaning date (none when no
+    // piglets were born alive — her cycle ended at farrowing).
+    final lactation = noLiveLitter(life.breeding) ? null : lactationOf(sowBreedings, today);
     // What's next in her current stage's care (none when Open).
     final stageCare = stageCareItems(
       [
@@ -182,6 +185,23 @@ class SowListCard extends StatelessWidget {
           : context.t('readyForBreeding');
     }
     final isOpen = pregnancy == null && lactation == null && waiting == null;
+    // Open after a litter: when her heat comes (the app's own rule after a
+    // litter ends — nursed 21+ days: soon; less: her second heat). Same as Web.
+    final litterEnd = isOpen && lastFarrowingDate != null && !sowBreedings.any((b) => !b.completed)
+        ? (lastFarrowed?.weanedOn ?? (noLiveLitter(lastFarrowed) ? lastFarrowingDate : null))
+        : null;
+    final nursedDays = litterEnd == null || lastFarrowingDate == null
+        ? 0
+        : vaxDaysBetween(lastFarrowingDate, litterEnd).clamp(0, 999);
+    final heat = litterEnd == null ? null : heatAfterLitter(litterEnd, nursedDays, short);
+    final heatFrom = litterEnd == null ? null : vaxAddDays(litterEnd, nursedDays >= 21 ? 4 : 25);
+    final heatTo = litterEnd == null ? null : vaxAddDays(litterEnd, nursedDays >= 21 ? 7 : 28);
+    final resting = heatFrom != null && today.compareTo(heatFrom) < 0;
+    final showHeat = heat != null && heatTo != null && today.compareTo(heatTo) <= 0;
+    final noLiveLast = noLiveLitter(lastFarrowed) && litterEnd == lastFarrowingDate;
+    final shownStatus = resting && heat != null
+        ? context.t('sbLineResting', {'date': heat.date})
+        : statusLine;
     // Her record: average born alive over her litters.
     final sizes = [
       for (final b in completed)
@@ -282,6 +302,49 @@ class SowListCard extends StatelessWidget {
                 ),
               ],
             ),
+            // Open after a litter: when her heat comes.
+            if (showHeat) ...[
+              const SizedBox(height: 8),
+              Container(
+                key: const Key('sowCardHeat'),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: tone.panel,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: tone.panelBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.t(heat.soon ? 'sbHeatWatch' : 'sbHeatSecond', {'date': heat.date}),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: tone.big),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      context.t('sbHeatSigns'),
+                      style: const TextStyle(fontSize: 12, height: 1.4, color: AppColors.neutral600),
+                    ),
+                    if (noLiveLast) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        key: const Key('sowCardNoLive'),
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: AppColors.amber50,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          context.t('sbNoLiveVet'),
+                          style: const TextStyle(fontSize: 12, color: AppColors.amber800),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
             // Her next care — tap for her whole plan.
             if (nextCareItem(stageCare) != null) ...[
               const SizedBox(height: 8),
@@ -321,7 +384,7 @@ class SowListCard extends StatelessWidget {
                           color: AppColors.neutral800,
                         ),
                       ),
-                      TextSpan(text: ' · $statusLine'),
+                      TextSpan(text: ' · $shownStatus'),
                     ]),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -331,7 +394,27 @@ class SowListCard extends StatelessWidget {
                 if (onOpenWork != null)
                   TextButton(
                     key: const Key('sowCardToWork'),
-                    onPressed: () => onOpenWork!(isOpen),
+                    onPressed: () async {
+                      // Before her heat: ask first (the Owner decides).
+                      if (isOpen && resting && heat != null) {
+                        final ok = await showConfirmDialog(
+                          context,
+                          icon: Lucide.hourglass,
+                          iconColor: AppColors.amber600,
+                          iconBackground: AppColors.amber100,
+                          title: context.tRead('breedEarlyTitle', {'sow': sow.tagId}),
+                          message: context.tRead(
+                            heat.soon ? 'breedEarlyBodySoon' : 'breedEarlyBodySecond',
+                            {'date': heat.date},
+                          ),
+                          cancelLabel: context.tRead('breedEarlyWait'),
+                          confirmLabel: context.tRead('breedEarlyAnyway'),
+                          confirmColor: AppColors.emerald600,
+                        );
+                        if (!ok) return;
+                      }
+                      onOpenWork!(isOpen);
+                    },
                     style: TextButton.styleFrom(
                       foregroundColor: AppColors.emerald700,
                       textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),

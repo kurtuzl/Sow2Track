@@ -15,6 +15,8 @@ import '../../sow_condition/vaccination/farrowing_day_plan.dart'
     show watchVaxController;
 import '../../state/breeding_controller.dart';
 import '../../state/vaccination_controller.dart';
+import '../../state/my_home_controller.dart';
+import '../../caretakers/sow_condition/caretaker_health_screen.dart';
 import 'previous_plan_sheet.dart';
 
 /// Opens her care in Vaccination & Care — just her, with the way back.
@@ -33,7 +35,11 @@ class CareRow extends StatelessWidget {
     required this.breedingId,
     required this.sowId,
     this.breeding,
+    this.caretaker = false,
   });
+
+  /// A caretaker's card: their care data, and their own Care screen.
+  final bool caretaker;
 
   final String breedingId;
   final String sowId;
@@ -47,9 +53,13 @@ class CareRow extends StatelessWidget {
     final today = todayString();
     String short(String iso) =>
         context.fmtDate(iso).replaceFirst(RegExp(r',? \d{4}$'), '');
-    final vax = watchVaxController<VaccinationController>(context);
+    final vax = caretaker
+        ? watchVaxController<MyVaccinationController>(context)
+        : watchVaxController<VaccinationController>(context);
     final records = vax?.records ?? const [];
-    final breedings = context.watch<BreedingController>().breedings;
+    final breedings = caretaker
+        ? context.watch<MyHomeController>().breedings
+        : context.watch<BreedingController>().breedings;
     final care = [
       for (final r in records)
         if (r.breedingId == breedingId &&
@@ -201,7 +211,13 @@ class CareRow extends StatelessWidget {
           CardRowButton(
             key: Key('careRowOpen-$breedingId'),
             label: '${context.t(none ? 'afPlanCare' : 'afHerCare')} ›',
-            onPressed: () => openCareFor(context, sowId),
+            onPressed: () => caretaker
+                ? Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => CaretakerHealthScreen(care: true, vaxSowId: sowId),
+                    ),
+                  )
+                : openCareFor(context, sowId),
           ),
         ],
       ),

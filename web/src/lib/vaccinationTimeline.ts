@@ -389,8 +389,16 @@ export function penTransferStatus(record: VaccinationRecord, expectedFarrowingDa
  *  bred sow whose pregnancy isn't confirmed yet. */
 export type SowStage = 'gestation' | 'lactating' | 'awaiting' | 'none'
 
+/** Her last farrowing had no live piglets: her cycle ended at farrowing —
+ *  Open in the lists, like a weaned sow (her own after-farrowing care stays
+ *  open for the usual 37 days). */
+export const noLiveLitter = (
+  b: { completed?: boolean; farrowingDate?: string | null; bornAlive?: number | null } | null | undefined,
+) => Boolean(b?.completed && b.farrowingDate && b.bornAlive === 0)
+
 export function sowStageOf(sowBreedings: Breeding[], today: string): SowStage {
-  const { status } = sowLifecycleOf(sowBreedings as Parameters<typeof sowLifecycleOf>[0], today)
+  const { status, breeding } = sowLifecycleOf(sowBreedings as Parameters<typeof sowLifecycleOf>[0], today)
+  if (status === 'lactating' && noLiveLitter(breeding as Breeding | null)) return 'none'
   if (status !== 'none') return status
   const active = sowBreedings.find((b) => !b.completed)
   return active && active.pregnancyStatus === 'pending' ? 'awaiting' : 'none'

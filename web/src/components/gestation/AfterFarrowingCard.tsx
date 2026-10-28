@@ -180,6 +180,9 @@ export function AfterFarrowingCard({
           // any day, weaned from 3 weeks) — the note above says so.
           <Button
             fullWidth
+            // Before Day 21: white — it works (all died / gone early) but
+            // isn't "do it now"; green once weaning opens.
+            variant={day < 21 ? 'outline' : 'primary'}
             className="!py-2.5"
             data-testid={`after-farrowing-wean-${breeding.id}`}
             onClick={askWeaning}

@@ -558,9 +558,17 @@ VaxStatus vaxRecordStatus(
 /// whose pregnancy isn't confirmed yet. Same as Web.
 enum SowStage { gestation, lactating, awaiting, none }
 
+/// Her last farrowing had no live piglets: her cycle ended at farrowing —
+/// Open in the lists, like a weaned sow (her own after-farrowing care stays
+/// open for the usual 37 days). Same as Web.
+bool noLiveLitter(Breeding? b) =>
+    b != null && b.completed && (b.farrowingDate ?? '').isNotEmpty && b.bornAlive == 0;
+
 SowStage sowStageOf(List<Breeding> sowBreedings, String today) {
-  final status = sowLifecycleOf(sowBreedings, today).status;
+  final life = sowLifecycleOf(sowBreedings, today);
+  final status = life.status;
   if (status == SowLifecycle.gestation) return SowStage.gestation;
+  if (status == SowLifecycle.lactating && noLiveLitter(life.breeding)) return SowStage.none;
   if (status == SowLifecycle.lactating) return SowStage.lactating;
   for (final b in sowBreedings) {
     if (!b.completed) {

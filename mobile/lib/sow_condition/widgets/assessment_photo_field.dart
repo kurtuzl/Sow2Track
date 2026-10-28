@@ -86,6 +86,8 @@ class AssessmentPhotoField extends StatelessWidget {
               for (var i = 0; i < photos.length; i++)
                 _Thumb(
                   dataUrl: photos[i],
+                  // Tap: big, in the photo viewer (check it's clear).
+                  onOpen: () => openAssessmentPhotoViewer(context, photos, i),
                   onRemove: () => onRemove(i),
                 ),
             ],
@@ -104,13 +106,22 @@ class AssessmentPhotoField extends StatelessWidget {
                   child: FilledButton.icon(
                     key: const Key('takePhoto'),
                     onPressed: onTakePhoto,
-                    icon: const LucideIcon(Lucide.camera, size: 17, color: AppColors.white),
+                    icon: const LucideIcon(
+                      Lucide.camera,
+                      size: 17,
+                      color: AppColors.white,
+                    ),
                     label: Text(context.t('takePhotoShort')),
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.emerald600,
                       minimumSize: const Size.fromHeight(44),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
@@ -126,8 +137,13 @@ class AssessmentPhotoField extends StatelessWidget {
                       backgroundColor: AppColors.white,
                       side: const BorderSide(color: AppColors.neutral300),
                       minimumSize: const Size.fromHeight(44),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
@@ -148,25 +164,34 @@ class AssessmentPhotoField extends StatelessWidget {
 }
 
 class _Thumb extends StatelessWidget {
-  const _Thumb({required this.dataUrl, required this.onRemove});
+  const _Thumb({
+    required this.dataUrl,
+    required this.onRemove,
+    required this.onOpen,
+  });
 
   final String dataUrl;
   final VoidCallback onRemove;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) {
     return Stack(
       children: [
         Positioned.fill(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: AppColors.neutral100,
-                border: Border.all(color: AppColors.neutral200),
-                borderRadius: BorderRadius.circular(12),
+          child: GestureDetector(
+            key: const Key('formPhoto'),
+            onTap: onOpen,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AppColors.neutral100,
+                  border: Border.all(color: AppColors.neutral200),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: AssessmentPhoto(dataUrl: dataUrl),
               ),
-              child: AssessmentPhoto(dataUrl: dataUrl),
             ),
           ),
         ),
@@ -183,7 +208,11 @@ class _Thumb extends StatelessWidget {
                 color: Colors.black.withValues(alpha: 0.6),
                 shape: BoxShape.circle,
               ),
-              child: const LucideIcon(Lucide.x, size: 14, color: AppColors.white),
+              child: const LucideIcon(
+                Lucide.x,
+                size: 14,
+                color: AppColors.white,
+              ),
             ),
           ),
         ),
@@ -228,8 +257,8 @@ class _AddButton extends StatelessWidget {
                 loading
                     ? context.t('processingEllipsis')
                     : (firstPhoto
-                        ? context.t('addPhoto')
-                        : context.t('addAnotherPhoto')),
+                          ? context.t('addPhoto')
+                          : context.t('addAnotherPhoto')),
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w500,

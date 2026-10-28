@@ -21,6 +21,7 @@ import { lactationOf } from '../../lib/vaccinationTimeline'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { AssessmentStage, Breeding, HealthAssessment, Sow } from '../../lib/types'
 import { RISK_STYLES } from './riskStyles'
+import { PhotoViewer } from '../ui/PhotoViewer'
 import { AssessmentChecklist } from './AssessmentChecklist'
 import {
   AssessmentDetails,
@@ -161,6 +162,7 @@ export function HealthAssessmentModal({
   const [form, setForm] = useState<AssessmentFormV2>(EMPTY_FORM_V2)
   const [saved, setSaved] = useState<HealthAssessment | null>(null)
   const [photos, setPhotos] = useState<string[]>([])
+  const [openPhotoAt, setOpenPhotoAt] = useState<number | null>(null)
   const [photoLoading, setPhotoLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -453,11 +455,20 @@ export function HealthAssessmentModal({
                       key={index}
                       className="relative aspect-square overflow-hidden rounded-xl border border-neutral-200 bg-neutral-100"
                     >
-                      <img
-                        src={photo}
-                        alt={t('assessmentPhotoAlt', { n: index + 1 })}
-                        className="h-full w-full object-cover"
-                      />
+                      {/* Tap: big, in the photo viewer (check it's clear). */}
+                      <button
+                        type="button"
+                        data-testid="form-photo"
+                        onClick={() => setOpenPhotoAt(index)}
+                        aria-label={t('openPhoto', { n: index + 1 })}
+                        className="h-full w-full cursor-zoom-in p-0"
+                      >
+                        <img
+                          src={photo}
+                          alt={t('assessmentPhotoAlt', { n: index + 1 })}
+                          className="h-full w-full object-cover"
+                        />
+                      </button>
                       <button
                         type="button"
                         onClick={() => removePhoto(index)}
@@ -469,6 +480,10 @@ export function HealthAssessmentModal({
                     </div>
                   ))}
                 </div>
+              )}
+
+              {openPhotoAt !== null && photos[openPhotoAt] && (
+                <PhotoViewer photos={photos} start={openPhotoAt} onClose={() => setOpenPhotoAt(null)} />
               )}
 
               {photos.length < 5 && (

@@ -110,6 +110,10 @@ String _kindLabelKey(NotifKind k) => switch (k) {
   NotifKind.practice => 'practiceCategory',
 };
 
+/// The background / icon colours of a [NotifColour] (Recent Activity uses
+/// them too).
+(Color, Color) notifColours(NotifColour c) => _colours[c]!;
+
 typedef NotifLook = ({
   LucideGlyph glyph,
   NotifColour colour,

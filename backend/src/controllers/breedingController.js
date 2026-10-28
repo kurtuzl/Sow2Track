@@ -2144,6 +2144,12 @@ const undoMyFarrowing = async (req, res) => {
       await setSowStatus(client, current.sow_id, caretaker.farm_id, snap?.sowStatus || "In Gestation");
       await syncVaccinationDatesToFarrowing(client, current.id, null);
       await restoreNotNeeded(client, { breedingId: current.id, reasons: PIGLET_REASONS, type: "piglet" });
+      // Taken back: its notice to the Owner goes (and with it, its line in
+      // Recent Activity) — like a heat check's Undo.
+      await client.query(
+        `DELETE FROM notifications WHERE type = 'farrowingRecorded' AND breeding_id = $1 AND owner_id IS NOT NULL`,
+        [current.id]
+      );
       return rows[0];
     });
     res.json({ success: true, breeding: serializeBreeding(saved) });
@@ -2428,6 +2434,11 @@ const undoMyWeaning = async (req, res) => {
     if (await bredSinceFarrowing(current)) return res.status(409).json({ success: false, message: LITTER_LOCKED });
     const saved = await withTransaction(async (client) => {
       await reopenLitter(client, current);
+      // Taken back: its notice to the Owner goes (and its Recent Activity line).
+      await client.query(
+        `DELETE FROM notifications WHERE type = 'litterEndRecorded' AND breeding_id = $1 AND owner_id IS NOT NULL`,
+        [current.id]
+      );
       const { rows: updated } = await client.query(
         `UPDATE breedings SET corrections = corrections || $2::jsonb WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
         [current.id, correctionNote("removed-wean", actorOf(req, "Caretaker"))]

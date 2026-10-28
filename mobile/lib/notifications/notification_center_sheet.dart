@@ -13,6 +13,18 @@ import 'notification_look.dart';
 /// app bar's bell (see `shared/widgets/app_scaffold.dart`). Mirrors the Web
 /// Notification Center (`web/src/components/notifications/`): same four
 /// types, same lazy/on-demand refresh (no push, no background scheduler).
+/// Opens the place a notification is about — the same as tapping it in the
+/// bell (Recent Activity uses it too). Same as Web's notificationDestination.
+void openNotificationTarget(BuildContext context, AppNotification notification) =>
+    _NotificationCenterSheetState()._go(context, notification);
+
+/// A notification's title and words, as the bell shows them (Recent
+/// Activity uses them too, so the two always match). Same as Web.
+({String title, String body}) notificationTexts(BuildContext context, AppNotification notification) {
+  final row = _NotificationRow(notification: notification, onTap: (_) {});
+  return (title: notificationKindTitle(context, notification) ?? row._title(context), body: row._body(context));
+}
+
 Future<void> openNotificationCenterSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
@@ -161,8 +173,13 @@ class _NotificationCenterSheetState extends State<_NotificationCenterSheet> {
   /// - farrowing → that sow's details.
   void _onSelect(AppNotification notification) {
     context.read<NotificationController>().markRead(notification.id);
-    final route = _routeFor(notification);
     Navigator.of(context).pop();
+    _go(context, notification);
+  }
+
+  /// Opens [notification]'s place (no marking read, no sheet to close).
+  void _go(BuildContext context, AppNotification notification) {
+    final route = _routeFor(notification);
     if (route == null) return;
     final sowId = notification.sowId;
     final caretakerId = notification.subjectCaretakerId;

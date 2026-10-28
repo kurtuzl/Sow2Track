@@ -1,49 +1,60 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/app_colors.dart';
 import '../../i18n/t.dart';
 import '../../models/health_assessment.dart';
 import '../../models/notification.dart';
+import '../../notifications/notification_center_sheet.dart'
+    show notificationTexts, openNotificationTarget;
+import '../../notifications/notification_look.dart';
+import '../../shared/widgets/health_icon.dart';
+import '../../shared/widgets/lucide_icons.dart';
 
-enum _ActivityType {
-  assessment,
-  assessmentAlert,
-  taskCompleted,
-  taskReopened,
-  taskCreated,
-  taskEdited,
-  taskDeleted,
-  farrowingRecorded,
-  caretakerJoined,
-}
+/// What a caretaker did that the Owner should see — each shown with the
+/// bell's own words and icon, so the two always match. Not reminders ("Heat
+/// check due", "Care overdue": not something a caretaker did), and not
+/// decisions only the Owner makes. A health check comes from the assessments
+/// themselves (every risk level, with its dot). Same as Web.
+const Set<AppNotificationType> _caretakerActivity = {
+  // Sow work
+  AppNotificationType.farrowingRecorded,
+  AppNotificationType.litterEndRecorded,
+  AppNotificationType.heatCheckRecorded,
+  AppNotificationType.healthAssessmentUpdated,
+  AppNotificationType.careUpdatedByCaretaker,
+  // Tasks
+  AppNotificationType.taskCompleted,
+  AppNotificationType.taskNoteAdded,
+  AppNotificationType.taskCreated,
+  AppNotificationType.taskEdited,
+  AppNotificationType.taskReopened,
+  AppNotificationType.taskDeleted,
+  // People
+  AppNotificationType.caretakerJoined,
+  AppNotificationType.invitationDeclined,
+  AppNotificationType.caretakerLeaveRequested,
+  AppNotificationType.caretakerAccountDeleted,
+};
 
-class _ActivityItem {
-  const _ActivityItem({
-    required this.id,
-    required this.type,
-    required this.description,
-    this.sub,
-    this.riskLevel,
-    required this.time,
-  });
+/// How many rows the card keeps (newest first; it scrolls inside).
+const int _maxRows = 30;
 
-  final String id;
-  final _ActivityType type;
-  final String description;
-  final String? sub;
-  final String? riskLevel;
-  final DateTime? time;
-}
+/// One row: a caretaker's notice, or a caretaker's health check.
+typedef _ActivityItem = ({
+  String id,
+  DateTime? time,
+  AppNotification? notice,
+  HealthAssessment? assessment,
+});
 
-/// Figma `Caretaker.tsx`'s "Recent Activity" — caretaker joined, a
-/// caretaker's health assessment (any risk level, including "Normal"), and a
-/// caretaker's completed task. Built entirely from data this screen already
-/// loads: the existing `caretakerJoined`/`taskCompleted` Owner notifications
-/// (Phase 11 — already carry a resolved `caretakerName`), and the farm's
-/// full health-assessment list filtered to `submittedBy != ownerUid` (the
-/// only way to include every risk level — only medium/high ever generate a
-/// `sowAttention` notification). No new backend endpoint or schema.
+/// "Recent Activity" — everything the farm's caretakers did: sow work
+/// (health checks, heat checks, farrowing, weaning, care, pen cleaning /
+/// move), tasks, and joining / leaving. Built from data this screen already
+/// loads (the Owner's notifications + the farm's health assessments). A
+/// caretaker's Undo removes its notice, so it leaves this list too. Tap a
+/// row: the same place the bell opens. Same as Web.
 class RecentActivityCard extends StatelessWidget {
   const RecentActivityCard({
     super.key,
@@ -56,115 +67,33 @@ class RecentActivityCard extends StatelessWidget {
   final List<HealthAssessment> healthAssessments;
   final String? ownerUid;
 
-  List<_ActivityItem> _buildActivity(BuildContext context) {
-    final items = <_ActivityItem>[];
-
-    for (final n in notifications) {
-      if (n.type == AppNotificationType.caretakerJoined) {
-        items.add(_ActivityItem(
-          id: 'joined-${n.id}',
-          type: _ActivityType.caretakerJoined,
-          description:
-              context.tRead('activityJoinedFarm', {'name': n.caretakerName ?? ''}),
-          time: n.createdAt,
-        ));
-      } else if (n.type == AppNotificationType.taskCompleted) {
-        items.add(_ActivityItem(
-          id: 'task-${n.id}',
-          type: _ActivityType.taskCompleted,
-          description:
-              context.tRead('activityCompletedTask', {'name': n.caretakerName ?? ''}),
-          sub: n.taskTitle,
-          time: n.createdAt,
-        ));
-      } else if (n.type == AppNotificationType.taskReopened) {
-        items.add(_ActivityItem(
-          id: 'task-${n.id}',
-          type: _ActivityType.taskReopened,
-          description:
-              context.tRead('activityReopenedTask', {'name': n.caretakerName ?? ''}),
-          sub: n.taskTitle,
-          time: n.createdAt,
-        ));
-      } else if (n.type == AppNotificationType.taskCreated) {
-        items.add(_ActivityItem(
-          id: 'task-${n.id}',
-          type: _ActivityType.taskCreated,
-          description:
-              context.tRead('activityCreatedTask', {'name': n.caretakerName ?? ''}),
-          sub: n.taskTitle,
-          time: n.createdAt,
-        ));
-      } else if (n.type == AppNotificationType.taskEdited) {
-        items.add(_ActivityItem(
-          id: 'task-${n.id}',
-          type: _ActivityType.taskEdited,
-          description:
-              context.tRead('activityEditedTask', {'name': n.caretakerName ?? ''}),
-          sub: n.taskTitle,
-          time: n.createdAt,
-        ));
-      } else if (n.type == AppNotificationType.taskDeleted) {
-        items.add(_ActivityItem(
-          id: 'task-${n.id}',
-          type: _ActivityType.taskDeleted,
-          description:
-              context.tRead('activityDeletedTask', {'name': n.caretakerName ?? ''}),
-          sub: n.taskTitle,
-          time: n.createdAt,
-        ));
-      } else if (n.type == AppNotificationType.farrowingRecorded) {
-        items.add(_ActivityItem(
-          id: 'farrowing-${n.id}',
-          type: _ActivityType.farrowingRecorded,
-          description: context.tRead('activityFarrowedSow', {
-            'name': n.caretakerName ?? '',
-            'sow': n.sowNumber ?? '',
-          }),
-          time: n.createdAt,
-        ));
-      }
-      // "healthAssessmentCreated" notifications are deliberately NOT
-      // surfaced here — the healthAssessments loop below already covers
-      // every Caretaker-submitted assessment (every risk level, with its
-      // badge). Adding the notification too would show the same event twice.
-    }
-
-    final uid = ownerUid;
-    if (uid != null) {
-      for (final a in healthAssessments) {
-        if (a.submittedBy.isEmpty || a.submittedBy == uid) continue;
-        items.add(_ActivityItem(
-          id: 'assessment-${a.id}',
-          type: a.riskLevel == HealthAssessment.riskLow
-              ? _ActivityType.assessment
-              : _ActivityType.assessmentAlert,
-          description: context.tRead('activityAssessmentFor',
-              {'name': a.submittedByName, 'sow': a.sowNumber}),
-          sub: a.sowNumber,
-          riskLevel: a.riskLevel,
-          // The actual submission timestamp, not assessmentDate (a plain
-          // calendar date the caretaker can backdate) — otherwise same-day
-          // assessments all collapse to the same noon sort key and lose
-          // their real order relative to each other and to every other
-          // activity type here, which all already sort by a real timestamp
-          // (notification.createdAt).
-          time: a.createdAt ?? DateTime.tryParse('${a.assessmentDate}T12:00:00'),
-        ));
-      }
-    }
-
+  List<_ActivityItem> _buildActivity() {
+    final items = <_ActivityItem>[
+      for (final n in notifications)
+        if (_caretakerActivity.contains(n.type))
+          (id: 'n-${n.id}', time: n.createdAt, notice: n, assessment: null),
+      if (ownerUid != null)
+        for (final a in healthAssessments)
+          if (a.submittedBy.isNotEmpty && a.submittedBy != ownerUid)
+            (
+              id: 'assessment-${a.id}',
+              // The actual submission time (assessmentDate can be backdated).
+              time:
+                  a.createdAt ??
+                  DateTime.tryParse('${a.assessmentDate}T12:00:00'),
+              notice: null,
+              assessment: a,
+            ),
+    ];
     items.sort((x, y) {
       final xt = x.time?.millisecondsSinceEpoch ?? 0;
       final yt = y.time?.millisecondsSinceEpoch ?? 0;
       return yt.compareTo(xt);
     });
-    return items.take(12).toList();
+    return items.take(_maxRows).toList();
   }
 
-  // Date label + time-of-day, e.g. "Today · 2:05 PM" — every activity type
-  // here now carries a real timestamp (see _buildActivity), so the clock
-  // time is always meaningful, not just a relative day label.
+  // Date label + time-of-day, e.g. "Today · 2:05 PM".
   String _formatActivityTime(BuildContext context, DateTime? at) {
     if (at == null) return '';
     // The server's time is UTC — show it in the phone's own (Philippine) time.
@@ -177,73 +106,191 @@ class RecentActivityCard extends StatelessWidget {
     final dateLabel = day == today
         ? context.tRead('activityToday')
         : day == yesterday
-            ? context.tRead('activityYesterday')
-            : '${time.month.toString().padLeft(2, '0')}/${time.day.toString().padLeft(2, '0')}/${time.year}';
+        ? context.tRead('activityYesterday')
+        : '${time.month.toString().padLeft(2, '0')}/${time.day.toString().padLeft(2, '0')}/${time.year}';
     return '$dateLabel · $clock';
   }
 
-  ({Color bg, IconData icon, Color iconColor}) _iconConfig(_ActivityItem item) {
-    switch (item.type) {
-      case _ActivityType.assessment:
-        return (bg: AppColors.emerald50, icon: Icons.monitor_heart_rounded, iconColor: AppColors.emerald600);
-      case _ActivityType.assessmentAlert:
-        final high = item.riskLevel == HealthAssessment.riskHigh;
-        return (
-          bg: high ? AppColors.red50 : AppColors.amber50,
-          icon: Icons.monitor_heart_rounded,
-          iconColor: high ? AppColors.red600 : AppColors.amber700,
-        );
-      case _ActivityType.taskCompleted:
-        return (bg: AppColors.blue50, icon: Icons.check_circle_rounded, iconColor: AppColors.blue600);
-      case _ActivityType.taskReopened:
-        return (bg: AppColors.amber50, icon: Icons.replay_rounded, iconColor: AppColors.amber600);
-      case _ActivityType.taskCreated:
-        return (bg: AppColors.purple50, icon: Icons.assignment_rounded, iconColor: AppColors.purple600);
-      case _ActivityType.taskEdited:
-        return (bg: AppColors.blue50, icon: Icons.edit_rounded, iconColor: AppColors.blue600);
-      case _ActivityType.taskDeleted:
-        return (bg: AppColors.red50, icon: Icons.delete_rounded, iconColor: AppColors.red600);
-      case _ActivityType.farrowingRecorded:
-        return (bg: AppColors.pink50, icon: Icons.savings_rounded, iconColor: AppColors.pink700);
-      case _ActivityType.caretakerJoined:
-        return (bg: AppColors.emerald50, icon: Icons.people_rounded, iconColor: AppColors.emerald600);
-    }
+  /// A row: the bell's icon in its colour, who did what (their name in
+  /// green), a small line, and when — tap opens it.
+  Widget _row(
+    BuildContext context, {
+    required Widget icon,
+    required (Color, Color) colours,
+    required String text,
+    required String? name,
+    required Widget? sub,
+    required String time,
+    bool needsYou = false,
+    required VoidCallback onTap,
+  }) {
+    final who = name ?? '';
+    final at = who.isEmpty ? -1 : text.indexOf(who);
+    const base = TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w500,
+      color: AppColors.neutral900,
+    );
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        color: needsYou ? AppColors.amber50.withValues(alpha: 0.5) : null,
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              margin: const EdgeInsets.only(top: 2),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: colours.$1,
+                shape: BoxShape.circle,
+              ),
+              child: icon,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text.rich(
+                    at < 0
+                        ? TextSpan(text: text)
+                        : TextSpan(
+                            children: [
+                              TextSpan(text: text.substring(0, at)),
+                              TextSpan(
+                                text: who,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.emerald700,
+                                ),
+                              ),
+                              TextSpan(text: text.substring(at + who.length)),
+                            ],
+                          ),
+                    style: base,
+                  ),
+                  if (sub != null || needsYou) ...[
+                    const SizedBox(height: 2),
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 6,
+                      children: [
+                        ?sub,
+                        if (needsYou)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 1,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.amber50,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: AppColors.amber200),
+                            ),
+                            child: Text(
+                              context.t('notifLabelActionNeeded'),
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.amber800,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 4),
+                  Text(
+                    time,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.neutral400,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
-  Widget? _riskBadge(BuildContext context, String? riskLevel) {
-    if (riskLevel == null) return null;
-    late final Color color;
-    late final String label;
-    if (riskLevel == HealthAssessment.riskLow) {
-      color = AppColors.emerald700;
-      label = context.tRead('activityRiskNormal');
-    } else if (riskLevel == HealthAssessment.riskMedium) {
-      color = AppColors.amber700;
-      label = context.tRead('activityRiskMonitoring');
-    } else {
-      color = AppColors.red700;
-      label = context.tRead('activityRiskAttention');
+  Widget _itemRow(BuildContext context, _ActivityItem item) {
+    final time = _formatActivityTime(context, item.time);
+    final n = item.notice;
+    if (n != null) {
+      final look = notificationLook(n);
+      final colours = notifColours(look.colour);
+      final words = notificationTexts(context, n);
+      return _row(
+        context,
+        icon: LucideIcon(look.glyph, size: 18, color: colours.$2),
+        colours: colours,
+        text: words.body,
+        name: n.caretakerName?.trim(),
+        sub: Text(
+          words.title,
+          style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+        ),
+        time: time,
+        needsYou: look.urgency == NotifUrgency.actionNeeded,
+        onTap: () => openNotificationTarget(context, n),
+      );
     }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 6,
-          height: 6,
-          margin: const EdgeInsets.only(right: 4),
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        Text(
-          label,
-          style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: color),
-        ),
-      ],
+    // A caretaker's health check, with how she was.
+    final a = item.assessment!;
+    final colours = notifColours(NotifColour.health);
+    final (Color dot, String key) = switch (a.riskLevel) {
+      HealthAssessment.riskHigh => (AppColors.red700, 'activityRiskAttention'),
+      HealthAssessment.riskMedium => (
+        AppColors.amber700,
+        'activityRiskMonitoring',
+      ),
+      _ => (AppColors.emerald700, 'activityRiskNormal'),
+    };
+    final name = a.submittedByName;
+    return _row(
+      context,
+      icon: LucideIcon(healthGlyph, size: 18, color: colours.$2),
+      colours: colours,
+      text: '$name ${context.t('activityAssessmentFor', {'sow': a.sowNumber})}',
+      name: name,
+      sub: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            margin: const EdgeInsets.only(right: 4),
+            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+          ),
+          Text(
+            context.t(key),
+            style: TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              color: dot,
+            ),
+          ),
+        ],
+      ),
+      time: time,
+      onTap: () => context.go(
+        '/sow-condition',
+        extra: HealthNotificationLaunch(sowId: a.sowId, assessmentId: a.id),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final activity = _buildActivity(context);
+    final activity = _buildActivity();
 
     return Container(
       decoration: BoxDecoration(
@@ -251,7 +298,11 @@ class RecentActivityCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.neutral100),
         boxShadow: const [
-          BoxShadow(color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1)),
+          BoxShadow(
+            color: Color(0x0A000000),
+            blurRadius: 3,
+            offset: Offset(0, 1),
+          ),
         ],
       ),
       child: Column(
@@ -266,7 +317,11 @@ class RecentActivityCard extends StatelessWidget {
               children: [
                 // Matches Web's Activity (lucide-react, an EKG/pulse line) —
                 // a feed/timeline concept, not a lightning bolt.
-                const Icon(Icons.timeline_rounded, size: 20, color: AppColors.emerald600),
+                const Icon(
+                  Icons.timeline_rounded,
+                  size: 20,
+                  color: AppColors.emerald600,
+                ),
                 const SizedBox(width: 8),
                 Text(
                   context.t('recentActivityTitle'),
@@ -284,17 +339,27 @@ class RecentActivityCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 32, horizontal: 16),
               child: Column(
                 children: [
-                  const Icon(Icons.timeline_rounded, size: 36, color: AppColors.neutral200),
+                  const Icon(
+                    Icons.timeline_rounded,
+                    size: 36,
+                    color: AppColors.neutral200,
+                  ),
                   const SizedBox(height: 8),
                   Text(
                     context.t('noRecentActivityTitle'),
-                    style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.neutral500),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.neutral500,
+                    ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     context.t('noRecentActivityDesc'),
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.neutral400,
+                    ),
                   ),
                 ],
               ),
@@ -306,67 +371,10 @@ class RecentActivityCard extends StatelessWidget {
                 shrinkWrap: true,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 itemCount: activity.length,
-                separatorBuilder: (_, _) => const Divider(height: 1, color: AppColors.neutral100),
-                itemBuilder: (itemContext, index) {
-                  final item = activity[index];
-                  final cfg = _iconConfig(item);
-                  final badge = _riskBadge(itemContext, item.riskLevel);
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          margin: const EdgeInsets.only(top: 2),
-                          decoration: BoxDecoration(color: cfg.bg, shape: BoxShape.circle),
-                          child: Icon(cfg.icon, size: 16, color: cfg.iconColor),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item.description,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w500,
-                                  color: AppColors.neutral900,
-                                ),
-                              ),
-                              if (item.sub != null || badge != null) ...[
-                                const SizedBox(height: 2),
-                                Wrap(
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  spacing: 6,
-                                  children: [
-                                    if (item.sub != null)
-                                      Text(
-                                        item.sub!,
-                                        style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
-                                      ),
-                                    ?badge,
-                                  ],
-                                ),
-                              ],
-                              const SizedBox(height: 4),
-                              Text(
-                                _formatActivityTime(itemContext, item.time),
-                                style: const TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w500,
-                                  color: AppColors.neutral400,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
+                separatorBuilder: (_, _) =>
+                    const Divider(height: 1, color: AppColors.neutral100),
+                itemBuilder: (itemContext, index) =>
+                    _itemRow(itemContext, activity[index]),
               ),
             ),
           const SizedBox(height: 4),

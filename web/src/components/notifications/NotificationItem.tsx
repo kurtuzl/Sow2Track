@@ -514,3 +514,58 @@ export function NotificationItem({
     </button>
   )
 }
+
+/** A caretaker's action as a Recent Activity row — the bell's own words,
+ *  icon and colour, their name in green; "Needs you" while it does. Same
+ *  as Mobile. */
+export function CaretakerActivityRow({
+  notification,
+  time,
+  onOpen,
+}: {
+  notification: AppNotification
+  time: string
+  onOpen: () => void
+}) {
+  const { t } = useLanguage()
+  const { title, body } = useNotificationText(notification)
+  const { Icon, colour, urgency } = notificationStyle(notification)
+  const name = notification.data.caretakerName?.trim() || ''
+  const at = name ? body.indexOf(name) : -1
+  const needsYou = urgency === 'actionNeeded'
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onOpen}
+        className={`flex w-full items-start gap-3 py-3.5 text-left transition-colors hover:bg-neutral-50/60 ${needsYou ? 'bg-amber-50/50' : ''}`}
+      >
+        <div className={`mt-0.5 flex size-9 flex-shrink-0 items-center justify-center rounded-full ${COLOUR_CLASS[colour]}`}>
+          <Icon className="size-[18px]" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium leading-snug text-neutral-900">
+            {at >= 0 ? (
+              <>
+                {body.slice(0, at)}
+                <span className="font-semibold text-emerald-700">{name}</span>
+                {body.slice(at + name.length)}
+              </>
+            ) : (
+              body
+            )}
+          </p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-neutral-500">{title}</span>
+            {needsYou && (
+              <span className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
+                {t('notifLabelActionNeeded')}
+              </span>
+            )}
+          </div>
+          <p className="mt-1 text-[11px] font-medium text-neutral-400">{time}</p>
+        </div>
+      </button>
+    </li>
+  )
+}

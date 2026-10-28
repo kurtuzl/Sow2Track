@@ -49,6 +49,11 @@ class PregnancyCheckApi {
   Future<void> decide(String breedingId, {required bool confirmed}) =>
       _client.post('/api/breedings/mine/$breedingId/${confirmed ? 'confirm' : 'unsuccessful'}');
 
+  /// Undo the caretaker's own decision (within 5 minutes).
+  Future<void> undoDecide(String breedingId, {required bool confirmed}) => _client.post(
+    '/api/breedings/mine/$breedingId/${confirmed ? 'undo-confirm' : 'undo-unsuccessful'}',
+  );
+
   /// Owner only (a mistaken entry).
   /// The Owner removes any check; a caretaker undoes their own (5 minutes).
   Future<void> remove(String id) => _client.delete('$_base/pregnancy-checks/$id');

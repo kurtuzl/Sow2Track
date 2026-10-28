@@ -284,6 +284,14 @@ class BreedingController extends ChangeNotifier {
   Future<void> undoUnsuccessful(String id) =>
       _mutate(() async => breedingApi.undoUnsuccessful(id));
 
+  /// Undo "Confirm Pregnant" (back to Awaiting Check).
+  Future<void> undoConfirm(String id) =>
+      _mutate(() async => breedingApi.undoConfirm(id));
+
+  /// Undo "Pregnancy lost" (pregnant again, plans back).
+  Future<void> undoLost(String id) =>
+      _mutate(() async => breedingApi.undoLost(id));
+
   Future<void> markLost(
     String id, {
     required String lostDate,

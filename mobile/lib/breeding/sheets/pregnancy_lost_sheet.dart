@@ -135,9 +135,28 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
       if (!mounted) return;
       // The reason goes back, for the question that follows.
       Navigator.of(context).pop(reason);
+      final c = context.read<BreedingController>();
+      final overlay = Overlay.of(context, rootOverlay: true);
+      final sowKey = JustDone.sow(widget.breeding.sowId);
+      final moved = context.tRead('flashMovedHere');
+      final undone = context.tRead('lostUndone', {'sow': widget.breeding.sowNumber});
+      final id = widget.breeding.id;
       showSnack(
         context,
         context.tRead('pregnancyLostToast', {'sow': widget.breeding.sowNumber}),
+        // Undo: pregnant again, her plans and tasks back.
+        actionLabel: context.tRead('undoAction'),
+        long: true,
+        onAction: () => c
+            .undoLost(id)
+            .then((_) async {
+              await vax?.load(silent: true);
+              showSnackIn(overlay, undone);
+              JustDone.mark([sowKey], moved);
+            })
+            .catchError((Object error) {
+              showSnackIn(overlay, describeError(error), tone: SnackTone.error);
+            }),
       );
       JustDone.mark([
         JustDone.sow(widget.breeding.sowId),

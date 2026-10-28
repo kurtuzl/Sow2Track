@@ -256,4 +256,13 @@ class MyHomeApi {
       },
     );
   }
+
+  /// Undo the caretaker's own farrowing (within 5 minutes): she's back in
+  /// gestation, the care ticked at farrowing back to planned.
+  Future<void> undoMyFarrowing(String breedingId) =>
+      _client.delete('/api/breedings/mine/$breedingId/farrow');
+
+  /// Undo the caretaker's own litter end (within 5 minutes).
+  Future<void> undoMyWeaning(String breedingId) =>
+      _client.delete('/api/breedings/mine/$breedingId/wean');
 }

@@ -61,6 +61,10 @@ export interface BreedingApi {
   markUnsuccessful(id: string, reason?: NotPregnantReason): Promise<Breeding>
   /** Undo "Not pregnant" — back to Awaiting Check. */
   undoUnsuccessful(id: string): Promise<Breeding>
+  /** Undo "Confirm Pregnant" — back to Awaiting Check; the plans it made go. */
+  undoConfirm(id: string): Promise<Breeding>
+  /** Undo "Pregnancy lost" — pregnant again, her plans and tasks back. */
+  undoLost(id: string): Promise<Breeding>
   /** A confirmed pregnancy lost before farrowing — kept as a failed breeding. */
   markLost(id: string, input: { lostDate: string; reason: LostReason; note?: string }): Promise<Breeding>
   rebreed(id: string, input: RebreedInput): Promise<Breeding>
@@ -128,6 +132,14 @@ export const breedingApi: BreedingApi = {
       `/api/breedings/${id}/undo-unsuccessful`,
       { method: 'POST' },
     )
+    return res.breeding
+  },
+  async undoConfirm(id) {
+    const res = await apiRequest<{ breeding: Breeding }>(`/api/breedings/${id}/undo-confirm`, { method: 'POST' })
+    return res.breeding
+  },
+  async undoLost(id) {
+    const res = await apiRequest<{ breeding: Breeding }>(`/api/breedings/${id}/undo-lost`, { method: 'POST' })
     return res.breeding
   },
   async markLost(id, input) {

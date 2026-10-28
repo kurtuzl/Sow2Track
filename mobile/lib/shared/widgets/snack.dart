@@ -26,6 +26,8 @@ void _remove(OverlayEntry entry) {
 ///
 /// [actionLabel] / [onAction]: one button on the message (e.g. "Add a
 /// note"); tapping it closes the message and runs [onAction].
+/// [secondLabel] / [onSecond]: a second, plainer one (Undo + "Breed her").
+/// [long]: stays 10 seconds (Undo — time to notice the mistake), like Web.
 void showSnack(
   BuildContext context,
   String message, {
@@ -33,6 +35,9 @@ void showSnack(
   SnackTone? tone,
   String? actionLabel,
   VoidCallback? onAction,
+  String? secondLabel,
+  VoidCallback? onSecond,
+  bool long = false,
 }) {
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) return;
@@ -42,6 +47,9 @@ void showSnack(
     tone: tone ?? (isError ? SnackTone.error : SnackTone.success),
     actionLabel: actionLabel,
     onAction: onAction,
+    secondLabel: secondLabel,
+    onSecond: onSecond,
+    long: long,
   );
 }
 
@@ -53,6 +61,9 @@ void showSnackIn(
   SnackTone tone = SnackTone.success,
   String? actionLabel,
   VoidCallback? onAction,
+  String? secondLabel,
+  VoidCallback? onSecond,
+  bool long = false,
 }) {
   // One at a time: a new message replaces the one showing.
   final previous = _current;
@@ -65,6 +76,9 @@ void showSnackIn(
       onClose: () => _remove(entry),
       actionLabel: actionLabel,
       onAction: onAction,
+      secondLabel: secondLabel,
+      onSecond: onSecond,
+      long: long,
     ),
   );
   _current = entry;
@@ -79,6 +93,9 @@ class _Toast extends StatefulWidget {
     required this.onClose,
     this.actionLabel,
     this.onAction,
+    this.secondLabel,
+    this.onSecond,
+    this.long = false,
   });
 
   final String message;
@@ -86,6 +103,9 @@ class _Toast extends StatefulWidget {
   final VoidCallback onClose;
   final String? actionLabel;
   final VoidCallback? onAction;
+  final String? secondLabel;
+  final VoidCallback? onSecond;
+  final bool long;
 
   @override
   State<_Toast> createState() => _ToastState();
@@ -105,7 +125,9 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
     // A button stays a little longer too — time to tap it.
     _timer = Timer(
       Duration(
-        seconds: widget.tone == SnackTone.error || widget.onAction != null
+        seconds: widget.long
+            ? 10
+            : widget.tone == SnackTone.error || widget.onAction != null
             ? 6
             : 4,
       ),
@@ -226,6 +248,24 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
                             ),
                           ),
                           child: Text(widget.actionLabel!),
+                        ),
+                      if (widget.secondLabel != null && widget.onSecond != null)
+                        TextButton(
+                          key: const Key('appToastSecond'),
+                          onPressed: () {
+                            widget.onClose();
+                            widget.onSecond!();
+                          },
+                          style: TextButton.styleFrom(
+                            foregroundColor: fg,
+                            minimumSize: const Size(0, 28),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            textStyle: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          child: Text(widget.secondLabel!),
                         ),
                       SizedBox(
                         width: 32,

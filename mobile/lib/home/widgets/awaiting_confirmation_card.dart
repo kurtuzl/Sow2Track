@@ -340,15 +340,41 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
     );
   }
 
-  Future<void> _run(Future<void> Function() action, String okMessage) async {
+  /// [undo] / [undone]: Undo on the message (it takes the save back).
+  Future<void> _run(
+    Future<void> Function() action,
+    String okMessage, {
+    Future<void> Function()? undo,
+    String? undone,
+  }) async {
+    // Taken now: she may leave this list (and this card) on save.
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final moved = context.tRead('flashMovedHere');
+    final undoLabel = context.tRead('undoAction');
+    final sowKey = JustDone.sow(b.sowId);
     setState(() => _busy = true);
     try {
       await action();
-      if (!mounted) return;
-      setState(() => _busy = false);
-      showSnack(context, okMessage);
+      if (mounted) setState(() => _busy = false);
+      showSnackIn(
+        overlay,
+        okMessage,
+        actionLabel: undo == null ? null : undoLabel,
+        long: undo != null,
+        onAction: undo == null
+            ? null
+            : () => undo()
+                  .then((_) {
+                    if (undone != null) showSnackIn(overlay, undone);
+                    JustDone.mark([sowKey], moved);
+                  })
+                  .catchError((Object error) {
+                    showSnackIn(overlay, describeError(error), tone: SnackTone.error);
+                  }),
+      );
       // Confirmed or bred again: she's in another list now, outlined there.
-      JustDone.mark([JustDone.sow(b.sowId)], context.tRead('flashMovedHere'));
+      JustDone.mark([sowKey], moved);
+      if (!mounted) return;
     } catch (error) {
       if (mounted) {
         setState(() => _busy = false);
@@ -738,6 +764,11 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                                         context.tRead('pregnancyConfirmedFor', {
                                           'sow': b.sowNumber,
                                         }),
+                                        undo: () async {
+                                          await c.undoConfirm(b.id);
+                                          await vax?.load(silent: true);
+                                        },
+                                        undone: context.tRead('confirmUndone'),
                                       );
                                       // Her plan from last farrowing, offered
                                       // right away (all ticked, one tap).

@@ -104,6 +104,10 @@ class PregnancyCheckController extends ChangeNotifier {
   Future<void> decide(String breedingId, {required bool confirmed}) =>
       api.decide(breedingId, confirmed: confirmed);
 
+  /// Undo the caretaker's own decision (within 5 minutes).
+  Future<void> undoDecide(String breedingId, {required bool confirmed}) =>
+      api.undoDecide(breedingId, confirmed: confirmed);
+
   Future<void> remove(String id) async {
     await api.remove(id);
     _checks = [for (final c in _checks) if (c.id != id) c];

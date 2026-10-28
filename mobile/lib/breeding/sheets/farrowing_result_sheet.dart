@@ -366,11 +366,31 @@ class _FarrowingResultFormState extends State<_FarrowingResultForm> {
       );
       vax?.load(silent: true);
       if (!mounted) return;
+      final breedings = context.read<BreedingController>();
+      final overlay = Overlay.of(context, rootOverlay: true);
+      final sowKey = JustDone.sow(widget.breeding.sowId);
+      final moved = context.tRead('flashMovedHere');
+      final undone = context.tRead('farrowUndone', {'sow': widget.breeding.sowNumber});
+      final id = widget.breeding.id;
       Navigator.of(context).pop();
-      showSnack(context, context.tRead('farrowingResultSaved'));
-      JustDone.mark([
-        JustDone.sow(widget.breeding.sowId),
-      ], context.tRead(widget.edit ? 'flashUpdated' : 'flashMovedHere'));
+      showSnack(
+        context,
+        context.tRead('farrowingResultSaved'),
+        // Undo: the record goes (still pregnant), care ticked back to planned.
+        actionLabel: context.tRead('undoAction'),
+        long: true,
+        onAction: () => breedings
+            .removeFarrowing(id)
+            .then((_) async {
+              await vax?.load(silent: true);
+              showSnackIn(overlay, undone);
+              JustDone.mark([sowKey], moved);
+            })
+            .catchError((Object error) {
+              showSnackIn(overlay, describeError(error), tone: SnackTone.error);
+            }),
+      );
+      JustDone.mark([sowKey], context.tRead(widget.edit ? 'flashUpdated' : 'flashMovedHere'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);

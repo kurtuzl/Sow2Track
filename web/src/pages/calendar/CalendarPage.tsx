@@ -1957,6 +1957,7 @@ export function CalendarPage() {
           farrowingDayPlan={farrowingDayPlanOf(vaccinationRecords, farrowingFor.id)}
           onClose={() => setFarrowingFor(null)}
           onSaved={handleFarrowingSaved}
+          onUndone={handleFarrowingSaved}
         />
       )}
 

@@ -70,6 +70,14 @@ class BreedingApi {
   Future<Breeding> undoUnsuccessful(String id) =>
       _one(_client.post('/api/breedings/$id/undo-unsuccessful'));
 
+  /// Undo "Confirm Pregnant" — back to Awaiting Check; the plans it made go.
+  Future<Breeding> undoConfirm(String id) =>
+      _one(_client.post('/api/breedings/$id/undo-confirm'));
+
+  /// Undo "Pregnancy lost" — pregnant again, her plans and tasks back.
+  Future<Breeding> undoLost(String id) =>
+      _one(_client.post('/api/breedings/$id/undo-lost'));
+
   /// A confirmed pregnancy lost before farrowing — kept as a failed breeding.
   /// [note]: "other" — what happened, in the Owner's words.
   Future<Breeding> markLost(

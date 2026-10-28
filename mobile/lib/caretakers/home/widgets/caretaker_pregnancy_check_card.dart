@@ -8,6 +8,7 @@ import '../../../i18n/t.dart';
 import '../../../models/breeding.dart';
 import '../../../pregnancy_check/pregnancy_check_panel.dart';
 import '../../../shared/widgets/snack.dart';
+import '../../../shared/widgets/highlight_frame.dart' show JustDone;
 import '../../../state/auth_controller.dart';
 import '../../../state/my_caretaker_controller.dart';
 import '../../../state/my_home_controller.dart';
@@ -76,11 +77,33 @@ class _CaretakerPregnancyCheckCardState extends State<CaretakerPregnancyCheckCar
         ? context.tRead('pregnancyConfirmedFor', {'sow': b.sowNumber})
         : context.tRead('markedUnsuccessfulFor', {'sow': b.sowNumber});
     final home = context.read<MyHomeController>();
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final undoLabel = context.tRead('undoAction');
+    final undone = context.tRead('confirmUndone');
+    final sowKey = JustDone.sow(b.sowId);
+    final moved = context.tRead('flashMovedHere');
+    final id = b.id;
     setState(() => _busy = true);
     try {
       await checks.decide(b.id, confirmed: confirmed);
       await home.load(silent: true);
-      if (mounted) showSnack(context, ok);
+      // Undo (their own, within 5 minutes): waiting for her check again.
+      showSnackIn(
+        overlay,
+        ok,
+        actionLabel: undoLabel,
+        long: true,
+        onAction: () => checks
+            .undoDecide(id, confirmed: confirmed)
+            .then((_) => home.load(silent: true))
+            .then((_) {
+              showSnackIn(overlay, undone);
+              JustDone.mark([sowKey], moved);
+            })
+            .catchError((Object error) {
+              showSnackIn(overlay, describeError(error), tone: SnackTone.error);
+            }),
+      );
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
     } finally {

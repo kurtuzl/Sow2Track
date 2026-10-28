@@ -174,7 +174,19 @@ export function GestationPage() {
     try {
       const updated = await breedingApi.markLost(losing.id, input)
       setBreedings((prev) => prev.map((b) => (b.id === updated.id ? updated : b)))
-      toast.success(t('pregnancyLostToast', { sow: losing.sowNumber }))
+      const lostId = losing.id
+      toast.success(t('pregnancyLostToast', { sow: losing.sowNumber }), {
+        duration: 10000,
+        action: {
+          label: t('undoAction'),
+          onClick: () => {
+            setAskAfterLost(null)
+            void runAction(lostId, () => breedingApi.undoLost(lostId), t('lostUndone', { sow: updated.sowNumber }), (b) =>
+              showHer(b.sowId, 'gestation', 'flashMovedHere'),
+            ).then(() => loadVaccinationRecords())
+          },
+        },
+      })
       setLosing(null)
       setAskAfterLost({
         breedingId: updated.id,
@@ -553,7 +565,27 @@ export function GestationPage() {
     )
     const heatLine = heat.soon ? t('litterHeatLine', { date: heat.date }) : t('litterHeatSecondLine', { date: heat.date })
     toast.success(`${t('litterSavedFor', { sow: tag })} ${heatLine}`, {
+      duration: 10000,
+      // Undo: nursing again, her Weaning plan back — her card stays.
       action: {
+        label: t('undoAction'),
+        onClick: () => {
+          leave()
+          document.querySelector(sowCard(breeding.sowId))?.classList.remove('opacity-0')
+          setBusyId(breeding.id)
+          void breedingApi
+            .clearWean(breeding.id)
+            .then((back) => {
+              setBreedings((prev) => prev.map((b) => (b.id === back.id ? back : b)))
+              toast.success(t('weanUndone', { sow: tag }))
+              showHer(back.sowId, 'after', 'flashMovedHere')
+              loadVaccinationRecords()
+            })
+            .catch((error) => toast.error(error instanceof Error ? error.message : t('couldNotUpdateBreeding')))
+            .finally(() => setBusyId(null))
+        },
+      },
+      cancel: {
         label: t('litterBreedHer'),
         onClick: () => {
           leave()
@@ -631,12 +663,16 @@ export function GestationPage() {
     fn: () => Promise<Breeding>,
     successMessage: string,
     after?: (updated: Breeding) => void,
+    undo?: () => void,
   ) {
     setBusyId(id)
     try {
       const updated = await fn()
       setBreedings((prev) => prev.map((b) => (b.id === id ? updated : b)))
-      toast.success(successMessage)
+      toast.success(
+        successMessage,
+        undo ? { duration: 10000, action: { label: t('undoAction'), onClick: undo } } : undefined,
+      )
       after?.(updated)
     } catch (error) {
       toast.error(
@@ -651,8 +687,17 @@ export function GestationPage() {
     // Confirming plans "Transfer to Farrowing Pen" on the server — reload the
     // plans so the card shows it straight away (no page refresh needed).
     // Then, if she has a plan from her last farrowing, offer it right away.
-    void runAction(id, () => breedingApi.confirm(id), t('pregnancyConfirmedMessage'), (b) =>
-      showHer(b.sowId, 'gestation', 'flashMovedHere'),
+    void runAction(
+      id,
+      () => breedingApi.confirm(id),
+      t('pregnancyConfirmedMessage'),
+      (b) => showHer(b.sowId, 'gestation', 'flashMovedHere'),
+      () => {
+        setPreviousPlanFor(null)
+        void runAction(id, () => breedingApi.undoConfirm(id), t('confirmUndone'), (b) =>
+          showHer(b.sowId, 'awaiting', 'flashMovedHere'),
+        ).then(() => loadVaccinationRecords())
+      },
     ).then(() => {
       loadVaccinationRecords()
       void loadPreviousPlans().then((plans) => {
@@ -1325,6 +1370,12 @@ export function GestationPage() {
           farrowingDayPlan={farrowingDayPlanOf(vaccinationRecords, farrowingFor.id)}
           onClose={() => setFarrowingFor(null)}
           onSaved={handleFarrowed}
+          onUndone={(back) => {
+            setBreedings((prev) => prev.map((b) => (b.id === back.id ? back : b)))
+            showHer(back.sowId, 'gestation', 'flashMovedHere')
+            void sowApi.list().then(setSows).catch(() => {})
+            loadVaccinationRecords()
+          }}
         />
       )}
 

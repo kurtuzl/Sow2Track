@@ -110,6 +110,25 @@ class AfterFarrowingCard extends StatelessWidget {
         '${context.tRead('litterSavedFor', {'sow': sow.tagId})} '
         '${context.tRead(heat.soon ? 'litterHeatLine' : 'litterHeatSecondLine', {'date': heat.date})}';
     final breedHer = context.tRead('litterBreedHer');
+    final undoLabel = context.tRead('undoAction');
+    final undone = context.tRead('weanUndone', {'sow': sow.tagId});
+    final moved = context.tRead('flashMovedHere');
+    // Undo: nursing again, her Weaning plan back (the caretaker: their own,
+    // within 5 minutes).
+    Future<void> undo() async {
+      try {
+        if (caretakerRecords && mine != null) {
+          await mine.undoWeaning(breeding.id);
+        } else {
+          await breedings.clearWeaning(breeding.id);
+        }
+        await vax?.load(silent: true);
+        showSnackIn(overlay, undone);
+        JustDone.mark([JustDone.sow(sow.id)], moved);
+      } catch (error) {
+        showSnackIn(overlay, describeError(error), tone: SnackTone.error);
+      }
+    }
     // Saved: her card says "✓ Weaned" for a moment, then leaves After
     // Farrowing (she's Open now); the message names her. Same as Web.
     void onSaved() {
@@ -117,9 +136,12 @@ class AfterFarrowingCard extends StatelessWidget {
       showSnackIn(
         overlay,
         message,
+        actionLabel: undoLabel,
+        onAction: () => undo(),
+        long: true,
         // Breeding her is the Owner's.
-        actionLabel: caretakerRecords ? null : breedHer,
-        onAction: caretakerRecords
+        secondLabel: caretakerRecords ? null : breedHer,
+        onSecond: caretakerRecords
             ? null
             : () => openCreateBreedingSheet(nav.context, sowId: sow.id),
       );

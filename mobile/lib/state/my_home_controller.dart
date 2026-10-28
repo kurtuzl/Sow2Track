@@ -303,4 +303,16 @@ class MyHomeController extends ChangeNotifier {
     if (keepFor != null) await Future<void>.delayed(keepFor);
     await load(silent: true);
   }
+
+  /// Undo their own farrowing (5 minutes): back in gestation.
+  Future<void> undoFarrowing(String breedingId) async {
+    await api.undoMyFarrowing(breedingId);
+    await load(silent: true);
+  }
+
+  /// Undo their own litter end (5 minutes): nursing again.
+  Future<void> undoWeaning(String breedingId) async {
+    await api.undoMyWeaning(breedingId);
+    await load(silent: true);
+  }
 }

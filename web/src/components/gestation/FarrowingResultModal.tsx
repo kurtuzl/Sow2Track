@@ -40,6 +40,9 @@ interface FarrowingResultModalProps {
   farrowingDayPlan?: VaccinationRecord[]
   onClose: () => void
   onSaved: (breeding: Breeding) => void
+  /** A new record's message has Undo: the record is removed (still
+   *  pregnant), the care ticked at farrowing back to planned. */
+  onUndone?: (breeding: Breeding) => void
   /** Edit mode, her latest cycle only: a quiet "Remove this record" link. */
   onRemove?: () => void
 }
@@ -53,6 +56,7 @@ export function FarrowingResultModal({
   farrowingDayPlan = [],
   onClose,
   onSaved,
+  onUndone,
   onRemove,
 }: FarrowingResultModalProps) {
   const { t, language } = useLanguage()
@@ -244,11 +248,25 @@ export function FarrowingResultModal({
       const saved = editMode
         ? await breedingApi.updateFarrowing(breeding.id, input)
         : await breedingApi.farrow(breeding.id, input)
-      toast.success(
-        editMode
-          ? (movedToast(t, saved.moved) ?? t('farrowingRecordUpdated'))
-          : t('farrowingResultSavedSuccess'),
-      )
+      if (editMode) {
+        toast.success(movedToast(t, saved.moved) ?? t('farrowingRecordUpdated'))
+      } else {
+        // Undo: the record goes (she's still pregnant), care ticked back.
+        toast.success(t('farrowingResultSavedSuccess'), {
+          duration: 10000,
+          action: {
+            label: t('undoAction'),
+            onClick: () =>
+              void breedingApi
+                .deleteFarrowing(saved.id, { outcome: 'still-pregnant' })
+                .then((back) => {
+                  toast.success(t('farrowUndone', { sow: back.sowNumber }))
+                  onUndone?.(back)
+                })
+                .catch((error) => toast.error(error instanceof Error ? error.message : t('couldNotUpdateBreeding'))),
+          },
+        })
+      }
       if (showPlan && givenCount > 0) {
         toast.success(t('farrowingDayPlanDoneToast', { n: givenCount }))
       }

@@ -10,6 +10,7 @@ import '../../../shared/widgets/app_bottom_sheet.dart';
 import '../../../shared/widgets/date_field.dart';
 import '../../../shared/widgets/primary_button.dart';
 import '../../../shared/widgets/snack.dart';
+import '../../../shared/widgets/highlight_frame.dart' show JustDone;
 import '../../../sow_condition/vaccination/farrowing_day_plan.dart';
 import '../../../state/my_home_controller.dart';
 import '../../../state/vaccination_controller.dart';
@@ -138,8 +139,30 @@ class _CaretakerFarrowingResultFormState
           );
       vax?.load(silent: true);
       if (!mounted) return;
+      final home = context.read<MyHomeController>();
+      final overlay = Overlay.of(context, rootOverlay: true);
+      final sowKey = JustDone.sow(widget.breeding.sowId);
+      final moved = context.tRead('flashMovedHere');
+      final undone = context.tRead('farrowUndone', {'sow': widget.breeding.sowNumber});
+      final id = widget.breeding.id;
       Navigator.of(context).pop();
-      showSnack(context, context.tRead('farrowingResultSaved'));
+      showSnack(
+        context,
+        context.tRead('farrowingResultSaved'),
+        // Undo (their own, within 5 minutes): back in gestation.
+        actionLabel: context.tRead('undoAction'),
+        long: true,
+        onAction: () => home
+            .undoFarrowing(id)
+            .then((_) async {
+              await vax?.load(silent: true);
+              showSnackIn(overlay, undone);
+              JustDone.mark([sowKey], moved);
+            })
+            .catchError((Object error) {
+              showSnackIn(overlay, describeError(error), tone: SnackTone.error);
+            }),
+      );
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);

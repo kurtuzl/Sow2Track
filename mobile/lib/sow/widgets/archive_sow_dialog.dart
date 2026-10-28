@@ -28,19 +28,30 @@ Future<ArchiveChoice?> showArchiveSowDialog(
   BuildContext context, {
   String? warning,
   String? initialReason,
+  bool hasCaretaker = false,
 }) {
   return showDialog<ArchiveChoice>(
     context: context,
     animationStyle: dialogAnimation,
-    builder: (_) =>
-        _ArchiveSowDialog(warning: warning, initialReason: initialReason),
+    builder: (_) => _ArchiveSowDialog(
+      warning: warning,
+      initialReason: initialReason,
+      hasCaretaker: hasCaretaker,
+    ),
   );
 }
 
 class _ArchiveSowDialog extends StatefulWidget {
-  const _ArchiveSowDialog({this.warning, this.initialReason});
+  const _ArchiveSowDialog({
+    this.warning,
+    this.initialReason,
+    this.hasCaretaker = false,
+  });
 
   final String? warning;
+
+  /// She has a caretaker ("What happens" says they stop seeing her).
+  final bool hasCaretaker;
 
   /// Already picked ('died' from a card's "Sow died?").
   final String? initialReason;
@@ -215,6 +226,57 @@ class _ArchiveSowDialogState extends State<_ArchiveSowDialog> {
                         ),
                       ),
                       onChanged: (_) => setState(() {}),
+                    ),
+                  ],
+                  // What happens — and that it can be taken back. Same as Web.
+                  if (_reason != null) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      key: const Key('archiveWhatHappens'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.neutral50,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            context.t('archiveWhatHappens'),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.neutral800,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          for (final key in [
+                            'archiveWhatPlans',
+                            'archiveWhatTasks',
+                            if (widget.hasCaretaker) 'archiveWhatCaretaker',
+                          ])
+                            Text(
+                              '•  ${context.t(key)}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                height: 1.5,
+                                color: AppColors.neutral700,
+                              ),
+                            ),
+                          const SizedBox(height: 4),
+                          Text(
+                            context.t('archiveWhatUndo'),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              height: 1.4,
+                              color: AppColors.neutral500,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ],

@@ -6,6 +6,12 @@ const {
   confirmPregnancy,
   markUnsuccessful,
   undoUnsuccessful,
+  undoConfirm,
+  undoLost,
+  undoMyConfirm,
+  undoMyUnsuccessful,
+  undoMyFarrowing,
+  undoMyWeaning,
   markPregnancyLost,
   confirmMyPregnancy,
   markMyUnsuccessful,
@@ -41,6 +47,11 @@ const router = express.Router();
 router.get("/mine", verifyToken, requireRole(["Caretaker"]), getMyBreedings);
 router.post("/mine/:id/farrow", verifyToken, requireRole(["Caretaker"]), farrowMyBreeding);
 router.post("/mine/:id/wean", verifyToken, requireRole(["Caretaker"]), recordMyWeaning);
+// Their own save, within 5 minutes (Undo).
+router.delete("/mine/:id/farrow", verifyToken, requireRole(["Caretaker"]), undoMyFarrowing);
+router.delete("/mine/:id/wean", verifyToken, requireRole(["Caretaker"]), undoMyWeaning);
+router.post("/mine/:id/undo-confirm", verifyToken, requireRole(["Caretaker"]), undoMyConfirm);
+router.post("/mine/:id/undo-unsuccessful", verifyToken, requireRole(["Caretaker"]), undoMyUnsuccessful);
 // Heat checks on the caretaker's own sows — the Owner decides.
 router.get("/mine/pregnancy-checks", verifyToken, requireRole(["Caretaker"]), listMyChecks);
 router.post("/mine/:id/pregnancy-checks", verifyToken, requireRole(["Caretaker"]), recordMyCheck);
@@ -62,6 +73,9 @@ router.patch("/:id", updateBreeding);
 router.post("/:id/confirm", confirmPregnancy);
 router.post("/:id/unsuccessful", markUnsuccessful);
 router.post("/:id/undo-unsuccessful", undoUnsuccessful);
+// Undo / Remove (mistake): a confirmation, a pregnancy lost.
+router.post("/:id/undo-confirm", undoConfirm);
+router.post("/:id/undo-lost", undoLost);
 // A confirmed pregnancy that ended before farrowing.
 router.post("/:id/lost", markPregnancyLost);
 router.post("/:id/rebreed", rebreed);

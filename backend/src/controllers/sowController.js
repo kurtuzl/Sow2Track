@@ -6,7 +6,8 @@ const {
 const { findMyActiveCaretaker, canViewSow } = require("../utils/caretakerAccess");
 const { manilaToday } = require("../utils/gestation");
 const { ARCHIVED_REASON, endPregnancy } = require("../utils/pregnancyLoss");
-const { OPEN_PLAN_SQL } = require("../utils/careNotNeeded");
+const { OPEN_PLAN_SQL, restoreNotNeeded } = require("../utils/careNotNeeded");
+const { setAsideTasks, bringBackTasks, correctionNote } = require("../utils/setAside");
 const { parseIdentification, serializeIdentification } = require("../utils/identification");
 
 // Archiving a sow (died, sold) ends a pregnancy she's in — confirmed or
@@ -17,13 +18,99 @@ const archiveEffects = {
   /** Her not-done tasks (anyone's) — she left the farm. Not her piglets'
    *  care still to do: they're still on the farm (bottle-fed, another sow). */
   async removeOpenTasks(sowId, farmId) {
-    const { rowCount } = await pool.query(
-      `DELETE FROM tasks t WHERE t.farm_id = $1 AND t.sow_id = $2 AND NOT t.completed
+    // Set aside (kept whole), so Restore puts them back.
+    return setAsideTasks(
+      pool,
+      "sow-archived",
+      `farm_id = $2 AND sow_id = $3
          AND NOT EXISTS (SELECT 1 FROM vaccination_records v
-                         WHERE v.id = t.vaccination_record_id AND v.type = 'piglet' AND ${OPEN_PLAN_SQL("v")})`,
+                         WHERE v.id = tasks.vaccination_record_id AND v.type = 'piglet' AND ${OPEN_PLAN_SQL("v")})`,
       [farmId, sowId]
     );
-    return rowCount ?? 0;
+  },
+  /** How she was before archiving — her caretaker and the pregnancy it
+   *  ends — so Restore can bring them back. */
+  async snapshotBeforeArchive(current) {
+    const { rows } = await pool.query(
+      `SELECT id, pregnancy_status, breeding_attempts, farrowing_caretaker_id, pregnancy_decided_by_uid,
+         pregnancy_decided_by_name, pregnancy_decided_by_role, pregnancy_decided_at
+       FROM breedings
+       WHERE sow_id = $1 AND farm_id = $2 AND NOT completed AND pregnancy_status IN ('pending', 'confirmed')`,
+      [current.id, current.farm_id]
+    );
+    await pool.query(`UPDATE sows SET archive_snapshot = $2 WHERE id = $1`, [
+      current.id,
+      JSON.stringify({ assignedTo: current.assigned_to ?? null, status: current.status ?? null, breedings: rows }),
+    ]);
+  },
+  /** Restored: everything archiving took away comes back — the pregnancy it
+   *  ended (if nothing newer happened since), its plans and tasks, her
+   *  caretaker (if still on the farm). A note stays in her history. */
+  async restoreEverything(sowId, farmId, actor) {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const { rows: sowRows } = await client.query(`SELECT archive_snapshot FROM sows WHERE id = $1`, [sowId]);
+      const snap = sowRows[0]?.archive_snapshot ?? null;
+      for (const before of snap?.breedings ?? []) {
+        const { rows } = await client.query(
+          `SELECT b.pregnancy_status, b.breeding_attempts,
+             EXISTS (SELECT 1 FROM breedings n WHERE n.sow_id = b.sow_id AND n.id <> b.id AND n.created_at > b.created_at) AS newer
+           FROM breedings b WHERE b.id = $1`,
+          [before.id]
+        );
+        const now = rows[0];
+        const attempts = Array.isArray(now?.breeding_attempts) ? now.breeding_attempts : [];
+        const endedByArchive = attempts[attempts.length - 1]?.lostReason === ARCHIVED_REASON;
+        if (!now || now.pregnancy_status !== "unsuccessful" || !endedByArchive || now.newer) continue;
+        await client.query(
+          `UPDATE breedings SET pregnancy_status = $2, breeding_attempts = $3, farrowing_caretaker_id = $4,
+             pregnancy_decided_by_uid = $5, pregnancy_decided_by_name = $6, pregnancy_decided_by_role = $7,
+             pregnancy_decided_at = $8, corrections = corrections || $9::jsonb, updated_at = now()
+           WHERE id = $1`,
+          [
+            before.id,
+            before.pregnancy_status,
+            JSON.stringify(before.breeding_attempts ?? []),
+            before.farrowing_caretaker_id ?? null,
+            before.pregnancy_decided_by_uid ?? null,
+            before.pregnancy_decided_by_name ?? null,
+            before.pregnancy_decided_by_role ?? null,
+            before.pregnancy_decided_at ?? null,
+            correctionNote("restored", actor),
+          ]
+        );
+        await restoreNotNeeded(client, { breedingId: before.id, reasons: ["sow-archived"] });
+      }
+      // Her own plans (after farrowing, between cycles) and every task set aside.
+      await client.query(
+        `UPDATE vaccination_records v SET not_needed_reason = NULL, updated_at = now()
+         WHERE v.sow_id = $1 AND v.type = 'sow' AND v.not_needed_reason IN ('sow-died', 'sow-archived')
+           AND (v.breeding_id IS NULL
+                OR EXISTS (SELECT 1 FROM breedings b WHERE b.id = v.breeding_id AND b.completed))`,
+        [sowId]
+      );
+      await bringBackTasks(client, `s.sow_id = $1 AND s.reason IN ('sow-archived', 'sow-died')`, [sowId]);
+      // Her caretaker, if still active on this farm.
+      if (snap?.assignedTo) {
+        await client.query(
+          `UPDATE sows SET assigned_to = $2 WHERE id = $1 AND assigned_to IS NULL
+             AND EXISTS (SELECT 1 FROM caretakers c WHERE c.id = $2 AND c.farm_id = $3 AND c.status = 'active')`,
+          [sowId, snap.assignedTo, farmId]
+        );
+      }
+      if (snap?.status) await client.query(`UPDATE sows SET status = $2 WHERE id = $1`, [sowId, snap.status]);
+      await client.query(
+        `UPDATE sows SET archive_snapshot = NULL, corrections = corrections || $2::jsonb WHERE id = $1`,
+        [sowId, correctionNote("restored", actor)]
+      );
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    } finally {
+      client.release();
+    }
   },
   /** Her own plans not done yet (after farrowing, between cycles): not
    *  needed — she died / left. Kept in her history. */
@@ -233,6 +320,16 @@ const serializeSow = (row) => ({
   archiveReason: row.archive_reason ?? null,
   // Archived as "Other": why, in the farmer's words.
   archiveNote: row.archive_note ?? null,
+  // Archived: what Restore brings back — her caretaker, the pregnancies
+  // archiving ended ({ id, status }).
+  restoreInfo: row.archive_snapshot
+    ? {
+        caretakerId: row.archive_snapshot.assignedTo ?? null,
+        pregnancies: (row.archive_snapshot.breedings ?? []).map((b) => ({ id: b.id, status: b.pregnancy_status })),
+      }
+    : null,
+  // "Restored by …" notes for her history.
+  corrections: Array.isArray(row.corrections) ? row.corrections : [],
   assignedTo: row.assigned_to ?? null,
   farmId: row.farm_id,
   ownerId: row.owner_id,
@@ -607,11 +704,17 @@ const updateSow = async (req, res) => {
       }
       throw updateError;
     }
-    const saved = result.rows[0];
+    let saved = result.rows[0];
     const previousAssignedTo = current.assigned_to ?? null;
 
     // Archived while pregnant / waiting for her check: that pregnancy ends.
     if (nextArchived === true && !current.archived) {
+      // How she was (caretaker, pregnancy) — Restore brings it back.
+      try {
+        await archiveEffects.snapshotBeforeArchive(current);
+      } catch (snapshotError) {
+        console.error(snapshotError);
+      }
       await archiveEffects.endActivePregnancies(req.params.id, req.farmId, {
         uid: req.user.uid,
         name: req.userProfile?.displayName || req.userProfile?.email || "Owner",
@@ -640,10 +743,16 @@ const updateSow = async (req, res) => {
       }
     }
 
-    // Restored: her own plans set aside when she was archived are back.
+    // Restored: everything archiving took away comes back (pregnancy, plans,
+    // tasks, caretaker) — see archiveEffects.restoreEverything.
     if (nextArchived === false && current.archived) {
       try {
-        await archiveEffects.restoreHerPlans(req.params.id);
+        await archiveEffects.restoreEverything(req.params.id, req.farmId, {
+          name: req.userProfile?.displayName || req.userProfile?.email || "Owner",
+          role: "Owner",
+        });
+        const { rows: fresh } = await pool.query(`SELECT * FROM sows WHERE id = $1`, [req.params.id]);
+        if (fresh[0]) saved = fresh[0];
       } catch (restoreError) {
         console.error(restoreError);
       }

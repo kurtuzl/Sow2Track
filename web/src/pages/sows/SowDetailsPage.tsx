@@ -35,7 +35,6 @@ import { SowStageChip } from '../../components/sows/SowStageChip'
 import {
   LOST_REASON_KEYS,
   attemptOutcomeOf,
-  daysBetweenDates,
   gestationDay,
   gestationProgress,
   gestationTagOf,
@@ -43,9 +42,9 @@ import {
 import { useLanguage } from '../../hooks/useLanguage'
 import { useAuth } from '../../hooks/useAuth'
 import type { TranslationKey } from '../../lib/i18n/translations'
-import type { ArchiveReason, Boar, Breeding, HealthAssessment, LitterTakenTo, Sow, VaccinationRecord } from '../../lib/types'
-import { ARCHIVE_REASONS, ARCHIVE_REASON_KEY } from '../../lib/archiveReason'
-import { REQUIRED_MARK } from '../../lib/formStyles'
+import type { ArchiveReason, Boar, Breeding, HealthAssessment, Sow, VaccinationRecord } from '../../lib/types'
+import { ARCHIVE_REASON_KEY } from '../../lib/archiveReason'
+import { ArchiveSowDialog } from '../../components/sows/ArchiveSowDialog'
 import { compareChronology } from '../../lib/cycles'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { IdTypeBadge } from '../../components/sows/IdentificationFields'
@@ -104,13 +103,6 @@ export function SowDetailsPage() {
   const location = useLocation()
   const archiveLaunch = location.state as { openArchive?: boolean; archiveReason?: ArchiveReason } | null
   const [showArchiveConfirm, setShowArchiveConfirm] = useState(Boolean(archiveLaunch?.openArchive))
-  /** Archive → Other: why she's leaving, typed (required). */
-  const [archiveNote, setArchiveNote] = useState('')
-  // Archiving while she's nursing: what happened to her piglets (her litter
-  // ends with it). Sold / culled: "went with her" first.
-  const [archivePiglets, setArchivePiglets] = useState<LitterTakenTo | 'died' | null>(null)
-  /** "Why is she leaving?" — Archive waits until one is picked. */
-  const [archiveReason, setArchiveReason] = useState<ArchiveReason | null>(archiveLaunch?.archiveReason ?? null)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   // Delete with her records: what will be erased (then the code).
   const [deleteImpact, setDeleteImpact] = useState<SowDeleteImpact | null>(null)
@@ -235,33 +227,24 @@ export function SowDetailsPage() {
     flash('[data-flash-target="sow-info"]', t('flashUpdated'))
   }
 
-  async function handleArchive() {
-    if (!sow || !archiveReason) return
-    setBusy(true)
-    try {
-      // Nursing: her litter ends first (today), with where the piglets went.
-      const nursing = breedings.find((b) => b.completed && b.farrowingDate && !b.weanedOn)
-      if (nursing && archivePiglets) {
-        await breedingApi.wean(nursing.id, {
-          weanedOn: getTodayString(),
-          reason: archivePiglets === 'died' ? 'died' : 'fostered',
-          takenTo: archivePiglets === 'died' ? null : archivePiglets,
-          why: archiveReason === 'died' ? 'sow-died' : null,
-        })
-      }
-      await sowApi.update(sow.id, {
-        archived: true,
-        archiveReason,
-        ...(archiveReason === 'other' ? { archiveNote: archiveNote.trim() } : {}),
-      })
-      toast.success(t('sowArchivedToast', { tag: sow.tagId }))
-      navigate('/sows')
-    } catch (error) {
-      fail(error, t('couldNotArchiveSow'))
-      setBusy(false)
-      setShowArchiveConfirm(false)
-      setArchiveReason(null)
-    }
+  // Archived: back to the list, with Undo on the message (everything back).
+  function handleArchived(undo: () => Promise<Sow>) {
+    if (!sow) return
+    const tag = sow.tagId
+    toast.success(t('sowArchivedToast', { tag }), {
+      duration: 10000,
+      action: {
+        label: t('undoAction'),
+        onClick: () =>
+          void undo()
+            .then((restored) => {
+              toast.success(t('archiveUndone', { tag }))
+              navigate(`/sows/${restored.id}`, { replace: true })
+            })
+            .catch((error) => fail(error, t('couldNotRestoreSow'))),
+      },
+    })
+    navigate('/sows')
   }
 
   async function handleRestore() {
@@ -1006,134 +989,14 @@ export function SowDetailsPage() {
         />
       )}
 
-      {showArchiveConfirm && (
-        <ConfirmDialog
-          icon={Archive}
-          tone="amber"
-          title={t('archiveSowTitle')}
-          message={t('archiveSowDescription')}
-          cancelLabel={t('cancel')}
-          confirmLabel={t('archive')}
-          confirmTestId="archive-confirm"
-          busy={busy}
-          confirmDisabled={
-            !archiveReason ||
-            (archiveReason === 'other' && !archiveNote.trim()) ||
-            (breedings.some((b) => b.completed && b.farrowingDate && !b.weanedOn) && !archivePiglets)
-          }
-          onCancel={() => {
-            setShowArchiveConfirm(false)
-            setArchiveReason(null)
-            setArchivePiglets(null)
-            setArchiveNote('')
-          }}
-          onConfirm={handleArchive}
-        >
-          {/* Pregnant / waiting for her check: archiving ends it. */}
-          {(() => {
-            const active = breedings.find((b) => !b.completed)
-            if (!active || !sow || active.pregnancyStatus === 'unsuccessful') return null
-            const text =
-              active.pregnancyStatus === 'confirmed'
-                ? t('archivePregnantWarning', {
-                    sow: sow.tagId,
-                    n: Math.max(0, daysBetweenDates(active.breedingDate, today)),
-                  })
-                : t('archivePendingWarning', { sow: sow.tagId })
-            return (
-              <p
-                data-testid="archive-pregnant-warning"
-                className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-800"
-              >
-                {text}
-              </p>
-            )
-          })()}
-          {/* Why is she leaving? — kept in her history. */}
-          <p className="mb-2 mt-4 text-sm font-semibold text-neutral-800">{t('archiveWhyTitle')}</p>
-          <div className="grid grid-cols-2 gap-2">
-            {ARCHIVE_REASONS.map((reason) => (
-              <button
-                key={reason}
-                type="button"
-                data-testid={`archive-reason-${reason}`}
-                aria-pressed={archiveReason === reason}
-                onClick={() => {
-                  setArchiveReason(reason)
-                  setArchivePiglets(reason === 'sold' || reason === 'culled' ? 'with-her' : null)
-                }}
-                className={`rounded-xl border px-3 py-2 text-sm font-medium transition-colors ${
-                  archiveReason === reason
-                    ? 'border-amber-500 bg-amber-50 text-amber-800'
-                    : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
-                }`}
-              >
-                {t(ARCHIVE_REASON_KEY[reason])}
-              </button>
-            ))}
-          </div>
-          {/* Other: why she's leaving, in the farmer's words (required). */}
-          {archiveReason === 'other' && (
-            <div className="mt-3">
-              <label htmlFor="archive-note" className={`mb-1.5 block text-sm font-medium text-neutral-700 ${REQUIRED_MARK}`}>
-                {t('archiveOtherLabel')}
-              </label>
-              <textarea
-                id="archive-note"
-                data-testid="archive-note"
-                rows={2}
-                maxLength={120}
-                value={archiveNote}
-                onChange={(e) => setArchiveNote(e.target.value)}
-                placeholder={t('archiveOtherPlaceholder')}
-                className="w-full resize-y rounded-xl border border-neutral-300 px-3 py-2.5 text-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-            </div>
-          )}
-          {/* Nursing: what happened to her piglets — her litter ends too. */}
-          {(() => {
-            const nursing = breedings.find((b) => b.completed && b.farrowingDate && !b.weanedOn)
-            if (!nursing || !archiveReason) return null
-            const options: { value: LitterTakenTo | 'died'; key: TranslationKey }[] = [
-              ...(archiveReason === 'sold' || archiveReason === 'culled'
-                ? [{ value: 'with-her' as const, key: 'litterTakenWithHer' as const }]
-                : []),
-              { value: 'bottle', key: 'litterTakenBottle' },
-              { value: 'farm', key: 'litterTakenFarm' },
-              { value: 'died', key: 'litterEndDied' },
-            ]
-            return (
-              <div data-testid="archive-piglets">
-                <p className="mb-1 mt-4 text-sm font-semibold text-neutral-800">{t('archivePigletsQuestion')}</p>
-                <p className="mb-2 text-xs text-neutral-500">
-                  {t('archiveNursingSub', {
-                    n: nursing.bornAlive ?? 0,
-                    day: Math.max(0, daysBetweenDates(nursing.farrowingDate!, today)),
-                  })}
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  {options.map((o) => (
-                    <button
-                      key={o.value}
-                      type="button"
-                      data-testid={`archive-piglets-${o.value}`}
-                      aria-pressed={archivePiglets === o.value}
-                      onClick={() => setArchivePiglets(o.value)}
-                      className={`rounded-xl border px-3 py-2 text-sm font-medium transition-colors ${
-                        archivePiglets === o.value
-                          ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
-                          : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
-                      }`}
-                    >
-                      {t(o.key)}
-                    </button>
-                  ))}
-                </div>
-                <p className="mt-2 text-xs text-neutral-500">{t('archiveLitterEnds')}</p>
-              </div>
-            )
-          })()}
-        </ConfirmDialog>
+      {showArchiveConfirm && sow && (
+        <ArchiveSowDialog
+          sow={sow}
+          breedings={breedings}
+          reason={archiveLaunch?.archiveReason ?? null}
+          onCancel={() => setShowArchiveConfirm(false)}
+          onArchived={handleArchived}
+        />
       )}
 
       {deleteImpact && sow && (

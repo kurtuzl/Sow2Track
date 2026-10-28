@@ -63,7 +63,7 @@ function outline(el: HTMLElement, tag?: string): () => void {
   el.setAttribute('data-flash', 'on')
   let label: HTMLSpanElement | null = null
   let madeRelative = false
-  let place: (() => void) | null = null
+  let stopFollowing: (() => void) | null = null
   if (tag) {
     label = document.createElement('span')
     label.className = TAG_CLASSES.join(' ')
@@ -77,12 +77,16 @@ function outline(el: HTMLElement, tag?: string): () => void {
       label.classList.remove('-top-2.5', 'right-3')
       el.insertAdjacentElement('afterend', label)
       const tagEl = label
-      place = () => {
+      // Follows the card while it shows (resizes too): the list may still
+      // re-render or reorder after a save or Undo, moving the card.
+      let frame = 0
+      const follow = () => {
         tagEl.style.top = `${el.offsetTop - 10}px`
         tagEl.style.left = `${el.offsetLeft + el.offsetWidth - tagEl.offsetWidth - 12}px`
+        frame = requestAnimationFrame(follow)
       }
-      place()
-      window.addEventListener('resize', place)
+      follow()
+      stopFollowing = () => cancelAnimationFrame(frame)
     } else {
       if (style.position === 'static') {
         el.classList.add('relative')
@@ -95,7 +99,7 @@ function outline(el: HTMLElement, tag?: string): () => void {
     el.classList.remove(...added)
     el.removeAttribute('data-flash')
     if (madeRelative) el.classList.remove('relative')
-    if (place) window.removeEventListener('resize', place)
+    stopFollowing?.()
     label?.remove()
   }
 }

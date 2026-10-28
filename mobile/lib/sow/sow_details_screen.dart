@@ -27,6 +27,7 @@ import '../core/care_summary.dart';
 import 'widgets/stage_care_card.dart';
 import 'sheets/edit_sow_sheet.dart';
 import 'widgets/archive_sow_dialog.dart';
+import 'widgets/archive_sow_flow.dart';
 import 'widgets/reproductive_history.dart';
 import '../core/date_utils.dart';
 import '../core/live_refresh.dart';
@@ -37,7 +38,6 @@ import '../shared/widgets/lucide_icons.dart';
 import 'widgets/identification_fields.dart';
 import '../shared/widgets/highlight_frame.dart';
 import '../home/widgets/litter_fix_sheet.dart';
-import 'widgets/archive_piglets_sheet.dart';
 
 /// Sow Details — Figma `pages/SowDetails.tsx`. Sow Information + Reproductive
 /// History, with Edit / Archive / Restore / Delete (Owner-only).
@@ -165,82 +165,27 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
 
   /// [preset]: the reason already picked ('died' from a card's "Sow died?").
   Future<void> _archive(Sow sow, {String? preset}) async {
-    // Pregnant / waiting for her check: archiving ends it — say so.
-    final active = context
-        .read<BreedingController>()
-        .breedings
-        .where(
-          (b) =>
-              b.sowId == sow.id &&
-              !b.completed &&
-              b.pregnancyStatus != Breeding.statusUnsuccessful,
-        )
-        .firstOrNull;
-    final String? warning;
-    if (active == null) {
-      warning = null;
-    } else if (active.pregnancyStatus == Breeding.statusPending) {
-      warning = context.tRead('archivePendingWarning', {'sow': sow.tagId});
-    } else {
-      final day = context.read<BreedingController>().gestationDay(active);
-      warning = context.tRead('archivePregnantWarning', {
-        'sow': sow.tagId,
-        'n': day,
-      });
-    }
-    // "Why is she leaving?" — Archive waits for an answer.
-    final choice = await showArchiveSowDialog(
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final undo = await archiveSowFlow(context, sow, preset: preset);
+    if (undo == null || !mounted) return;
+    final undone = context.tRead('archiveUndone', {'tag': sow.tagId});
+    final failed = context.tRead('couldNotRestoreSow');
+    final router = GoRouter.of(context);
+    showSnack(
       context,
-      warning: warning,
-      initialReason: preset,
+      context.tRead('sowArchivedToast', {'tag': sow.tagId}),
+      actionLabel: context.tRead('undoAction'),
+      onAction: () async {
+        try {
+          await undo();
+          showSnackIn(overlay, undone);
+          router.push('/sow/${sow.id}');
+        } catch (_) {
+          showSnackIn(overlay, failed, tone: SnackTone.error);
+        }
+      },
     );
-    if (choice == null || !mounted) return;
-    final reason = choice.reason;
-    // Nursing: what happened to her piglets — her litter ends first (today).
-    final nursing = context
-        .read<BreedingController>()
-        .breedings
-        .where(
-          (b) =>
-              b.sowId == sow.id &&
-              b.completed &&
-              b.farrowingDate != null &&
-              (b.weanedOn ?? '').isEmpty,
-        )
-        .firstOrNull;
-    String? piglets;
-    if (nursing != null) {
-      piglets = await showArchivePigletsSheet(
-        context,
-        reason: reason,
-        piglets: nursing.bornAlive ?? 0,
-        day: vaxDaysBetween(nursing.farrowingDate!, todayString()).clamp(0, 999),
-      );
-      if (piglets == null || !mounted) return;
-    }
-    try {
-      if (nursing != null && piglets != null) {
-        await context.read<BreedingController>().recordWeaning(
-          nursing.id,
-          todayString(),
-          reason: piglets == 'died' ? 'died' : 'fostered',
-          takenTo: piglets == 'died' ? null : piglets,
-          why: reason == 'died' ? 'sow-died' : null,
-        );
-        if (!mounted) return;
-      }
-      await context.read<SowController>().archiveSow(
-        sow.id,
-        reason: reason,
-        note: choice.note,
-      );
-      if (!mounted) return;
-      showSnack(context, context.tRead('sowArchivedToast', {'tag': sow.tagId}));
-      context.go('/sow');
-    } catch (error) {
-      if (!mounted) return;
-      showSnack(context, describeError(error), isError: true);
-    }
+    context.go('/sow');
   }
 
   /// ⋮ → Delete Sow. No records (e.g. added by mistake): a simple "Are you

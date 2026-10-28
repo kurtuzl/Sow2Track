@@ -22,7 +22,17 @@ createRoot(rootElement).render(
           <LanguageProvider>
             <App />
             <SessionTransitions />
-            <Toaster richColors position="top-right" closeButton />
+            <Toaster
+              richColors
+              position="top-right"
+              closeButton
+              // Undo / action buttons: green outline (matches the message).
+              toastOptions={{
+                classNames: {
+                  actionButton: '!border !border-emerald-600 !bg-white !font-semibold !text-emerald-700 hover:!bg-emerald-50',
+                },
+              }}
+            />
           </LanguageProvider>
         </AuthProvider>
       </FirebaseConfigGate>

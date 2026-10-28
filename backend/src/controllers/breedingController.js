@@ -15,7 +15,8 @@ const {
   SOW_COLS: VAX_SOW_COLS,
 } = require("../utils/vaccinationRules");
 const AFTER_KEYS = VAX_SOW_COLS.filter((c) => c.offset > 0).map((c) => c.key);
-const { LOST_REASONS, LOST_NOTE_MAX, endPregnancy } = require("../utils/pregnancyLoss");
+const { LOST_REASONS, LOST_NOTE_MAX, ARCHIVED_REASON, endPregnancy } = require("../utils/pregnancyLoss");
+const { correctionNote } = require("../utils/setAside");
 const {
   PIGLET_REASONS,
   markNotNeeded,
@@ -56,7 +57,32 @@ const SELECT_COLUMNS = `id, sow_id, sow_number, breed,
   farrowed_by_name, pregnancy_decided_by_uid, pregnancy_decided_by_name,
   pregnancy_decided_by_role, pregnancy_decided_at, farrowing_caretaker_id,
   weaned_on::text AS weaned_on, litter_end_reason, weaned_count, litter_taken_to,
-  litter_taken_sow_id, litter_taken_sow_tag, litter_end_why, litter_end_note, farm_id, owner_id, created_at, updated_at`;
+  litter_taken_sow_id, litter_taken_sow_tag, litter_end_why, litter_end_note, undo_snapshot, corrections,
+  farm_id, owner_id, created_at, updated_at`;
+
+// ── Mistakes you can take back ──
+// Every save that changes where she is (confirm, not pregnant, pregnancy
+// lost, farrowing, weaning) remembers what it did in undo_snapshot
+// { kind, by, at, … } — so Undo / Remove (mistake) takes exactly that back.
+// A caretaker can take back only their own, within 5 minutes; the Owner any
+// time (her latest record — a newer one locks it).
+const UNDO_WINDOW_MS = 5 * 60 * 1000;
+const actorOf = (req, role) => ({
+  uid: req.user.uid,
+  name: req.userProfile?.displayName || req.userProfile?.email || role,
+  role,
+});
+const snapshotOf = (kind, uid, extra = {}) => JSON.stringify({ kind, by: uid, at: new Date().toISOString(), ...extra });
+/** The caretaker's own save of `kind`, still within 5 minutes. */
+const ownFreshChange = (row, kind, uid) => {
+  const snap = row?.undo_snapshot;
+  return Boolean(snap && snap.kind === kind && snap.by === uid && Date.now() - Date.parse(snap.at) <= UNDO_WINDOW_MS);
+};
+const TOO_LATE = {
+  success: false,
+  reason: "undoTooLate",
+  message: "Undo works for 5 minutes after you save. Ask the farm owner to fix it.",
+};
 
 // Runs `fn(client)` inside BEGIN/COMMIT, rolling back and rethrowing on any
 // failure. Used by every handler that changes more than one PostgreSQL row
@@ -237,6 +263,12 @@ const serializeBreeding = (row) => ({
   notes: row.notes ?? "",
   pregnancyStatus: row.pregnancy_status,
   breedingAttempts: Array.isArray(row.breeding_attempts) ? row.breeding_attempts : [],
+  // Her latest save that can be taken back: { kind, by, at } (no ids).
+  lastChange: row.undo_snapshot
+    ? { kind: row.undo_snapshot.kind, by: row.undo_snapshot.by ?? null, at: row.undo_snapshot.at ?? null }
+    : null,
+  // "Removed / Restored by …" notes for her history.
+  corrections: Array.isArray(row.corrections) ? row.corrections : [],
   completed: Boolean(row.completed),
   farrowingDate: row.farrowing_date ?? null,
   totalBorn: row.total_born ?? null,
@@ -1090,6 +1122,7 @@ const applyDecision = async (current, decision, actor, farmId, reason = null) =>
   // the pen transfer again).
   const changed = current.pregnancy_status !== decision;
   const saved = await withTransaction(async (client) => {
+    const { rows: sowBefore } = await client.query(`SELECT status FROM sows WHERE id = $1`, [current.sow_id]);
     const nextAttempts = withLastAttempt(current.breeding_attempts, decision);
     // Why she's not pregnant, kept on that attempt.
     if (!toConfirmed && reason && nextAttempts.length > 0) nextAttempts[nextAttempts.length - 1].reason = reason;
@@ -1108,6 +1141,24 @@ const applyDecision = async (current, decision, actor, farmId, reason = null) =>
       await autoPlanPenCleaning(client, updatedRows[0]);
       // Her litter's Weaning too — it waits for the farrowing day.
       await autoPlanWeaningPending(client, updatedRows[0]);
+    }
+    // What this did, for Undo: the plans it made (only those), her status.
+    if (changed) {
+      const { rows: made } = await client.query(
+        `SELECT id FROM vaccination_records WHERE breeding_id = $1 AND created_at = now()`,
+        [current.id]
+      );
+      const { rows: withSnap } = await client.query(
+        `UPDATE breedings SET undo_snapshot = $2 WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+        [
+          current.id,
+          snapshotOf(toConfirmed ? "confirm" : "notpreg", actor.uid, {
+            sowStatus: sowBefore[0]?.status ?? null,
+            createdPlanIds: made.map((r) => r.id),
+          }),
+        ]
+      );
+      return withSnap[0];
     }
     return updatedRows[0];
   });
@@ -1163,14 +1214,30 @@ const markPregnancyLost = async (req, res) => {
       role: "Owner",
     };
     const saved = await withTransaction(async (client) => {
-      const row = await endPregnancy(
+      await endPregnancy(
         client,
         current,
         { lostDate, lostReason: body.reason, lostNote: lostNote || undefined, decidedBy },
         SELECT_COLUMNS,
       );
       await setSowStatus(client, current.sow_id, req.farmId, "Open");
-      return row;
+      // For Undo: her farrowing hand-over and who had confirmed her.
+      const { rows: withSnap } = await client.query(
+        `UPDATE breedings SET undo_snapshot = $2 WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+        [
+          current.id,
+          snapshotOf("lost", req.user.uid, {
+            farrowingCaretakerId: current.farrowing_caretaker_id ?? null,
+            decided: {
+              uid: current.pregnancy_decided_by_uid ?? null,
+              name: current.pregnancy_decided_by_name ?? null,
+              role: current.pregnancy_decided_by_role ?? null,
+              at: toISO(current.pregnancy_decided_at),
+            },
+          }),
+        ]
+      );
+      return withSnap[0];
     });
 
     try {
@@ -1208,24 +1275,181 @@ const undoUnsuccessful = async (req, res) => {
     if (!current || !inFarm(current, req)) {
       return res.status(404).json({ success: false, message: "Breeding not found." });
     }
-    if (current.completed || current.pregnancy_status !== "unsuccessful") {
-      return res.status(409).json({ success: false, message: "Only a breeding marked not pregnant can be undone." });
-    }
-    const attempts = withLastAttempt(current.breeding_attempts, "pending");
-    if (attempts.length > 0) delete attempts[attempts.length - 1].reason;
-    const { rows: updated } = await pool.query(
-      `UPDATE breedings SET pregnancy_status = 'pending', breeding_attempts = $1,
-         pregnancy_decided_by_uid = NULL, pregnancy_decided_by_name = NULL, pregnancy_decided_by_role = NULL,
-         pregnancy_decided_at = NULL, updated_at = now()
-       WHERE id = $2 RETURNING ${SELECT_COLUMNS}`,
-      [JSON.stringify(attempts), current.id]
-    );
-    res.json({ success: true, breeding: serializeBreeding(updated[0]) });
+    const result = await takeBackNotPregnant(current, actorOf(req, "Owner"));
+    if (result.error) return res.status(409).json({ success: false, message: result.error });
+    res.json({ success: true, breeding: serializeBreeding(result.saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to undo." });
   }
 };
+
+/** Not pregnant taken back: waiting for her check again (her heat checks
+ *  stay). Not for a pregnancy lost, or archiving — they have their own. */
+const takeBackNotPregnant = async (current, actor) => {
+  const attempts = Array.isArray(current.breeding_attempts) ? current.breeding_attempts : [];
+  const lastAttempt = attempts[attempts.length - 1] ?? {};
+  if (current.completed || current.pregnancy_status !== "unsuccessful" || lastAttempt.lostDate) {
+    return { error: "Only a breeding marked not pregnant can be undone." };
+  }
+  const next = withLastAttempt(attempts, "pending");
+  if (next.length > 0) delete next[next.length - 1].reason;
+  const { rows: updated } = await pool.query(
+    `UPDATE breedings SET pregnancy_status = 'pending', breeding_attempts = $1,
+       pregnancy_decided_by_uid = NULL, pregnancy_decided_by_name = NULL, pregnancy_decided_by_role = NULL,
+       pregnancy_decided_at = NULL, undo_snapshot = NULL, corrections = corrections || $3::jsonb, updated_at = now()
+     WHERE id = $2 RETURNING ${SELECT_COLUMNS}`,
+    [JSON.stringify(next), current.id, correctionNote("removed-notpreg", actor)]
+  );
+  return { saved: updated[0] };
+};
+
+/** Confirmed by mistake: waiting for her check again. The plans the
+ *  confirmation made (pen transfer, pen cleaning, weaning) go — unless one
+ *  was already done. */
+const takeBackConfirm = async (current, actor) => {
+  const snap = current.undo_snapshot;
+  if (current.completed || current.pregnancy_status !== "confirmed" || snap?.kind !== "confirm") {
+    return { status: 409, error: "Only her latest confirmation can be taken back." };
+  }
+  const planIds = Array.isArray(snap.createdPlanIds) ? snap.createdPlanIds : [];
+  if (planIds.length > 0) {
+    const { rows: done } = await pool.query(
+      `SELECT name FROM vaccination_records WHERE id = ANY($1::text[]) AND completed LIMIT 1`,
+      [planIds]
+    );
+    if (done[0]) {
+      return { status: 409, error: `"${done[0].name}" was already marked done. Undo it in Vaccination & Care first.` };
+    }
+  }
+  const saved = await withTransaction(async (client) => {
+    if (planIds.length > 0) {
+      await client.query(`DELETE FROM tasks WHERE vaccination_record_id = ANY($1::text[]) AND NOT completed`, [planIds]);
+      await client.query(`DELETE FROM vaccination_records WHERE id = ANY($1::text[]) AND NOT completed`, [planIds]);
+    }
+    const { rows } = await client.query(
+      `UPDATE breedings SET pregnancy_status = 'pending', breeding_attempts = $2,
+         pregnancy_decided_by_uid = NULL, pregnancy_decided_by_name = NULL, pregnancy_decided_by_role = NULL,
+         pregnancy_decided_at = NULL, undo_snapshot = NULL, corrections = corrections || $3::jsonb, updated_at = now()
+       WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+      [current.id, JSON.stringify(withLastAttempt(current.breeding_attempts, "pending")), correctionNote("removed-confirm", actor)]
+    );
+    if (snap.sowStatus) await setSowStatus(client, current.sow_id, current.farm_id, snap.sowStatus);
+    return rows[0];
+  });
+  return { saved };
+};
+
+/** Pregnancy lost by mistake: pregnant again — her plans and their tasks
+ *  back, her farrowing hand-over too. Not once she's been bred again. */
+const takeBackLost = async (current, actor) => {
+  const attempts = Array.isArray(current.breeding_attempts) ? current.breeding_attempts : [];
+  const lastAttempt = attempts[attempts.length - 1] ?? {};
+  if (
+    current.completed ||
+    current.pregnancy_status !== "unsuccessful" ||
+    !lastAttempt.lostDate ||
+    lastAttempt.lostReason === ARCHIVED_REASON
+  ) {
+    return { status: 409, error: "Only her latest pregnancy lost can be taken back." };
+  }
+  const snap = current.undo_snapshot?.kind === "lost" ? current.undo_snapshot : null;
+  const next = withLastAttempt(attempts, "confirmed");
+  if (next.length > 0) {
+    const a = next[next.length - 1];
+    delete a.lostDate;
+    delete a.lostReason;
+    delete a.lostNote;
+  }
+  const saved = await withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `UPDATE breedings SET pregnancy_status = 'confirmed', breeding_attempts = $2,
+         farrowing_caretaker_id = COALESCE($3, farrowing_caretaker_id),
+         pregnancy_decided_by_uid = COALESCE($4, pregnancy_decided_by_uid),
+         pregnancy_decided_by_name = COALESCE($5, pregnancy_decided_by_name),
+         pregnancy_decided_by_role = COALESCE($6, pregnancy_decided_by_role),
+         pregnancy_decided_at = COALESCE($7::timestamptz, pregnancy_decided_at),
+         undo_snapshot = NULL, corrections = corrections || $8::jsonb, updated_at = now()
+       WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+      [
+        current.id,
+        JSON.stringify(next),
+        snap?.farrowingCaretakerId ?? null,
+        snap?.decided?.uid ?? null,
+        snap?.decided?.name ?? null,
+        snap?.decided?.role ?? null,
+        snap?.decided?.at ?? null,
+        correctionNote("removed-lost", actor),
+      ]
+    );
+    await restoreNotNeeded(client, { breedingId: current.id, reasons: ["pregnancy-lost"] });
+    await setSowStatus(client, current.sow_id, current.farm_id, "In Gestation");
+    return rows[0];
+  });
+  return { saved };
+};
+
+// POST /api/breedings/:id/undo-confirm — Owner: Undo / Remove (mistake).
+const undoConfirm = async (req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [req.params.id]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) return res.status(404).json({ success: false, message: "Breeding not found." });
+    const result = await takeBackConfirm(current, actorOf(req, "Owner"));
+    if (result.error) return res.status(result.status).json({ success: false, message: result.error });
+    res.json({ success: true, breeding: serializeBreeding(result.saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to undo." });
+  }
+};
+
+// POST /api/breedings/:id/undo-lost — Owner: Undo / Remove (mistake).
+const undoLost = async (req, res) => {
+  try {
+    const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [req.params.id]);
+    const current = rows[0];
+    if (!current || !inFarm(current, req)) return res.status(404).json({ success: false, message: "Breeding not found." });
+    const result = await takeBackLost(current, actorOf(req, "Owner"));
+    if (result.error) return res.status(result.status).json({ success: false, message: result.error });
+    res.json({ success: true, breeding: serializeBreeding(result.saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to undo." });
+  }
+};
+
+/** A caretaker's own breeding on their own sow (or null). */
+const myBreeding = async (req) => {
+  const caretaker = await findMyActiveCaretaker(req.user.uid);
+  if (!caretaker) return null;
+  const { rows } = await pool.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [req.params.id]);
+  const current = rows[0];
+  if (!current || current.farm_id !== caretaker.farm_id) return null;
+  const { rows: sowRows } = await pool.query(`SELECT farm_id, archived, assigned_to FROM sows WHERE id = $1`, [current.sow_id]);
+  if (!isAssignedSow(sowRows[0] ?? null, caretaker)) return null;
+  return { caretaker, current };
+};
+
+// POST /api/breedings/mine/:id/undo-confirm and /mine/:id/undo-unsuccessful —
+// the caretaker's own decision, within 5 minutes.
+const undoMyDecision = async (req, res, kind) => {
+  try {
+    const mine = await myBreeding(req);
+    if (!mine) return res.status(404).json({ success: false, message: "Breeding not found." });
+    const { current } = mine;
+    if (!ownFreshChange(current, kind, req.user.uid)) return res.status(403).json(TOO_LATE);
+    const actor = actorOf(req, "Caretaker");
+    const result = kind === "confirm" ? await takeBackConfirm(current, actor) : await takeBackNotPregnant(current, actor);
+    if (result.error) return res.status(result.status ?? 409).json({ success: false, message: result.error });
+    res.json({ success: true, breeding: serializeBreeding(result.saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to undo." });
+  }
+};
+const undoMyConfirm = (req, res) => undoMyDecision(req, res, "confirm");
+const undoMyUnsuccessful = (req, res) => undoMyDecision(req, res, "notpreg");
 
 const ownerDecision = async (req, res, decision) => {
   try {
@@ -1617,6 +1841,7 @@ const farrowBreeding = async (req, res) => {
     const farrowedBy = buildFarrowedBy("Owner", req.user.uid, req.userProfile);
 
     const saved = await withTransaction(async (client) => {
+      const { rows: sowBefore } = await client.query(`SELECT status FROM sows WHERE id = (SELECT sow_id FROM breedings WHERE id = $1)`, [req.params.id]);
       const { rows: updatedRows } = await client.query(
         `UPDATE breedings SET completed = true, farrowing_date = $1, total_born = $2, born_alive = $3,
            stillborn = $4, mummified = $5, farrowing_notes = $6, farrowed_by_role = $7,
@@ -1674,7 +1899,8 @@ const farrowBreeding = async (req, res) => {
       // Her litter's Weaning — planned automatically (live piglets).
       await autoPlanWeaning(client, req.params.id, value.farrowingDate, value.bornAlive);
 
-      return updatedRows[0];
+      // For Undo: the care ticked at farrowing (done now / recorded now).
+      return rememberFarrowing(client, req.params.id, req.user.uid, sowBefore[0]?.status ?? null);
     });
 
     // Notify the sow's assigned Caretaker, if any. Never blocks the Owner's
@@ -1700,6 +1926,60 @@ const farrowBreeding = async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to record farrowing." });
+  }
+};
+
+/** After a farrowing is saved (inside its transaction): what it did, for
+ *  Undo — the plans ticked done now, the given-care records made now, their
+ *  tasks done now, and her status before. Returns the breeding row. */
+const rememberFarrowing = async (client, breedingId, uid, sowStatus) => {
+  const { rows: ticked } = await client.query(
+    `SELECT id, (created_at = now()) AS made FROM vaccination_records
+     WHERE breeding_id = $1 AND completed AND updated_at = now()`,
+    [breedingId]
+  );
+  const ids = ticked.map((r) => r.id);
+  const { rows: tasks } = ids.length
+    ? await client.query(`SELECT id FROM tasks WHERE completed AND updated_at = now() AND vaccination_record_id = ANY($1::text[])`, [ids])
+    : { rows: [] };
+  const { rows } = await client.query(
+    `UPDATE breedings SET undo_snapshot = $2 WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+    [
+      breedingId,
+      snapshotOf("farrow", uid, {
+        sowStatus,
+        completedIds: ticked.filter((r) => !r.made).map((r) => r.id),
+        createdIds: ticked.filter((r) => r.made).map((r) => r.id),
+        taskIds: tasks.map((t) => t.id),
+      }),
+    ]
+  );
+  return rows[0];
+};
+
+/** Farrowing removed (inside its transaction): the care ticked at farrowing
+ *  goes back to planned; care recorded given that day is removed; their
+ *  tasks are open again. Care done after farrowing stays done. */
+const untickFarrowingCare = async (client, current) => {
+  const snap = current.undo_snapshot?.kind === "farrow" ? current.undo_snapshot : null;
+  if (!snap) return;
+  const list = (v) => (Array.isArray(v) ? v : []);
+  if (list(snap.completedIds).length) {
+    await client.query(
+      `UPDATE vaccination_records SET completed = false, completed_date = NULL, completed_by = NULL,
+         completion_notes = NULL, completed_by_uid = NULL, updated_at = now()
+       WHERE id = ANY($1::text[]) AND completed`,
+      [list(snap.completedIds)]
+    );
+  }
+  if (list(snap.createdIds).length) {
+    await client.query(`DELETE FROM vaccination_records WHERE id = ANY($1::text[])`, [list(snap.createdIds)]);
+  }
+  if (list(snap.taskIds).length) {
+    await client.query(
+      `UPDATE tasks SET completed = false, completed_at = NULL, updated_at = now() WHERE id = ANY($1::text[])`,
+      [list(snap.taskIds)]
+    );
   }
 };
 
@@ -1767,13 +2047,15 @@ const deleteFarrowingRecord = async (req, res) => {
     const reopensGestation = current.pregnancy_status === "confirmed" && !notFarrowed;
 
     const saved = await withTransaction(async (client) => {
+      // The care ticked at farrowing back to planned (before re-dating).
+      await untickFarrowingCare(client, current);
       const { rows: updatedRows } = await client.query(
         `UPDATE breedings SET completed = false, farrowing_date = NULL, total_born = NULL,
            born_alive = NULL, stillborn = NULL, mummified = NULL, farrowing_notes = '', weaned_on = NULL, litter_end_reason = NULL,
            farrowed_by_role = NULL, farrowed_by_user_id = NULL, farrowed_by_name = NULL,
-           updated_at = now()
+           undo_snapshot = NULL, corrections = corrections || $2::jsonb, updated_at = now()
          WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
-        [req.params.id]
+        [req.params.id, correctionNote("removed-farrow", actorOf(req, "Owner"))]
       );
 
       // This record no longer counts as completed — recompute from whatever
@@ -1837,6 +2119,40 @@ const deleteFarrowingRecord = async (req, res) => {
   }
 };
 
+// DELETE /api/breedings/mine/:id/farrow — the caretaker's own farrowing,
+// within 5 minutes (Undo): she's back in gestation, the care ticked at
+// farrowing back to planned. (Undone at once — no message to the Owner.)
+const undoMyFarrowing = async (req, res) => {
+  try {
+    const mine = await myBreeding(req);
+    if (!mine) return res.status(404).json({ success: false, message: "Breeding not found." });
+    const { caretaker, current } = mine;
+    if (!current.completed) return res.status(409).json({ success: false, message: "This breeding has no farrowing record." });
+    if (!ownFreshChange(current, "farrow", req.user.uid)) return res.status(403).json(TOO_LATE);
+    const snap = current.undo_snapshot;
+    const saved = await withTransaction(async (client) => {
+      await untickFarrowingCare(client, current);
+      const { rows } = await client.query(
+        `UPDATE breedings SET completed = false, farrowing_date = NULL, total_born = NULL,
+           born_alive = NULL, stillborn = NULL, mummified = NULL, farrowing_notes = '', weaned_on = NULL, litter_end_reason = NULL,
+           farrowed_by_role = NULL, farrowed_by_user_id = NULL, farrowed_by_name = NULL,
+           undo_snapshot = NULL, corrections = corrections || $2::jsonb, updated_at = now()
+         WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+        [current.id, correctionNote("removed-farrow", actorOf(req, "Caretaker"))]
+      );
+      await syncPreviousGestationDays(client, current.sow_id, caretaker.farm_id);
+      await setSowStatus(client, current.sow_id, caretaker.farm_id, snap?.sowStatus || "In Gestation");
+      await syncVaccinationDatesToFarrowing(client, current.id, null);
+      await restoreNotNeeded(client, { breedingId: current.id, reasons: PIGLET_REASONS, type: "piglet" });
+      return rows[0];
+    });
+    res.json({ success: true, breeding: serializeBreeding(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to undo." });
+  }
+};
+
 // POST /api/breedings/mine/:id/farrow — the signed-in Caretaker records a
 // farrowing for one of their own farrowable breedings. Reuses the exact same
 // validation/synchronization the Owner path uses.
@@ -1874,6 +2190,7 @@ const farrowMyBreeding = async (req, res) => {
     const farrowedBy = buildFarrowedBy("Caretaker", req.user.uid, req.userProfile);
 
     const saved = await withTransaction(async (client) => {
+      const { rows: sowBefore } = await client.query(`SELECT status FROM sows WHERE id = (SELECT sow_id FROM breedings WHERE id = $1)`, [req.params.id]);
       const { rows: updatedRows } = await client.query(
         `UPDATE breedings SET completed = true, farrowing_date = $1, total_born = $2, born_alive = $3,
            stillborn = $4, mummified = $5, farrowing_notes = $6, farrowed_by_role = $7,
@@ -1927,7 +2244,8 @@ const farrowMyBreeding = async (req, res) => {
       // Her litter's Weaning — planned automatically (live piglets).
       await autoPlanWeaning(client, req.params.id, value.farrowingDate, value.bornAlive);
 
-      return updatedRows[0];
+      // For Undo: the care ticked at farrowing (done now / recorded now).
+      return rememberFarrowing(client, req.params.id, req.user.uid, sowBefore[0]?.status ?? null);
     });
 
     // Phase 11 — notify the Owner. Never blocks the caretaker's own farrow
@@ -2034,7 +2352,7 @@ const reopenLitter = async (client, current) => {
   await client.query(
     `UPDATE breedings SET weaned_on = NULL, litter_end_reason = NULL, weaned_count = NULL,
        litter_taken_to = NULL, litter_taken_sow_id = NULL, litter_taken_sow_tag = NULL,
-       litter_end_why = NULL, litter_end_note = NULL, updated_at = now()
+       litter_end_why = NULL, litter_end_note = NULL, undo_snapshot = NULL, updated_at = now()
      WHERE id = $1`,
     [current.id]
   );
@@ -2078,13 +2396,41 @@ const clearWeaning = async (req, res) => {
     }
     const saved = await withTransaction(async (client) => {
       await reopenLitter(client, current);
-      const { rows: updated } = await client.query(`SELECT ${SELECT_COLUMNS} FROM breedings WHERE id = $1`, [current.id]);
+      const { rows: updated } = await client.query(
+        `UPDATE breedings SET corrections = corrections || $2::jsonb WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+        [current.id, correctionNote("removed-wean", actorOf(req, "Owner"))]
+      );
       return updated[0];
     });
     res.json({ success: true, breeding: serializeBreeding(saved) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to remove the litter record." });
+  }
+};
+
+// DELETE /api/breedings/mine/:id/wean — the caretaker's own litter end,
+// within 5 minutes (Undo): nursing again, her Weaning plan back.
+const undoMyWeaning = async (req, res) => {
+  try {
+    const mine = await myBreeding(req);
+    if (!mine) return res.status(404).json({ success: false, message: "Breeding not found." });
+    const { current } = mine;
+    if (!current.weaned_on) return res.status(409).json({ success: false, message: "Her litter hasn't ended — there's nothing to undo." });
+    if (!ownFreshChange(current, "wean", req.user.uid)) return res.status(403).json(TOO_LATE);
+    if (await bredSinceFarrowing(current)) return res.status(409).json({ success: false, message: LITTER_LOCKED });
+    const saved = await withTransaction(async (client) => {
+      await reopenLitter(client, current);
+      const { rows: updated } = await client.query(
+        `UPDATE breedings SET corrections = corrections || $2::jsonb WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+        [current.id, correctionNote("removed-wean", actorOf(req, "Caretaker"))]
+      );
+      return updated[0];
+    });
+    res.json({ success: true, breeding: serializeBreeding(saved) });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to undo." });
   }
 };
 
@@ -2240,6 +2586,12 @@ const saveLitterEnd = async (req, res, caretaker = null) => {
          WHERE id = $2 RETURNING ${SELECT_COLUMNS}`,
         [weanedOn, current.id, reason, weanedCount, takenTo, takenSowId, takenSowTag, why, note]
       );
+      // For Undo (the caretaker's own, within 5 minutes).
+      const { rows: withSnap } = await client.query(
+        `UPDATE breedings SET undo_snapshot = $2 WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
+        [current.id, snapshotOf("wean", req.user.uid)]
+      );
+      updated[0] = withSnap[0];
       if (reason === "weaned") {
         // Her Weaning plan (if she has one): done that day.
         await client.query(
@@ -2297,6 +2649,12 @@ const recordMyWeaning = async (req, res) => {
 };
 
 module.exports = {
+  undoConfirm,
+  undoLost,
+  undoMyConfirm,
+  undoMyUnsuccessful,
+  undoMyFarrowing,
+  undoMyWeaning,
   markPigletsSold,
   undoPigletsSold,
   recordWeaning,

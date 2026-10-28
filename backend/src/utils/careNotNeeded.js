@@ -2,7 +2,10 @@
 // (pregnancy lost, sow died, piglets sold…) is kept with why, never deleted:
 // her history still shows what was planned ("N plans not needed"). Undoing
 // what caused it (fixing the litter record, restoring the sow, born alive
-// fixed from 0) brings the plans back. Their open caretaker tasks go.
+// fixed from 0) brings the plans back. Their open caretaker tasks are set
+// aside (kept whole) and come back with them.
+
+const { setAsideTasks, bringBackTasks } = require("./setAside");
 
 const NOT_NEEDED_REASONS = [
   "pregnancy-lost",
@@ -22,7 +25,8 @@ const OPEN_PLAN_SQL = (v = "v") => `(NOT ${v}.completed AND ${v}.not_needed_reas
 
 /**
  * Marks `breedingId`'s plans not done yet as not needed (`type`: 'sow' /
- * 'piglet', or every plan when omitted). Their open caretaker tasks go.
+ * 'piglet', or every plan when omitted). Their open caretaker tasks are set
+ * aside (they come back with the plans).
  * Returns how many plans.
  */
 const markNotNeeded = async (exec, { breedingId, reason, type = null }) => {
@@ -36,22 +40,24 @@ const markNotNeeded = async (exec, { breedingId, reason, type = null }) => {
   );
   const rows = result?.rows ?? [];
   if (rows.length > 0) {
-    await exec.query(`DELETE FROM tasks WHERE vaccination_record_id = ANY($1::text[]) AND NOT completed`, [
-      rows.map((r) => r.id),
-    ]);
+    await setAsideTasks(exec, reason, `vaccination_record_id = ANY($2::text[])`, [rows.map((r) => r.id)]);
   }
   return rows.length;
 };
 
-/** Brings back `breedingId`'s plans not needed for one of `reasons`. */
+/** Brings back `breedingId`'s plans not needed for one of `reasons` — and
+ *  their tasks set aside with them. */
 const restoreNotNeeded = async (exec, { breedingId, reasons, type = null }) => {
   const result = await exec.query(
     `UPDATE vaccination_records SET not_needed_reason = NULL, updated_at = now()
      WHERE breeding_id = $1 AND not_needed_reason = ANY($2::text[])
-       AND ($3::text IS NULL OR type = $3)`,
+       AND ($3::text IS NULL OR type = $3)
+     RETURNING id`,
     [breedingId, reasons, type]
   );
-  return result?.rowCount ?? 0;
+  const ids = (result?.rows ?? []).map((r) => r.id);
+  if (ids.length > 0) await bringBackTasks(exec, `s.vaccination_record_id = ANY($1::text[])`, [ids]);
+  return result?.rowCount ?? ids.length;
 };
 
 /**

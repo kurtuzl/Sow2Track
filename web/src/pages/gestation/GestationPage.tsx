@@ -15,6 +15,7 @@ import { AfterFarrowingCard } from '../../components/gestation/AfterFarrowingCar
 import { CareRow } from '../../components/gestation/CareRow'
 import { noLiveLitter, sowLifecycleOf } from '../../lib/vaccinationTimeline'
 import { FarrowingResultModal } from '../../components/gestation/FarrowingResultModal'
+import { ArchiveSowDialog } from '../../components/sows/ArchiveSowDialog'
 import { UsePreviousPlanModal } from '../../components/gestation/UsePreviousPlanModal'
 import { PregnancyLostModal } from '../../components/gestation/PregnancyLostModal'
 import { RebreedAskDialog } from '../../components/gestation/RebreedAskDialog'
@@ -100,7 +101,10 @@ export function GestationPage() {
   const navigate = useNavigate()
   // "Sow died?" on a card: her Archive window, Died already picked (nursing:
   // it asks about her piglets there too).
-  const archiveAsDied = (sowId: string) => toSowPage(sowId, { openArchive: true, archiveReason: 'died' })
+  // "Sow died?" — her Archive window right here (Died already picked); you
+  // stay on this tab, with Undo on the message.
+  const [diedFor, setDiedFor] = useState<string | null>(null)
+  const archiveAsDied = (sowId: string) => setDiedFor(sowId)
   // One list at a time: In Gestation / Awaiting Check / Needs Rebreeding
   // (a heat check notification opens Awaiting Check).
   const [view, setView] = useState<GestationView>(() => {
@@ -1270,6 +1274,36 @@ export function GestationPage() {
             const sowId = askAfterLost.sowId
             setAskAfterLost(null)
             toSowPage(sowId, { openArchive: true })
+          }}
+        />
+      )}
+
+      {diedFor && sows.find((s) => s.id === diedFor) && (
+        <ArchiveSowDialog
+          sow={sows.find((s) => s.id === diedFor)!}
+          breedings={breedings.filter((b) => b.sowId === diedFor)}
+          reason="died"
+          onCancel={() => setDiedFor(null)}
+          onArchived={(undo) => {
+            const tag = sows.find((s) => s.id === diedFor)?.tagId ?? ''
+            const sowId = diedFor
+            const back = shownView
+            setDiedFor(null)
+            void loadData(true)
+            toast.success(t('sowArchivedToast', { tag }), {
+              duration: 10000,
+              action: {
+                label: t('undoAction'),
+                onClick: () =>
+                  void undo()
+                    .then(() => loadData(true))
+                    .then(() => {
+                      toast.success(t('archiveUndone', { tag }))
+                      showHer(sowId, back, 'flashMovedHere')
+                    })
+                    .catch((error) => toast.error(error instanceof Error ? error.message : t('couldNotRestoreSow'))),
+              },
+            })
           }}
         />
       )}

@@ -21,15 +21,11 @@ export const NOTHING_YET_KEY: TranslationKey = 'actionPickNothingYet'
 /** Picking either asks "What did you give?". */
 export const MEDICINE_KEY: TranslationKey = 'actionPickGaveMedication'
 export const VITAMINS_KEY: TranslationKey = 'actionPickGaveVitamins'
-/** Quick suggestions for "What did you give?" (medicine, then vitamins). */
-export const GIVEN_MEDICINES: (string | TranslationKey)[] = [
-  'Oxytetracycline',
-  'Penicillin-Streptomycin',
-  'Amoxicillin',
-  'givenAntiFever',
-  'Ivermectin',
-]
-export const GIVEN_VITAMINS = ['B-complex', 'Electrolytes', 'Vitamin ADE']
+/** Quick suggestions for "What did you give?" (medicine, then vitamins) —
+ *  general kinds, never drug names or doses (the farmer types the exact
+ *  product). Dewormer [54], iron [57]. */
+export const GIVEN_MEDICINES: (string | TranslationKey)[] = ['givenAntibiotic', 'givenDewormer', 'givenIron', 'givenAntiFever']
+export const GIVEN_VITAMINS: (string | TranslationKey)[] = ['givenVitamins', 'givenElectrolytes']
 
 /** The older words of the same choices (saved before they were renamed), so
  *  old notes still show as the choices. */

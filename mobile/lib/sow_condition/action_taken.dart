@@ -31,15 +31,11 @@ const String medicinePickKey = 'actionPickGaveMedication';
 const String vitaminsPickKey = 'actionPickGaveVitamins';
 
 /// Quick suggestions for "What did you give?" (medicine, then vitamins) —
-/// a `given…` entry is a word to translate.
-const List<String> givenMedicines = [
-  'Oxytetracycline',
-  'Penicillin-Streptomycin',
-  'Amoxicillin',
-  'givenAntiFever',
-  'Ivermectin',
-];
-const List<String> givenVitamins = ['B-complex', 'Electrolytes', 'Vitamin ADE'];
+/// general kinds, never drug names or doses (the farmer types the exact
+/// product). Dewormer [54], iron [57]. A `given…` entry is a word to
+/// translate. Same as Web.
+const List<String> givenMedicines = ['givenAntibiotic', 'givenDewormer', 'givenIron', 'givenAntiFever'];
+const List<String> givenVitamins = ['givenVitamins', 'givenElectrolytes'];
 
 /// The older words of the same choices (saved before they were renamed), so
 /// old notes still show as the choices. Same as Web.

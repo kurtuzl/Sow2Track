@@ -151,28 +151,28 @@ const BOARS = [
 
 // Each sow: how she's identified, and her cycles oldest first. A cycle:
 //   { bred, boar, tries: [...extra failed tries before it took], litter: [total, alive, still, mumm], farrowDay, weanAfter }
-//   or the current one: { bred, boar, now: 'gestation' | 'awaiting-early' | 'awaiting-check' | 'awaiting-decide'
+//   or the current one: { bred, boar, now: 'gestation' | 'awaiting-early' | 'awaiting-check' | 'second-due' | 'awaiting-decide'
 //                          | 'not-pregnant' | 'lost' | 'nursing' }
 // One sow per step of the video (Angel is registered during the video).
 const SOWS = [
-  // Open (weaned, ready to breed) — bred on camera
+  // Weaned 5 days ago, back in heat — bred on camera
   { tagId: "Bella", idType: "name", looks: "Black spot on left ear", pen: "1", breed: "Landrace",
-    cycles: [{ bred: 400, boar: 0, litter: [12, 11, 1, 0] }, { bred: 230, boar: 0, litter: [13, 12, 1, 0] }] },
-  // Day 20 — her heat check is due
+    cycles: [{ bred: 400, boar: 0, litter: [12, 11, 1, 0] }, { bred: 147, boar: 0, litter: [13, 12, 1, 0] }] },
+  // Day 20 — her 1st heat check (Day 18–24) is due
   { tagId: "Rosa", idType: "name", looks: "White with a brown patch on her back", pen: "2", breed: "Duroc",
     cycles: [{ bred: 330, boar: 0, litter: [12, 11, 0, 1] }, { bred: 20, boar: 0, now: "awaiting-check" }] },
-  // No heat twice — ready to confirm
+  // Day 40 — no heat at the 1st check, her 2nd (Day 38–45) is due, then confirmed
   { tagId: "Luna", idType: "name", looks: "Short tail, black ears", pen: "3", breed: "Duroc",
-    cycles: [{ bred: 290, boar: 0, litter: [11, 10, 1, 0] }, { bred: 41, boar: 0, now: "awaiting-decide" }] },
-  // In gestation — vaccine and health check
+    cycles: [{ bred: 290, boar: 0, litter: [11, 10, 1, 0] }, { bred: 40, boar: 0, now: "second-due" }] },
+  // Day 88, inside "4 weeks before farrowing" — her vaccine can be planned and done today
   { tagId: "Maya", idType: "name", looks: "Big and all white, notch on right ear", pen: "4", breed: "Large White",
-    cycles: [{ bred: 300, boar: 0, litter: [12, 11, 1, 0] }, { bred: 70, boar: 0, now: "gestation" }] },
+    cycles: [{ bred: 300, boar: 0, litter: [12, 11, 1, 0] }, { bred: 88, boar: 0, now: "gestation" }] },
   // At her due date — farrowed on camera
   { tagId: "Detdet", idType: "name", looks: "Brown with a spotted belly", pen: "5", breed: "Landrace",
     cycles: [{ bred: 350, boar: 0, litter: [13, 12, 0, 1] }, { bred: 114, boar: 0, now: "gestation" }] },
-  // Nursing — weaned on camera
+  // Farrowed 30 days ago — her planned weaning day; weaned on camera
   { tagId: "Tisay", idType: "name", looks: "Pink with a white face", pen: "6", breed: "Large White",
-    cycles: [{ bred: 420, boar: 0, litter: [11, 10, 1, 0] }, { bred: 143, boar: 0, now: "nursing", litter: [12, 11, 1, 0] }] },
+    cycles: [{ bred: 420, boar: 0, litter: [11, 10, 1, 0] }, { bred: 144, boar: 0, now: "nursing", litter: [12, 11, 1, 0] }] },
 ];
 
 const HEAT = { method: "back-pressure" };
@@ -207,6 +207,7 @@ async function buildSow(call, sowDef, boarIds, healthLog) {
     }
     // No heat at the 1st check (and the 2nd, once she's that far).
     await call("POST", `/api/breedings/${breeding.id}/pregnancy-checks`, { ...HEAT, result: "no-heat", checkDate: plus(attemptDate, 20) });
+    if (c.now === "second-due") continue; // Day 38–45: her 2nd heat check is due now.
     if (dayNow >= 39) {
       await call("POST", `/api/breedings/${breeding.id}/pregnancy-checks`, { ...HEAT, result: "no-heat", checkDate: plus(attemptDate, 39) });
     }
@@ -286,6 +287,22 @@ async function main() {
        WHERE farm_id = $1 AND NOT completed AND scheduled_date IS NOT NULL AND scheduled_date < $4`,
       [farmId, OWNER_NAME, owner.uid, TODAY]
     );
+    // A pregnancy confirmed (here, today) after her pen windows passed gets no
+    // automatic Pen cleaning / Farrowing pen — on a real farm they were done
+    // 10 and 7 days before farrowing, so add them as done on those days.
+    for (const [name, key, before] of [["Clean Farrowing Pen", "10d-bf", 10], ["Transfer to Farrowing Pen", "7d-bf", 7]]) {
+      await pool.query(
+        `INSERT INTO vaccination_records (farm_id, owner_id, sow_id, breeding_id, type, name, category, notes, timing_key,
+           scheduled_date, completed, completed_date, completed_by, completed_by_uid, is_ad_hoc)
+         SELECT b.farm_id, b.owner_id, b.sow_id, b.id, 'sow', $2, 'practice', '', $3,
+           b.expected_farrowing_date::date - $4::int, true, b.expected_farrowing_date::date - $4::int, $5, b.owner_id, false
+         FROM breedings b
+         WHERE b.farm_id = $1 AND NOT b.completed AND b.farrowing_date IS NULL AND b.pregnancy_status = 'confirmed'
+           AND b.expected_farrowing_date::date - $4::int < $6::date
+           AND NOT EXISTS (SELECT 1 FROM vaccination_records v WHERE v.breeding_id = b.id AND v.timing_key = $3 AND v.name = $2)`,
+        [farmId, name, key, before, OWNER_NAME, TODAY]
+      );
+    }
     await pool.query(`UPDATE sows SET created_at = $2::date - 600 WHERE farm_id = $1`, [farmId, TODAY]);
     await pool.query(`DELETE FROM notifications WHERE farm_id = $1`, [farmId]);
     const { rows: tasks } = await pool.query(`SELECT count(*)::int AS n FROM tasks WHERE farm_id = $1`, [farmId]);

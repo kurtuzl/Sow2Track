@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../core/motion.dart';
 
 import '../../core/app_colors.dart';
@@ -195,9 +196,23 @@ class _ArchiveSowDialogState extends State<_ArchiveSowDialog> {
                       maxLines: 3,
                       autofocus: true,
                       textCapitalization: TextCapitalization.sentences,
+                      // Web's size: text-sm, px-3 py-2.5.
+                      style: const TextStyle(
+                        fontSize: 14,
+                        color: AppColors.neutral900,
+                      ),
                       decoration: InputDecoration(
                         hintText: context.t('archiveOtherPlaceholder'),
+                        hintStyle: const TextStyle(
+                          fontSize: 14,
+                          color: AppColors.neutral400,
+                        ),
                         counterText: '',
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
                       ),
                       onChanged: (_) => setState(() {}),
                     ),

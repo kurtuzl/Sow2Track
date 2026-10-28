@@ -31,14 +31,38 @@ class _AutoTaskNameState extends State<AutoTaskName> {
   @override
   Widget build(BuildContext context) {
     if (_editing) {
-      return TextFormField(
-        key: const Key('autoTaskNameInput'),
-        controller: widget.controller,
-        enabled: widget.enabled,
-        decoration: InputDecoration(
-          labelText: context.t('heatTaskName'),
-          hintText: widget.autoName,
-        ),
+      // Label above, text-sm box — same as Web.
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.t('heatTaskName'),
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: AppColors.neutral700,
+            ),
+          ),
+          const SizedBox(height: 6),
+          TextFormField(
+            key: const Key('autoTaskNameInput'),
+            controller: widget.controller,
+            enabled: widget.enabled,
+            style: const TextStyle(fontSize: 14, color: AppColors.neutral900),
+            decoration: InputDecoration(
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 12,
+              ),
+              hintText: widget.autoName,
+              hintStyle: const TextStyle(
+                fontSize: 14,
+                color: AppColors.neutral400,
+              ),
+            ),
+          ),
+        ],
       );
     }
     return Row(

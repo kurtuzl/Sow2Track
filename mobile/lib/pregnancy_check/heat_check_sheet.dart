@@ -15,13 +15,22 @@ import 'heat_meaning_box.dart';
 /// added." in the user's language. Same as Web.
 String duplicateCheckText(BuildContext context, DuplicateCheck d) {
   final e = d.existing;
-  final date = context.fmtDate(e.checkDate).replaceFirst(RegExp(r',? \d{4}$'), '');
+  final date = context
+      .fmtDate(e.checkDate)
+      .replaceFirst(RegExp(r',? \d{4}$'), '');
   if (d.reason == 'heatCheckSameDay') {
-    return context.tRead(e.checkDate == todayString() ? 'heatCheckSameDayToday' : 'heatCheckSameDayOther', {
-      'result': context.tRead(checkResultKeys[e.result] ?? 'heatResultHeatShort'),
-      'date': date,
-      'name': e.checkedByName,
-    });
+    return context.tRead(
+      e.checkDate == todayString()
+          ? 'heatCheckSameDayToday'
+          : 'heatCheckSameDayOther',
+      {
+        'result': context.tRead(
+          checkResultKeys[e.result] ?? 'heatResultHeatShort',
+        ),
+        'date': date,
+        'name': e.checkedByName,
+      },
+    );
   }
   return context.tRead('heatCheckNoHeatDone', {
     'round': context.tRead(d.round == 2 ? 'heatRowSecond' : 'heatRowFirst'),
@@ -33,10 +42,15 @@ String duplicateCheckText(BuildContext context, DuplicateCheck d) {
 /// A heat check save's error in words: the server said a check already
 /// covers it (in the user's language), else its message.
 String heatCheckErrorText(BuildContext context, Object error) {
-  if (error is ApiException && error.reason == 'heatCheckUndoTooLate') return context.tRead('heatUndoTooLate');
-  if (error is ApiException && error.reason == 'heatCheckUndoDecided') return context.tRead('heatUndoDecided');
+  if (error is ApiException && error.reason == 'heatCheckUndoTooLate') {
+    return context.tRead('heatUndoTooLate');
+  }
+  if (error is ApiException && error.reason == 'heatCheckUndoDecided') {
+    return context.tRead('heatUndoDecided');
+  }
   if (error is ApiException &&
-      (error.reason == 'heatCheckSameDay' || error.reason == 'heatCheckNoHeatDone') &&
+      (error.reason == 'heatCheckSameDay' ||
+          error.reason == 'heatCheckNoHeatDone') &&
       error.body?['existing'] is Map) {
     final e = error.body!['existing'] as Map;
     return duplicateCheckText(context, (
@@ -77,7 +91,11 @@ class HeatCheckSheet extends StatefulWidget {
 
 class _HeatCheckSheetState extends State<HeatCheckSheet> {
   // This heat check already has "No heat": only heat can still be recorded.
-  late final _saw = sawHeatOf(widget.breedingDate, widget.checks, todayString());
+  late final _saw = sawHeatOf(
+    widget.breedingDate,
+    widget.checks,
+    todayString(),
+  );
   String? _method;
   late String? _result = _saw != null ? 'heat' : null;
   late String _date = todayString();
@@ -92,76 +110,108 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
     super.dispose();
   }
 
-  Widget _choice(String key, String label, bool selected, VoidCallback onTap, {bool invalid = false}) => InkWell(
-        key: Key(key),
-        onTap: onTap,
+  Widget _choice(
+    String key,
+    String label,
+    bool selected,
+    VoidCallback onTap, {
+    bool invalid = false,
+  }) => InkWell(
+    key: Key(key),
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(12),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: selected ? AppColors.emerald50 : AppColors.white,
         borderRadius: BorderRadius.circular(12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.emerald50 : AppColors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: selected
-                  ? AppColors.emerald600
-                  : invalid
-                  ? AppColors.red500
-                  : AppColors.neutral200,
-              width: 2,
+        border: Border.all(
+          color: selected
+              ? AppColors.emerald600
+              : invalid
+              ? AppColors.red500
+              : AppColors.neutral200,
+          width: 2,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          LucideIcon(
+            selected ? Lucide.circleDot : Lucide.circle,
+            size: 16,
+            color: selected ? AppColors.emerald600 : AppColors.neutral300,
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: selected ? AppColors.emerald800 : AppColors.neutral700,
+              ),
             ),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              LucideIcon(
-                selected ? Lucide.circleDot : Lucide.circle,
-                size: 16,
-                color: selected ? AppColors.emerald600 : AppColors.neutral300,
-              ),
-              const SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: selected ? AppColors.emerald800 : AppColors.neutral700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
+        ],
+      ),
+    ),
+  );
 
   Widget _label(String text) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Text(text, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral800)),
-      );
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(
+      text,
+      style: const TextStyle(
+        fontSize: 14,
+        fontWeight: FontWeight.w600,
+        color: AppColors.neutral800,
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final today = todayString();
     final error = _method == null || _result == null
         ? null
-        : checkInputError(method: _method!, checkDate: _date, breedingDate: widget.breedingDate, today: today);
+        : checkInputError(
+            method: _method!,
+            checkDate: _date,
+            breedingDate: widget.breedingDate,
+            today: today,
+          );
     // One record per day, one "No heat" per heat check (the server checks too).
     final duplicate = _result == null || error != null
         ? null
-        : duplicateCheckOf(checkDate: _date, result: _result!, checks: widget.checks, breedingDate: widget.breedingDate);
+        : duplicateCheckOf(
+            checkDate: _date,
+            result: _result!,
+            checks: widget.checks,
+            breedingDate: widget.breedingDate,
+          );
     final resultMissing = _tried && _result == null;
     final methodMissing = _tried && _method == null;
-    const results = [('no-heat', 'heatResultNoHeat'), ('heat', 'heatResultHeat')];
+    const results = [
+      ('no-heat', 'heatResultNoHeat'),
+      ('heat', 'heatResultHeat'),
+    ];
     final date = _date.isEmpty ? today : _date;
     final round = checkRoundOf(widget.breedingDate, date);
     // What this check would mean, counted with her earlier ones.
     final preview = _result == null || (error != null)
         ? null
         : meaningOf(widget.breedingDate, [
-            for (final c in widget.checks) (checkDate: c.checkDate, result: c.result, createdAt: c.createdAt),
+            for (final c in widget.checks)
+              (
+                checkDate: c.checkDate,
+                result: c.result,
+                createdAt: c.createdAt,
+              ),
             (checkDate: date, result: _result!, createdAt: '~'),
           ], today);
-    String short(String iso) => context.fmtDate(iso).replaceFirst(RegExp(r',? \d{4}$'), '');
+    String short(String iso) =>
+        context.fmtDate(iso).replaceFirst(RegExp(r',? \d{4}$'), '');
 
     return Column(
       key: const Key('heatCheckForm'),
@@ -172,14 +222,27 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           Container(
             key: const Key('heatSheetTaskLine'),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(color: AppColors.emerald50, borderRadius: BorderRadius.circular(10)),
+            decoration: BoxDecoration(
+              color: AppColors.emerald50,
+              borderRadius: BorderRadius.circular(10),
+            ),
             child: Row(
               children: [
-                const LucideIcon(Lucide.clipboardCheck, size: 16, color: AppColors.emerald700),
+                const LucideIcon(
+                  Lucide.clipboardCheck,
+                  size: 16,
+                  color: AppColors.emerald700,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(widget.taskLine!,
-                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.emerald700)),
+                  child: Text(
+                    widget.taskLine!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.emerald700,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -190,14 +253,23 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           Container(
             key: const Key('heatSheetSawNote'),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(color: AppColors.emerald50, borderRadius: BorderRadius.circular(10)),
+            decoration: BoxDecoration(
+              color: AppColors.emerald50,
+              borderRadius: BorderRadius.circular(10),
+            ),
             child: Text(
               context.t('sawHeatSheetNote', {
-                'round': context.t(_saw.round == 2 ? 'heatRowSecond' : 'heatRowFirst'),
+                'round': context.t(
+                  _saw.round == 2 ? 'heatRowSecond' : 'heatRowFirst',
+                ),
                 'date': short(_saw.check.checkDate),
                 'name': _saw.check.checkedByName,
               }),
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.emerald700),
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.emerald700,
+              ),
             ),
           ),
           const SizedBox(height: 10),
@@ -206,13 +278,20 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           '${context.t(round == 1 ? 'heatRowFirst' : 'heatRowSecond')} · '
           '${context.t('heatCheckDayLine', {'day': checkDayOf(widget.breedingDate, date)})}',
           key: const Key('heatCheckRound'),
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.neutral600),
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.neutral600,
+          ),
         ),
         const SizedBox(height: 12),
         _label(context.t('heatCheckSignsLabel')),
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: Text(context.t('heatSignsHint'), style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+          child: Text(
+            context.t('heatSignsHint'),
+            style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+          ),
         ),
         ProblemSpot(
           on: resultMissing,
@@ -222,8 +301,13 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
             children: [
               for (final (value, key) in results)
                 if (_saw == null || value == 'heat')
-                _choice('heatResult-$value', context.t(key), _result == value, () => setState(() => _result = value),
-                    invalid: resultMissing),
+                  _choice(
+                    'heatResult-$value',
+                    context.t(key),
+                    _result == value,
+                    () => setState(() => _result = value),
+                    invalid: resultMissing,
+                  ),
             ],
           ),
         ),
@@ -231,7 +315,10 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
         if (_saw != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text(context.t('sawHeatNoHeatHidden'), style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+            child: Text(
+              context.t('sawHeatNoHeatHidden'),
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+            ),
           ),
         const SizedBox(height: 16),
         // Small farms check by watching her (no ultrasound; old scan records still show).
@@ -243,8 +330,13 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
             runSpacing: 8,
             children: [
               for (final m in const ['back-pressure', 'boar'])
-                _choice('heatMethod-$m', context.t(checkMethodKeys[m]!), _method == m, () => setState(() => _method = m),
-                    invalid: methodMissing),
+                _choice(
+                  'heatMethod-$m',
+                  context.t(checkMethodKeys[m]!),
+                  _method == m,
+                  () => setState(() => _method = m),
+                  invalid: methodMissing,
+                ),
             ],
           ),
         ),
@@ -270,12 +362,26 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           ),
         ],
         const SizedBox(height: 12),
+        // Label above, text-sm box — same as Web.
+        Text(
+          context.t('heatCheckNotesLabel'),
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: AppColors.neutral700,
+          ),
+        ),
+        const SizedBox(height: 6),
         TextField(
           key: const Key('heatCheckNotes'),
           controller: _notes,
           maxLines: 2,
           maxLength: 500,
-          decoration: InputDecoration(labelText: context.t('heatCheckNotesLabel')),
+          style: const TextStyle(fontSize: 14, color: AppColors.neutral900),
+          decoration: const InputDecoration(
+            isDense: true,
+            contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          ),
         ),
         if (duplicate != null)
           Container(
@@ -287,19 +393,26 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: AppColors.red200),
             ),
-            child: Text(duplicateCheckText(context, duplicate),
-                style: const TextStyle(fontSize: 12, color: AppColors.red700)),
+            child: Text(
+              duplicateCheckText(context, duplicate),
+              style: const TextStyle(fontSize: 12, color: AppColors.red700),
+            ),
           ),
         if (error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Text(context.t(error),
-                key: const Key('heatCheckError'), style: const TextStyle(fontSize: 13, color: AppColors.red600)),
+            child: Text(
+              context.t(error),
+              key: const Key('heatCheckError'),
+              style: const TextStyle(fontSize: 13, color: AppColors.red600),
+            ),
           ),
         const SizedBox(height: 8),
         ElevatedButton(
           key: const Key('saveHeatCheck'),
-          style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+          style: ElevatedButton.styleFrom(
+            minimumSize: const Size.fromHeight(48),
+          ),
           // A date outside her check days already says why (red, above).
           onPressed: error != null || duplicate != null
               ? null

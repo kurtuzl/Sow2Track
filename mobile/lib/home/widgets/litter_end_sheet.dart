@@ -162,16 +162,27 @@ class _LitterEndFormState extends State<_LitterEndForm> {
       onChanged: (v) => setState(() => _date = v),
     );
 
-    Widget textBox(TextEditingController c, String hint, String key) =>
-        TextField(
-          key: Key(key),
-          controller: c,
-          maxLength: litterNoteMax,
-          minLines: 2,
-          maxLines: 4,
-          textCapitalization: TextCapitalization.sentences,
-          decoration: InputDecoration(hintText: hint, counterText: ''),
-        );
+    Widget textBox(
+      TextEditingController c,
+      String hint,
+      String key,
+    ) => TextField(
+      key: Key(key),
+      controller: c,
+      maxLength: litterNoteMax,
+      minLines: 2,
+      maxLines: 4,
+      textCapitalization: TextCapitalization.sentences,
+      // Web's size: text-sm, px-3 py-[9px].
+      style: const TextStyle(fontSize: 14, color: AppColors.neutral900),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: const TextStyle(fontSize: 14, color: AppColors.neutral400),
+        counterText: '',
+        isDense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      ),
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -137,7 +137,9 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
         context,
         context.tRead('pregnancyLostToast', {'sow': widget.breeding.sowNumber}),
       );
-      JustDone.mark([JustDone.sow(widget.breeding.sowId)], context.tRead('flashMovedHere'));
+      JustDone.mark([
+        JustDone.sow(widget.breeding.sowId),
+      ], context.tRead('flashMovedHere'));
     } catch (error) {
       if (!mounted) return;
       setState(() => _saving = false);
@@ -174,48 +176,48 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
         ProblemSpot(
           on: _tried && _reason == null,
           child: RadioGroup<String>(
-          groupValue: _reason,
-          onChanged: (v) {
-            if (!_saving) setState(() => _reason = v);
-          },
-          child: Column(
-            children: [
-              for (final value in _choices)
-                RadioListTile<String>(
-                  key: Key('lostReason-$value'),
-                  value: value,
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  activeColor: AppColors.red600,
-                  enabled: !(value == 'not-farrowed' && _beforeDue),
-                  title: Text(context.t(lostReasonKeys[value]!)),
-                  subtitle: value == 'not-farrowed' && _beforeDue
-                      ? Text(
-                          context.t('lostNotFarrowedFrom', {
-                            'date': context.fmtDate(
-                              widget.breeding.expectedFarrowingDate,
+            groupValue: _reason,
+            onChanged: (v) {
+              if (!_saving) setState(() => _reason = v);
+            },
+            child: Column(
+              children: [
+                for (final value in _choices)
+                  RadioListTile<String>(
+                    key: Key('lostReason-$value'),
+                    value: value,
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    activeColor: AppColors.red600,
+                    enabled: !(value == 'not-farrowed' && _beforeDue),
+                    title: Text(context.t(lostReasonKeys[value]!)),
+                    subtitle: value == 'not-farrowed' && _beforeDue
+                        ? Text(
+                            context.t('lostNotFarrowedFrom', {
+                              'date': context.fmtDate(
+                                widget.breeding.expectedFarrowingDate,
+                              ),
+                            }),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: AppColors.neutral400,
                             ),
-                          }),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            color: AppColors.neutral400,
-                          ),
-                        )
-                      : null,
-                ),
-              if (_mayStillFarrow)
-                FieldNote(
-                  key: const Key('lostMayStillFarrow'),
-                  tone: NoteTone.warn,
-                  text: context.t('lostNotFarrowedLateNote', {
-                    'date': context
-                        .fmtDate(_latestFarrowing)
-                        .replaceFirst(RegExp(r',? \d{4}$'), ''),
-                  }),
-                ),
-            ],
+                          )
+                        : null,
+                  ),
+                if (_mayStillFarrow)
+                  FieldNote(
+                    key: const Key('lostMayStillFarrow'),
+                    tone: NoteTone.warn,
+                    text: context.t('lostNotFarrowedLateNote', {
+                      'date': context
+                          .fmtDate(_latestFarrowing)
+                          .replaceFirst(RegExp(r',? \d{4}$'), ''),
+                    }),
+                  ),
+              ],
+            ),
           ),
-        ),
         ),
         FieldError(
           !_tried
@@ -223,11 +225,33 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
               : _reason == null
               ? context.t('pickWhatHappened')
               : _reason == 'not-farrowed' && _beforeDue
-              ? context.t('lostNotFarrowedFrom', {'date': context.fmtDate(widget.breeding.expectedFarrowingDate)})
+              ? context.t('lostNotFarrowedFrom', {
+                  'date': context.fmtDate(
+                    widget.breeding.expectedFarrowingDate,
+                  ),
+                })
               : null,
         ),
         if (_reason == 'other') ...[
           const SizedBox(height: 8),
+          // Label above (with the red *), text-sm box — same as Web.
+          Text.rich(
+            TextSpan(
+              text: '${context.t('lostOtherNoteLabel')} ',
+              children: const [
+                TextSpan(
+                  text: '*',
+                  style: TextStyle(color: AppColors.red500),
+                ),
+              ],
+            ),
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              color: AppColors.neutral700,
+            ),
+          ),
+          const SizedBox(height: 6),
           TextField(
             key: const Key('lostNote'),
             controller: _note,
@@ -235,10 +259,22 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
             maxLines: 2,
             maxLength: _noteMax,
             onChanged: (_) => setState(() {}),
+            // Web's size: text-sm, px-3 py-2.
+            style: const TextStyle(fontSize: 14, color: AppColors.neutral900),
             decoration: InputDecoration(
-              labelText: '${context.t('lostOtherNoteLabel')} *',
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
               hintText: context.t('lostOtherNotePlaceholder'),
-              errorText: _tried && _note.text.trim().isEmpty ? context.t('writeWhatHappened') : null,
+              hintStyle: const TextStyle(
+                fontSize: 14,
+                color: AppColors.neutral400,
+              ),
+              errorText: _tried && _note.text.trim().isEmpty
+                  ? context.t('writeWhatHappened')
+                  : null,
             ),
           ),
         ],

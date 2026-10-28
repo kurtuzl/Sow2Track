@@ -35,11 +35,17 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
   late final _title = TextEditingController(text: widget.task.title);
   late final _note = TextEditingController(text: widget.task.description);
   late String _dueDate = widget.task.dueDate;
-  late String _dueTime = widget.task.dueTime.isEmpty ? heatCheckTimeOf(null) : widget.task.dueTime;
+  late String _dueTime = widget.task.dueTime.isEmpty
+      ? heatCheckTimeOf(null)
+      : widget.task.dueTime;
 
   /// A changed date / time: not today at a time that has already passed.
   bool get _pastTime =>
-      (_dueDate != widget.task.dueDate || _dueTime != (widget.task.dueTime.isEmpty ? heatCheckTimeOf(null) : widget.task.dueTime)) &&
+      (_dueDate != widget.task.dueDate ||
+          _dueTime !=
+              (widget.task.dueTime.isEmpty
+                  ? heatCheckTimeOf(null)
+                  : widget.task.dueTime)) &&
       isPastTimeToday(_dueDate, _dueTime);
   late String? _assignedTo = widget.task.assignedTo;
   bool _saving = false;
@@ -57,15 +63,15 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
     setState(() => _saving = true);
     try {
       await context.read<TaskController>().updateTask(
-            widget.task.id,
-            title: _title.text.trim().isEmpty ? autoName : _title.text.trim(),
-            dueDate: _dueDate,
-            dueTime: _dueTime,
-            category: widget.task.category,
-            description: _note.text,
-            sowId: widget.task.sowId,
-            assignedTo: _assignedTo,
-          );
+        widget.task.id,
+        title: _title.text.trim().isEmpty ? autoName : _title.text.trim(),
+        dueDate: _dueDate,
+        dueTime: _dueTime,
+        category: widget.task.category,
+        description: _note.text,
+        sowId: widget.task.sowId,
+        assignedTo: _assignedTo,
+      );
       if (!mounted) return;
       Navigator.of(context).pop();
       showSnack(context, context.tRead('taskUpdatedSuccess'));
@@ -81,7 +87,10 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
     final taskC = context.watch<TaskController>();
     final sow = taskC.sowById(widget.task.sowId);
     final caretakers = context.watch<CaretakerController>().caretakers;
-    final autoName = context.t(_heat ? 'heatCheckTaskDefaultTitle' : 'healthTaskDefaultTitle', {'sow': sow?.tagId ?? ''});
+    final autoName = context.t(
+      _heat ? 'heatCheckTaskDefaultTitle' : 'healthTaskDefaultTitle',
+      {'sow': sow?.tagId ?? ''},
+    );
     // Me or any active caretaker (no sow assignment).
 
     // Heat Check: her check window, for the hint and the warning.
@@ -92,17 +101,34 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
       final b = context
           .watch<BreedingController>()
           .breedings
-          .where((x) => x.sowId == widget.task.sowId && !x.completed && x.pregnancyStatus == Breeding.statusPending)
+          .where(
+            (x) =>
+                x.sowId == widget.task.sowId &&
+                !x.completed &&
+                x.pregnancyStatus == Breeding.statusPending,
+          )
           .firstOrNull;
       if (b != null) {
         final today = todayString();
-        window = nextCheckWindow(b.breedingDate, attemptChecks(checks?.checks ?? const [], b.id, b.breedingDate), today);
+        window = nextCheckWindow(
+          b.breedingDate,
+          attemptChecks(checks?.checks ?? const [], b.id, b.breedingDate),
+          today,
+        );
         day = checkDayOf(b.breedingDate, today);
       }
     }
-    String short(String d) => context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
-    final outside = window != null && (_dueDate.compareTo(window.from) < 0 || _dueDate.compareTo(window.to) > 0);
-    const label = TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.neutral700);
+    String short(String d) =>
+        context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
+    final outside =
+        window != null &&
+        (_dueDate.compareTo(window.from) < 0 ||
+            _dueDate.compareTo(window.to) > 0);
+    const label = TextStyle(
+      fontSize: 14,
+      fontWeight: FontWeight.w500,
+      color: AppColors.neutral700,
+    );
     const hint = TextStyle(fontSize: 12, color: AppColors.neutral500);
 
     return Column(
@@ -113,7 +139,11 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
         const SizedBox(height: 4),
         Text(
           '${sow?.tagId ?? '—'}${day == null ? '' : ' · ${context.t('heatCheckDayLine', {'day': day})}'}',
-          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w600,
+            color: AppColors.neutral900,
+          ),
         ),
         Text(context.t('taskSowLockedNote'), style: hint),
         const SizedBox(height: 16),
@@ -154,13 +184,22 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
         if (window != null)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text(context.t('heatWindowShort', {'from': short(window.from), 'to': short(window.to)}), style: hint),
+            child: Text(
+              context.t('heatWindowShort', {
+                'from': short(window.from),
+                'to': short(window.to),
+              }),
+              style: hint,
+            ),
           ),
         if (outside)
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
-              context.t('heatOutsideWindow', {'from': short(window.from), 'to': short(window.to)}),
+              context.t('heatOutsideWindow', {
+                'from': short(window.from),
+                'to': short(window.to),
+              }),
               key: const Key('editOutsideWindow'),
               style: const TextStyle(fontSize: 12, color: AppColors.amber700),
             ),
@@ -175,11 +214,33 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
             ),
           ),
         const SizedBox(height: 16),
+        // Label above, text-sm box — same as Web.
+        Text(
+          context.t('noteOptional'),
+          style: const TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: AppColors.neutral700,
+          ),
+        ),
+        const SizedBox(height: 6),
         TextFormField(
           controller: _note,
           enabled: !_saving,
           maxLines: 2,
-          decoration: InputDecoration(labelText: context.t('noteOptional'), hintText: context.t('notePlaceholder')),
+          style: const TextStyle(fontSize: 14, color: AppColors.neutral900),
+          decoration: InputDecoration(
+            isDense: true,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 12,
+            ),
+            hintText: context.t('notePlaceholder'),
+            hintStyle: const TextStyle(
+              fontSize: 14,
+              color: AppColors.neutral400,
+            ),
+          ),
         ),
         const SizedBox(height: 12),
         AutoTaskName(autoName: autoName, controller: _title, enabled: !_saving),

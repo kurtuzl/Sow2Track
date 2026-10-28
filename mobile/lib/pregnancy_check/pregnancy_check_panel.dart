@@ -114,7 +114,7 @@ class PregnancyCheckPanel extends StatelessWidget {
         checks: mine,
         taskLine: openTask == null
             ? null
-            : context.tRead('heatSheetTaskLine', {'date': _short(context, openTask!.dueDate)}),
+            : context.tRead('heatSheetTaskLine', {'date': _shortRead(context, openTask!.dueDate)}),
       ),
     );
     if (input == null || !context.mounted) return;
@@ -132,7 +132,7 @@ class PregnancyCheckPanel extends StatelessWidget {
         iconBackground: AppColors.emerald100,
         title: context.tRead('confirmDialogTitle', {'sow': breeding.sowNumber}),
         message: context.tRead('confirmHeatSeenWarning', {
-          'date': _short(context, heatSeen.checkDate),
+          'date': _shortRead(context, heatSeen.checkDate),
           'name': heatSeen.checkedByName,
         }),
         confirmLabel: context.tRead('confirmPregnant'),
@@ -189,7 +189,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          context.t(checkResultKeys[c.result] ?? 'heatResultNoHeatShort'),
+                          context.tRead(checkResultKeys[c.result] ?? 'heatResultNoHeatShort'),
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
@@ -198,9 +198,9 @@ class PregnancyCheckPanel extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${_short(context, c.checkDate)} · ${context.t('heatCheckDayLine', {'day': c.day})} · '
-                          '${context.t(checkMethodKeys[c.method] ?? 'heatMethodBoar')} · '
-                          '${c.checkedByUid != null && c.checkedByUid == currentUid ? context.t('heatCheckByYou') : context.t('heatCheckByLine', {'name': c.checkedByName})}',
+                          '${_shortRead(context, c.checkDate)} · ${context.tRead('heatCheckDayLine', {'day': c.day})} · '
+                          '${context.tRead(checkMethodKeys[c.method] ?? 'heatMethodBoar')} · '
+                          '${c.checkedByUid != null && c.checkedByUid == currentUid ? context.tRead('heatCheckByYou') : context.tRead('heatCheckByLine', {'name': c.checkedByName})}',
                           style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
                         ),
                         if (c.notes.isNotEmpty) ...[
@@ -213,7 +213,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                             undoLeft(c.createdAt) == Duration.zero) ...[
                           const SizedBox(height: 4),
                           Text(
-                            context.t('heatUndoTooLate'),
+                            context.tRead('heatUndoTooLate'),
                             key: Key('heatUndoTooLate-${c.id}'),
                             style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
                           ),
@@ -234,7 +234,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                         Navigator.of(context).pop();
                         await onUndo!(c);
                       },
-                      child: Text(context.t('heatUndoShort')),
+                      child: Text(context.tRead('heatUndoShort')),
                     ),
                   if (onDelete != null)
                     TextButton.icon(
@@ -245,7 +245,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                         await onDelete!(c);
                       },
                       icon: const LucideIcon(Lucide.trash2, size: 14),
-                      label: Text(context.t('removeShort')),
+                      label: Text(context.tRead('removeShort')),
                     ),
                 ],
               ),
@@ -254,6 +254,10 @@ class PregnancyCheckPanel extends StatelessWidget {
       ),
     );
   }
+
+  /// [_short] for taps and the sheets they open (no rebuild subscription).
+  static String _shortRead(BuildContext context, String date) =>
+      context.fmtDateRead(date).replaceFirst(RegExp(r',? d{4}$'), '');
 
   /// "Oct 10" — the year is left out to keep each range on one line.
   static String _short(BuildContext context, String date) =>

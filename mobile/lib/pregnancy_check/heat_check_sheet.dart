@@ -33,6 +33,8 @@ String duplicateCheckText(BuildContext context, DuplicateCheck d) {
 /// A heat check save's error in words: the server said a check already
 /// covers it (in the user's language), else its message.
 String heatCheckErrorText(BuildContext context, Object error) {
+  if (error is ApiException && error.reason == 'heatCheckUndoTooLate') return context.tRead('heatUndoTooLate');
+  if (error is ApiException && error.reason == 'heatCheckUndoDecided') return context.tRead('heatUndoDecided');
   if (error is ApiException &&
       (error.reason == 'heatCheckSameDay' || error.reason == 'heatCheckNoHeatDone') &&
       error.body?['existing'] is Map) {

@@ -282,6 +282,7 @@ const recordMyCheck = async (req, res) => {
           breeding.sow_id,
           breeding.id,
           JSON.stringify({
+            checkId: saved.id,
             caretakerName: name,
             sowNumber: breeding.sow_number,
             method: check.method,
@@ -301,7 +302,62 @@ const recordMyCheck = async (req, res) => {
   }
 };
 
+/** How long the person who saved a check can take it back. */
+const UNDO_MINUTES = 5;
+
+// DELETE /api/breedings/mine/pregnancy-checks/:checkId — a caretaker takes
+// back their OWN check within 5 minutes (a tap on the wrong answer), while
+// the Owner hasn't decided yet. After that only the Owner removes it. Her
+// Heat Check task opens again and the Owner's notification about it goes.
+const undoMyCheck = async (req, res) => {
+  try {
+    const caretaker = await findMyActiveCaretaker(req.user.uid);
+    if (!caretaker) return res.status(404).json({ success: false, message: "Pregnancy check not found." });
+    const { rows } = await pool.query(
+      `SELECT c.id, c.task_id, c.checked_by_uid, c.attempt_date::text AS attempt_date,
+              c.created_at > now() - make_interval(mins => $3) AS in_time,
+              b.pregnancy_status, b.completed, b.breeding_date::text AS breeding_date
+         FROM pregnancy_checks c JOIN breedings b ON b.id = c.breeding_id
+        WHERE c.id = $1 AND c.farm_id = $2`,
+      [req.params.checkId, caretaker.farm_id, UNDO_MINUTES]
+    );
+    const check = rows[0];
+    if (!check || check.checked_by_uid !== req.user.uid) {
+      return res.status(404).json({ success: false, message: "Pregnancy check not found." });
+    }
+    if (check.completed || check.pregnancy_status !== "pending" || check.attempt_date !== check.breeding_date) {
+      return res.status(409).json({
+        success: false,
+        reason: "heatCheckUndoDecided",
+        message: "The owner already decided — this check can't be undone.",
+      });
+    }
+    if (!check.in_time) {
+      return res.status(409).json({
+        success: false,
+        reason: "heatCheckUndoTooLate",
+        message: `Too late to undo (${UNDO_MINUTES} minutes passed). Tell the owner — only they can remove it now.`,
+      });
+    }
+    await pool.query(`DELETE FROM pregnancy_checks WHERE id = $1`, [check.id]);
+    await reopenHeatCheckTask(pool, check.task_id ?? null);
+    try {
+      await pool.query(
+        `DELETE FROM notifications WHERE type = 'heatCheckRecorded' AND farm_id = $1 AND data->>'checkId' = $2`,
+        [caretaker.farm_id, check.id]
+      );
+    } catch (notifyError) {
+      console.error(notifyError);
+    }
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to undo the pregnancy check." });
+  }
+};
+
 module.exports = {
+  undoMyCheck,
   listChecks,
   recordCheck,
   deleteCheck,

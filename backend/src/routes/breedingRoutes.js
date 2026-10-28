@@ -28,6 +28,7 @@ const {
   deleteCheck,
   listMyChecks,
   recordMyCheck,
+  undoMyCheck,
 } = require("../controllers/pregnancyCheckController");
 const { verifyToken } = require("../middleware/authMiddleware");
 const { requireRole } = require("../middleware/roleMiddleware");
@@ -43,6 +44,8 @@ router.post("/mine/:id/wean", verifyToken, requireRole(["Caretaker"]), recordMyW
 // Heat checks on the caretaker's own sows — the Owner decides.
 router.get("/mine/pregnancy-checks", verifyToken, requireRole(["Caretaker"]), listMyChecks);
 router.post("/mine/:id/pregnancy-checks", verifyToken, requireRole(["Caretaker"]), recordMyCheck);
+// Their own check, within 5 minutes (Undo).
+router.delete("/mine/pregnancy-checks/:checkId", verifyToken, requireRole(["Caretaker"]), undoMyCheck);
 // Only with the Owner's "decide pregnancy" switch on.
 router.post("/mine/:id/confirm", verifyToken, requireRole(["Caretaker"]), confirmMyPregnancy);
 router.post("/mine/:id/unsuccessful", verifyToken, requireRole(["Caretaker"]), markMyUnsuccessful);

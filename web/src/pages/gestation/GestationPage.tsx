@@ -301,7 +301,9 @@ export function GestationPage() {
       setPregnancyChecks((prev) => [...prev, saved])
       // Recording completes her Heat Check task — no need to reload everything.
       setOpenHeatTasks((prev) => prev.filter((o) => o.sowId !== saved.sowId))
-      toast.success(t('heatCheckSaved'))
+      toast.success(t('heatCheckSaved'), {
+        action: { label: t('heatUndoShort'), onClick: () => void handleUndoCheck(saved.id) },
+      })
       showHer(saved.sowId, null, 'flashSaved')
       return true
     } catch (error) {
@@ -310,11 +312,26 @@ export function GestationPage() {
     }
   }
 
+  // Undo right after saving — the check goes, and her Heat Check task (if it
+  // completed one) opens again.
+  async function handleUndoCheck(id: string) {
+    try {
+      await pregnancyCheckApi.remove(id)
+      setPregnancyChecks((prev) => prev.filter((c) => c.id !== id))
+      toast.success(t('heatUndone'))
+      void loadPregnancyChecks(true)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotSaveHeatCheck'))
+    }
+  }
+
   async function handleDeleteCheck(id: string) {
     try {
       await pregnancyCheckApi.remove(id)
       setPregnancyChecks((prev) => prev.filter((c) => c.id !== id))
       toast.success(t('heatCheckDeleted'))
+      // The task it completed is open again.
+      void loadPregnancyChecks(true)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotSaveHeatCheck'))
     }

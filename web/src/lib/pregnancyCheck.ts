@@ -134,7 +134,11 @@ export function duplicateCheckOf(
   checks: Pick<PregnancyCheck, 'checkDate' | 'result' | 'checkedByName'>[],
   breedingDate: string,
 ): DuplicateCheck | null {
-  const sameDay = checks.find((c) => c.checkDate === input.checkDate)
+  // "Heat seen" after a "No heat" the same day is fine — heat always wins
+  // (it can start in the afternoon).
+  const sameDay = checks.find(
+    (c) => c.checkDate === input.checkDate && !(input.result === 'heat' && c.result === 'no-heat'),
+  )
   if (sameDay) return { reason: 'heatCheckSameDay', existing: sameDay, round: null }
   if (input.result === 'no-heat') {
     const round = roundOfDay(dayOf(breedingDate, input.checkDate))
@@ -193,6 +197,18 @@ export function heatCheckErrorText(error: unknown, t: T, language: 'en' | 'tl'):
   if (duplicate) return duplicateText(duplicate, t, language)
   return error instanceof Error ? error.message : t('couldNotSaveHeatCheck')
 }
+
+/** How long the person who saved a check can take it back (the server
+ *  checks too). */
+export const UNDO_MS = 5 * 60 * 1000
+
+/** Time left to undo a check saved at [createdAt], in ms (0 = too late). */
+export const undoLeftMs = (createdAt: string | null, now = Date.now()) =>
+  createdAt ? Math.max(0, UNDO_MS - (now - Date.parse(createdAt))) : 0
+
+/** "4:59" */
+export const undoClock = (ms: number) =>
+  `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, '0')}`
 
 /** How many of her 2 heat checks have something recorded (not how many
  *  records — two records in one check is still 1). */

@@ -88,7 +88,7 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
     HeatCheckInput input,
   ) async {
     try {
-      await checks.record(
+      final saved = await checks.record(
         b.id,
         method: input.method,
         result: input.result,
@@ -96,13 +96,28 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
         notes: input.notes,
       );
       if (mounted) {
-        showSnack(context, context.tRead('heatCheckSaved'));
+        showSnack(
+          context,
+          context.tRead('heatCheckSaved'),
+          actionLabel: context.tRead('heatUndoShort'),
+          onAction: () => _undoCheck(checks, saved.id),
+        );
         JustDone.mark([JustDone.sow(b.sowId)], context.tRead('flashSaved'));
       }
       return true;
     } catch (error) {
       if (mounted) showSnack(context, heatCheckErrorText(context, error), isError: true);
       return false;
+    }
+  }
+
+  /// Undo right after saving: the check goes (and her task opens again).
+  Future<void> _undoCheck(PregnancyCheckController checks, String id) async {
+    try {
+      await checks.remove(id);
+      if (mounted) showSnack(context, context.tRead('heatUndone'));
+    } catch (error) {
+      if (mounted) showSnack(context, heatCheckErrorText(context, error), isError: true);
     }
   }
 
@@ -140,6 +155,16 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
     final status = statusOfChecks(b.breedingDate, thisAttempt, today);
     String short(String iso) =>
         context.fmtDateRead(iso).replaceFirst(RegExp(r',? \d{4}$'), '');
+    // Heat was seen (the app says not pregnant): warn, in red.
+    PregnancyCheck? heatSeen;
+    if (status.phase == 'heat-seen') {
+      for (final c in thisAttempt.reversed) {
+        if (c.notPregnantSign) {
+          heatSeen = c;
+          break;
+        }
+      }
+    }
     final note = !showingChecks
         ? null
         : thisAttempt.isEmpty
@@ -173,19 +198,44 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
       }),
       confirmLabel: context.tRead('confirmPregnant'),
       confirmColor: AppColors.emerald600,
-      extra: note == null
+      extra: note == null && heatSeen == null
           ? null
-          : Container(
-              key: const Key('confirmNote'),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppColors.amber50,
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                note,
-                style: const TextStyle(fontSize: 12, color: AppColors.amber800),
-              ),
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (heatSeen != null)
+                  Container(
+                    key: const Key('confirmHeatSeen'),
+                    margin: EdgeInsets.only(bottom: note == null ? 0 : 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppColors.red50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppColors.red200),
+                    ),
+                    child: Text(
+                      context.tRead('confirmHeatSeenWarning', {
+                        'date': short(heatSeen.checkDate),
+                        'name': heatSeen.checkedByName,
+                      }),
+                      style: const TextStyle(fontSize: 12, color: AppColors.red700),
+                    ),
+                  ),
+                if (note != null)
+                  Container(
+                    key: const Key('confirmNote'),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppColors.amber50,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      note,
+                      style: const TextStyle(fontSize: 12, color: AppColors.amber800),
+                    ),
+                  ),
+              ],
             ),
     );
   }
@@ -551,6 +601,8 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                     currentUid: context.read<AuthController>().user?.uid,
                     onRecord: (input) => _recordCheck(checks, input),
                     onDelete: (check) => _deleteCheck(checks, check),
+                    // Your own check within 5 minutes: one tap, no question.
+                    onUndo: (check) => _undoCheck(checks, check.id),
                     remindersOn: checks.remindersOn,
                     reminderHour: checks.reminderHour,
                     openTask: checks.openTaskFor(b.sowId),

@@ -45,12 +45,29 @@ class _CaretakerPregnancyCheckCardState extends State<CaretakerPregnancyCheckCar
 
   Future<bool> _record(MyPregnancyCheckController checks, HeatCheckInput input) async {
     try {
-      await checks.record(b.id, method: input.method, result: input.result, checkDate: input.checkDate, notes: input.notes);
-      if (mounted) showSnack(context, context.tRead('heatCheckSaved'));
+      final saved = await checks.record(b.id, method: input.method, result: input.result, checkDate: input.checkDate, notes: input.notes);
+      if (mounted) {
+        showSnack(
+          context,
+          context.tRead('heatCheckSaved'),
+          actionLabel: context.tRead('heatUndoShort'),
+          onAction: () => _undo(checks, saved.id),
+        );
+      }
       return true;
     } catch (error) {
       if (mounted) showSnack(context, heatCheckErrorText(context, error), isError: true);
       return false;
+    }
+  }
+
+  /// Undo their own check within 5 minutes (the server checks the time).
+  Future<void> _undo(MyPregnancyCheckController checks, String id) async {
+    try {
+      await checks.remove(id);
+      if (mounted) showSnack(context, context.tRead('heatUndone'));
+    } catch (error) {
+      if (mounted) showSnack(context, heatCheckErrorText(context, error), isError: true);
     }
   }
 
@@ -85,6 +102,7 @@ class _CaretakerPregnancyCheckCardState extends State<CaretakerPregnancyCheckCar
       openTask: checks.openTaskFor(b.sowId),
       busy: _busy,
       onRecord: (input) => _record(checks, input),
+      onUndo: (c) => _undo(checks, c.id),
       // "Who will check her for heat?" from their side.
       viewerCaretakerId: context.watch<MyCaretakerController?>()?.record?.id ?? '',
       openTaskKnown: checks.initialised,

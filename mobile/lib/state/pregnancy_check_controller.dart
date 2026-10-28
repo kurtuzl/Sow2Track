@@ -108,6 +108,8 @@ class PregnancyCheckController extends ChangeNotifier {
     await api.remove(id);
     _checks = [for (final c in _checks) if (c.id != id) c];
     notifyListeners();
+    // The Heat Check task it completed is open again.
+    ensureLoaded(force: true).ignore();
   }
 
   void reset() {

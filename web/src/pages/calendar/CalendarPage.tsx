@@ -237,8 +237,20 @@ export function CalendarPage() {
     if (!recordingHeatFor) return
     setSavingHeat(true)
     try {
-      await pregnancyCheckApi.record(recordingHeatFor.id, input)
-      toast.success(t('heatCheckSaved'))
+      const saved = await pregnancyCheckApi.record(recordingHeatFor.id, input)
+      toast.success(t('heatCheckSaved'), {
+        action: {
+          label: t('heatUndoShort'),
+          onClick: () =>
+            void pregnancyCheckApi
+              .remove(saved.id)
+              .then(() => {
+                toast.success(t('heatUndone'))
+                void loadData()
+              })
+              .catch((error) => toast.error(error instanceof Error ? error.message : t('couldNotSaveHeatCheck'))),
+        },
+      })
       setRecordingHeatFor(null)
       // Her check shows done, and her Heat Check task (if any) is done too.
       void loadData()

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
+import { AuthContext } from '../../context/auth-context'
 import { Bell, BellOff, ClipboardCheck, Flame, Trash2 } from 'lucide-react'
 import { HeatCheckModal } from './HeatCheckModal'
 import { HeatReminderQuick } from './HeatReminderQuick'
@@ -18,6 +19,8 @@ import {
   RESULT_KEYS,
   sawHeatOf,
   SECOND_WINDOW,
+  undoClock,
+  undoLeftMs,
   type CheckRowStatus,
   type OpenHeatTask,
   type PregnancyCheck,
@@ -98,6 +101,18 @@ export function PregnancyCheckPanel({
   const block = recordBlockOf(status)
   // This heat check already has "No heat": the button is "Saw heat?".
   const saw = sawHeatOf(breeding.breedingDate, mine, today)
+  // You just saved a check: Undo, right here, for 5 minutes.
+  const myUid = useContext(AuthContext)?.user?.uid ?? null
+  const [now, setNow] = useState(() => Date.now())
+  const justSaved = [...mine]
+    .reverse()
+    .find((c) => myUid && c.checkedByUid === myUid && undoLeftMs(c.createdAt, now) > 0)
+  const ticking = Boolean(justSaved)
+  useEffect(() => {
+    if (!ticking) return
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [ticking])
   // Her task's due date has passed: say how late (red), no past reminder.
   const lateDays = openTask && openTask.dueDate < today ? daysBetweenDates(openTask.dueDate, today) : 0
   // The next reminder: her task's (before its time), else the heat check one.
@@ -298,6 +313,23 @@ export function PregnancyCheckPanel({
       </div>
 
       <div>
+        {/* You just saved a check: Undo (in this row — the card's rows are fixed). */}
+        {justSaved && (
+          <div
+            data-testid="heat-undo-line"
+            className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800"
+          >
+            <span className="min-w-0">{t('heatUndoSavedLine', { result: t(RESULT_KEYS[justSaved.result]) })}</span>
+            <button
+              type="button"
+              data-testid="heat-undo"
+              onClick={() => onDelete(justSaved.id)}
+              className="flex-shrink-0 rounded-lg border border-emerald-300 bg-white px-2 py-1 font-semibold text-emerald-700 hover:bg-emerald-100"
+            >
+              {t('heatUndoButton', { time: undoClock(undoLeftMs(justSaved.createdAt, now)) })}
+            </button>
+          </div>
+        )}
         {/* "Saw heat?": which check is done (in this row — the card's rows are fixed). */}
         {saw && (
           <p data-testid="saw-heat-line" className="mt-1 text-center text-[11px] font-medium text-neutral-500">

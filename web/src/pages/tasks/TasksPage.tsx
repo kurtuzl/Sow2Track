@@ -581,8 +581,20 @@ export function TasksPage() {
     if (!recordingHeatFor) return
     setSavingHeat(true)
     try {
-      await pregnancyCheckApi.record(recordingHeatFor.id, input)
-      toast.success(t('heatCheckSaved'))
+      const saved = await pregnancyCheckApi.record(recordingHeatFor.id, input)
+      toast.success(t('heatCheckSaved'), {
+        action: {
+          label: t('heatUndoShort'),
+          onClick: () =>
+            void pregnancyCheckApi
+              .remove(saved.id)
+              .then(() => {
+                toast.success(t('heatUndone'))
+                void loadData()
+              })
+              .catch((error) => toast.error(error instanceof Error ? error.message : t('couldNotSaveHeatCheck'))),
+        },
+      })
       const breedingId = recordingHeatFor.id
       setRecordingHeatFor(null)
       // Recording completes her Heat Check task.

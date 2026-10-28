@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
@@ -26,6 +28,7 @@ class PregnancyCheckPanel extends StatelessWidget {
     required this.checks,
     required this.onRecord,
     this.onDelete,
+    this.onUndo,
     this.currentUid,
     this.remindersOn,
     this.reminderHour,
@@ -62,7 +65,13 @@ class PregnancyCheckPanel extends StatelessWidget {
   final List<PregnancyCheck> checks;
   final Future<bool> Function(HeatCheckInput input) onRecord;
   final Future<void> Function(PregnancyCheck check)? onDelete;
+
+  /// Undo your own check within 5 minutes (a caretaker; the Owner's Undo is
+  /// [onDelete]).
+  final Future<void> Function(PregnancyCheck check)? onUndo;
   final String? currentUid;
+
+  Future<void> Function(PregnancyCheck check)? get _undo => onUndo ?? onDelete;
 
   /// The "Heat check reminders" setting (null = not known yet, shown as on).
   final bool? remindersOn;
@@ -113,7 +122,26 @@ class PregnancyCheckPanel extends StatelessWidget {
   }
 
   /// Confirm with no heat check recorded: allowed, after a soft note.
-  Future<void> _confirm(BuildContext context, bool noChecks) async {
+  Future<void> _confirm(BuildContext context, bool noChecks, [PregnancyCheck? heatSeen]) async {
+    // Heat was seen (the app says not pregnant): warn, in red.
+    if (heatSeen != null) {
+      final ok = await showConfirmDialog(
+        context,
+        icon: Lucide.circleCheck,
+        iconColor: AppColors.emerald600,
+        iconBackground: AppColors.emerald100,
+        title: context.tRead('confirmDialogTitle', {'sow': breeding.sowNumber}),
+        message: context.tRead('confirmHeatSeenWarning', {
+          'date': _short(context, heatSeen.checkDate),
+          'name': heatSeen.checkedByName,
+        }),
+        confirmLabel: context.tRead('confirmPregnant'),
+        confirmColor: AppColors.emerald600,
+      );
+      if (!ok || !context.mounted) return;
+      await onConfirm!();
+      return;
+    }
     if (noChecks) {
       final ok = await showConfirmDialog(
         context,
@@ -179,9 +207,35 @@ class PregnancyCheckPanel extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(c.notes, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
                         ],
+                        if (onDelete == null &&
+                            c.checkedByUid != null &&
+                            c.checkedByUid == currentUid &&
+                            undoLeft(c.createdAt) == Duration.zero) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            context.t('heatUndoTooLate'),
+                            key: Key('heatUndoTooLate-${c.id}'),
+                            style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
+                          ),
+                        ],
                       ],
                     ),
                   ),
+                  // Your own check, within 5 minutes: Undo (a caretaker).
+                  if (onDelete == null &&
+                      onUndo != null &&
+                      c.checkedByUid != null &&
+                      c.checkedByUid == currentUid &&
+                      undoLeft(c.createdAt) > Duration.zero)
+                    TextButton(
+                      key: Key('undoHeatCheck-${c.id}'),
+                      style: TextButton.styleFrom(foregroundColor: AppColors.emerald700),
+                      onPressed: () async {
+                        Navigator.of(context).pop();
+                        await onUndo!(c);
+                      },
+                      child: Text(context.t('heatUndoShort')),
+                    ),
                   if (onDelete != null)
                     TextButton.icon(
                       key: Key('removeHeatCheck-${c.id}'),
@@ -475,6 +529,15 @@ class PregnancyCheckPanel extends StatelessWidget {
                     label: Text(context.t('recordHeatCheck')),
                   ),
           ),
+          // You just saved a check: Undo, right here, for 5 minutes.
+          if (_undo != null && currentUid != null)
+            _UndoLine(
+              checks: [
+                for (final c in mine)
+                  if (c.checkedByUid == currentUid) c,
+              ],
+              onUndo: busy ? null : _undo!,
+            ),
           if (saw != null)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -611,7 +674,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                           style: ElevatedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
                           onPressed: busy || todayString().compareTo(confirmFromDate(breeding.breedingDate)) < 0
                               ? null
-                              : () => _confirm(context, mine.isEmpty),
+                              : () => _confirm(context, mine.isEmpty, status.phase == 'heat-seen' ? mine.lastWhere((c) => c.notPregnantSign, orElse: () => mine.last) : null),
                           icon: const LucideIcon(Lucide.circleCheck, size: 16),
                           label: Text(context.t('confirmPregnant')),
                         )
@@ -624,7 +687,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                           ),
                           onPressed: busy || todayString().compareTo(confirmFromDate(breeding.breedingDate)) < 0
                               ? null
-                              : () => _confirm(context, mine.isEmpty),
+                              : () => _confirm(context, mine.isEmpty, status.phase == 'heat-seen' ? mine.lastWhere((c) => c.notPregnantSign, orElse: () => mine.last) : null),
                           icon: const LucideIcon(Lucide.circleCheck, size: 16),
                           label: Text(context.t('confirmPregnant')),
                         ),
@@ -659,6 +722,85 @@ class PregnancyCheckPanel extends StatelessWidget {
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// "You saved No heat just now · Undo · 4:59" — your newest check, while it
+/// can still be undone (5 minutes); gone after that. Same as Web.
+class _UndoLine extends StatefulWidget {
+  const _UndoLine({required this.checks, required this.onUndo});
+
+  /// The viewer's own checks on this sow.
+  final List<PregnancyCheck> checks;
+  final Future<void> Function(PregnancyCheck check)? onUndo;
+
+  @override
+  State<_UndoLine> createState() => _UndoLineState();
+}
+
+class _UndoLineState extends State<_UndoLine> {
+  Timer? _tick;
+
+  PregnancyCheck? get _justSaved {
+    for (final c in widget.checks.reversed) {
+      if (undoLeft(c.createdAt) > Duration.zero) return c;
+    }
+    return null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _justSaved != null) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _justSaved;
+    if (c == null) return const SizedBox.shrink();
+    return Container(
+      key: const Key('heatUndoLine'),
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.emerald50,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.emerald200),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              context.t('heatUndoSavedLine', {'result': context.t(checkResultKeys[c.result] ?? 'heatResultNoHeatShort')}),
+              style: const TextStyle(fontSize: 12, color: AppColors.emerald800),
+            ),
+          ),
+          OutlinedButton(
+            key: const Key('heatUndo'),
+            onPressed: widget.onUndo == null ? null : () => widget.onUndo!(c),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.emerald700,
+              backgroundColor: AppColors.white,
+              side: const BorderSide(color: AppColors.emerald200),
+              minimumSize: const Size(0, 30),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
+              textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            child: Text(context.t('heatUndoButton', {'time': undoClock(undoLeft(c.createdAt))})),
+          ),
         ],
       ),
     );

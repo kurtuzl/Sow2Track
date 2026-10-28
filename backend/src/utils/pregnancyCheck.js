@@ -51,11 +51,14 @@ const validateCheck = (check, breeding, today) => {
 const roundOfDay = (day) => (day >= SECOND_WINDOW.from ? 2 : 1);
 
 /** Pure: a check that already covers this one, or null. One record per day
- *  (two people seeing the same thing), and one "No heat" per heat check —
- *  "Heat seen" stays open (heat can show a few days after "no heat").
- *  `checks` = this attempt's ({ checkDate, result, checkedByName }). */
+ *  (two people seeing the same thing) — except "Heat seen" after a "No heat"
+ *  that day (heat can start in the afternoon; heat always wins) — and one
+ *  "No heat" per heat check ("Heat seen" stays open: heat can show a few days
+ *  after "no heat"). `checks` = this attempt's ({ checkDate, result, checkedByName }). */
 const duplicateCheckOf = (check, checks, breedingDate) => {
-  const sameDay = (checks ?? []).find((c) => c.checkDate === check.checkDate);
+  const sameDay = (checks ?? []).find(
+    (c) => c.checkDate === check.checkDate && !(check.result === "heat" && c.result === "no-heat")
+  );
   if (sameDay) return { reason: "heatCheckSameDay", existing: sameDay };
   if (check.result === "no-heat") {
     const round = roundOfDay(dayOf(breedingDate, check.checkDate));

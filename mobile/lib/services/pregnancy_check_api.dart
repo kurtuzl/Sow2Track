@@ -50,5 +50,6 @@ class PregnancyCheckApi {
       _client.post('/api/breedings/mine/$breedingId/${confirmed ? 'confirm' : 'unsuccessful'}');
 
   /// Owner only (a mistaken entry).
-  Future<void> remove(String id) => _client.delete('/api/breedings/pregnancy-checks/$id');
+  /// The Owner removes any check; a caretaker undoes their own (5 minutes).
+  Future<void> remove(String id) => _client.delete('$_base/pregnancy-checks/$id');
 }

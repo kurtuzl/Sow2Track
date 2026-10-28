@@ -137,6 +137,11 @@ export function PendingBreedingCard({
   const heatSeen = heatRecorded(thisAttempt)
   const notPregnantTooEarly = confirmTooEarly && !heatSeen
 
+  // Heat was seen (the app says not pregnant): Confirm warns, in red.
+  const heatSeenCheck =
+    checkStatus?.phase === 'heat-seen'
+      ? ([...thisAttempt].reverse().find((c) => c.result === 'heat' || c.result === 'not-pregnant') ?? null)
+      : null
   // Confirm: always one short question — what happens, and how sure.
   const confirmNote = !showChecks
     ? null
@@ -462,6 +467,14 @@ export function PendingBreedingCard({
             }}
             onCancel={() => setConfirming(false)}
           >
+            {heatSeenCheck && (
+              <p data-testid="confirm-heat-seen" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-left text-xs text-red-800">
+                {t('confirmHeatSeenWarning', {
+                  date: formatReadableDate(heatSeenCheck.checkDate, language).replace(/,? \d{4}$/, ''),
+                  name: heatSeenCheck.checkedByName,
+                })}
+              </p>
+            )}
             {confirmNote && (
               <p data-testid="confirm-without-check" className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-left text-xs text-amber-800">
                 {confirmNote}

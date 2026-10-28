@@ -33,7 +33,7 @@ Future<void> recordHeatCheckFor(
   );
   if (input == null || !context.mounted) return;
   try {
-    await checks.record(
+    final saved = await checks.record(
       breeding.id,
       method: input.method,
       result: input.result,
@@ -41,7 +41,23 @@ Future<void> recordHeatCheckFor(
       notes: input.notes,
     );
     if (!context.mounted) return;
-    showSnack(context, context.tRead('heatCheckSaved'));
+    // Undo right after saving (5 minutes; the server checks the time).
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final undone = context.tRead('heatUndone');
+    showSnack(
+      context,
+      context.tRead('heatCheckSaved'),
+      actionLabel: context.tRead('heatUndoShort'),
+      onAction: () async {
+        try {
+          await checks.remove(saved.id);
+          showSnackIn(overlay, undone);
+          await onRecorded?.call();
+        } catch (error) {
+          if (context.mounted) showSnack(context, heatCheckErrorText(context, error), isError: true);
+        }
+      },
+    );
     JustDone.mark([JustDone.sow(breeding.sowId)], context.tRead('flashSaved'));
     await onRecorded?.call();
   } catch (error) {

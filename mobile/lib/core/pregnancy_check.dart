@@ -480,7 +480,9 @@ DuplicateCheck? duplicateCheckOf({
   required String breedingDate,
 }) {
   for (final c in checks) {
-    if (c.checkDate == checkDate) {
+    // "Heat seen" after a "No heat" the same day is fine — heat always wins
+    // (it can start in the afternoon).
+    if (c.checkDate == checkDate && !(result == 'heat' && c.result == 'no-heat')) {
       return (
         reason: 'heatCheckSameDay',
         existing: (checkDate: c.checkDate, result: c.result, checkedByName: c.checkedByName),
@@ -528,3 +530,19 @@ DuplicateCheck? duplicateCheckOf({
 /// records — two records in one check is still 1).
 int checksDoneOf(String breedingDate, List<PregnancyCheck> checks) =>
     {for (final c in checks) checkRoundOf(breedingDate, c.checkDate)}.length;
+
+/// How long the person who saved a check can take it back (the server
+/// checks too). Same as Web.
+const Duration undoWindow = Duration(minutes: 5);
+
+/// Time left to undo a check saved at [createdAt] (zero = too late).
+Duration undoLeft(String? createdAt, [DateTime? now]) {
+  final saved = createdAt == null ? null : DateTime.tryParse(createdAt);
+  if (saved == null) return Duration.zero;
+  final left = undoWindow - (now ?? DateTime.now()).difference(saved);
+  return left.isNegative ? Duration.zero : left;
+}
+
+/// "4:59"
+String undoClock(Duration d) =>
+    '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';

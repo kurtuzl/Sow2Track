@@ -504,14 +504,15 @@ export function SowConditionPage() {
             className="mt-4 flex max-w-full gap-1 overflow-x-auto rounded-xl bg-neutral-100 p-1 sm:w-fit [&::-webkit-scrollbar]:hidden"
             style={{ scrollbarWidth: 'none' }}
           >
-            {(['all', 'gestation', 'lactating', 'bred', 'open'] as const).map((stage) => (
+            {/* Her cycle order — the same on every page. */}
+            {(['all', 'gestation', 'bred', 'lactating', 'open'] as const).map((stage) => (
               <button
                 key={stage}
                 type="button"
                 data-testid={`health-stage-${stage}`}
                 aria-pressed={stageTab === stage}
                 onClick={() => setStageTab(stage)}
-                className={`flex flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${
+                className={`flex flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
                   stageTab === stage ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-700'
                 }`}
               >
@@ -523,7 +524,7 @@ export function SowConditionPage() {
                         : stage === 'lactating'
                           ? 'bg-pink-500'
                           : stage === 'bred'
-                            ? 'bg-amber-400'
+                            ? 'bg-amber-500'
                             : 'bg-blue-500'
                     }`}
                   />

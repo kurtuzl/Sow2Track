@@ -97,7 +97,7 @@ class TaskCard extends StatelessWidget {
 
     // Line 1: kind (every card has one), the plan, the sow, who.
     final chips = <Widget>[
-      KindChip(category: task.category),
+      kindChipOf(task),
       // A task for a planned vaccine / medicine / practice.
       if (task.vaccinationRecord != null) VaxPlanTaskChip(plan: task.vaccinationRecord!),
       if (sow != null) SowTag(label: sow!.tagId),

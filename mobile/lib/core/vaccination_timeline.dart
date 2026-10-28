@@ -880,10 +880,11 @@ String? completableFromOf({
       isPenCleaning(type: type, timingKey: timingKey, name: name)) {
     return vaxAddDays(refDate, -penCleanFromDays);
   }
-  // Weaning is a farm event, not a schedule: any day after she farrowed.
+  // Weaning is a farm event: weaned from Day 21 (the farm's rule — All
+  // died / Gone early are recorded from her card any day). Same as Web.
   if (refDate != null &&
       isWeaningPlan(type: type, timingKey: timingKey, name: name)) {
-    return vaxAddDays(refDate, 1);
+    return vaxAddDays(refDate, 21);
   }
   // Never before its planned day (care follows the recommended schedule).
   if (scheduledDate != null && scheduledDate.isNotEmpty) return scheduledDate;

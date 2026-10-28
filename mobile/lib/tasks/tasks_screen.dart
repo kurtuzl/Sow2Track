@@ -26,6 +26,9 @@ import '../shared/widgets/app_scaffold.dart';
 import '../shared/widgets/confirm_dialog.dart';
 import '../shared/widgets/snack.dart';
 import '../state/breeding_controller.dart';
+import '../state/sow_controller.dart';
+import '../core/vaccination_timeline.dart' show isWeaningPlan;
+import '../home/widgets/litter_end_sheet.dart' show openLitterEndSheet;
 import '../state/caretaker_controller.dart';
 import '../state/pregnancy_check_controller.dart';
 import '../state/task_controller.dart';
@@ -227,7 +230,54 @@ class _TasksScreenState extends State<TasksScreen> {
         (w is PlanWork ? TaskCategory.vaccination : TaskCategory.heatCheck);
   }
 
+  /// Her Weaning: the weaning window (how her litter ended, how many) —
+  /// the same as on her card. Undo on the message.
+  Future<void> _recordWeaningFrom(VaccinationRecord record) async {
+    final breedingsC = context.read<BreedingController>();
+    final plans = context.read<VaccinationController?>();
+    final breeding = breedingsC.breedings.where((b) => b.id == record.breedingId).firstOrNull;
+    if (breeding == null || breeding.farrowingDate == null) return;
+    final tag = context.read<SowController?>()?.sowById(breeding.sowId)?.tagId ?? breeding.sowNumber;
+    final picked = await openLitterEndSheet(context, breeding: breeding, sowTag: tag, startWeaned: true);
+    if (picked == null || !mounted) return;
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final saved = '${context.tRead('litterSavedFor', {'sow': tag})} ${context.tRead('litterHeatLine')}';
+    final undone = context.tRead('weanUndone', {'sow': tag});
+    final undoLabel = context.tRead('undoAction');
+    try {
+      await breedingsC.recordWeaning(
+        breeding.id,
+        picked.weanedOn,
+        reason: picked.reason,
+        weanedCount: picked.weanedCount,
+        why: picked.why,
+        note: picked.note,
+      );
+      await plans?.load(silent: true);
+      showSnackIn(
+        overlay,
+        saved,
+        actionLabel: undoLabel,
+        long: true,
+        onAction: () => breedingsC
+            .clearWeaning(breeding.id)
+            .then((_) => plans?.load(silent: true))
+            .then((_) => showSnackIn(overlay, undone))
+            .catchError((Object error) {
+              showSnackIn(overlay, describeError(error), tone: SnackTone.error);
+            }),
+      );
+    } catch (error) {
+      showSnackIn(overlay, describeError(error), tone: SnackTone.error);
+    }
+  }
+
   Future<void> _togglePlan(VaccinationRecord record, [OwnerWork? work]) async {
+    if (!record.completed &&
+        record.breedingId != null &&
+        isWeaningPlan(type: record.type, timingKey: record.timingKey, name: record.name)) {
+      return _recordWeaningFrom(record);
+    }
     final plans = context.read<VaccinationController?>();
     if (plans == null) return;
     setState(() => _busy.add(record.id));

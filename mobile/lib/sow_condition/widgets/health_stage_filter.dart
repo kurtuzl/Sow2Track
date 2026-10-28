@@ -35,8 +35,8 @@ HealthStageTab healthTabOf(SowLifecycle stage, String assessStage) => switch (st
   return (low: low, medium: medium, high: high, none: none);
 }
 
-/// "All (n) · In Gestation (n) · After Farrowing (n) · Awaiting Check (n) ·
-/// Open (n)" — which sows the Health page lists (same as Web). [stage] null =
+/// "All (n) · In Gestation (n) · Awaiting Check (n) · After Farrowing (n) ·
+/// Open (n)" (her cycle order — the same on every page) — which sows the Health page lists (same as Web). [stage] null =
 /// All (the whole farm). Each tab shows its sows needing attention (red) and
 /// monitoring (amber), so you see where the problems are without opening it.
 class HealthStageFilter extends StatelessWidget {
@@ -158,17 +158,17 @@ class HealthStageFilter extends StatelessWidget {
             ),
             const SizedBox(width: 4),
             tab(
-              HealthStageTab.lactating,
-              context.t('lactatingSectionTitle'),
-              counts[HealthStageTab.lactating] ?? 0,
-              const Color(0xFFEC4899),
-            ),
-            const SizedBox(width: 4),
-            tab(
               HealthStageTab.awaiting,
               context.t('awaitingCheckGroup'),
               counts[HealthStageTab.awaiting] ?? 0,
               AppColors.amber500,
+            ),
+            const SizedBox(width: 4),
+            tab(
+              HealthStageTab.lactating,
+              context.t('lactatingSectionTitle'),
+              counts[HealthStageTab.lactating] ?? 0,
+              AppColors.pink500,
             ),
             const SizedBox(width: 4),
             tab(

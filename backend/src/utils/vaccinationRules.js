@@ -478,8 +478,9 @@ const shiftBeforeFarrowingDates = async (exec, breedingId, days) => {
  *  column's window start. */
 const completableFrom = (record, refDate) => {
   if (refDate && isPenCleaning(record)) return addDays(refDate, -PEN_CLEANING_FROM_DAYS);
-  // Weaning is a farm event, not a schedule: any day after she farrowed.
-  if (refDate && isWeaningPlan(record)) return addDays(refDate, 1);
+  // Weaning is a farm event: weaned from Day 21 (the farm's rule — All
+  // died / Gone early are recorded from her card any day).
+  if (refDate && isWeaningPlan(record)) return addDays(refDate, 21);
   if (record.scheduledDate) return record.scheduledDate;
   const range = slotRangeOf(record.type, record.timingKey, refDate);
   return range ? range.minDate : null;

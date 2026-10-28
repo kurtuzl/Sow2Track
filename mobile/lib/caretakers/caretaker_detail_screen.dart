@@ -1039,7 +1039,7 @@ class _OpenTaskCard extends StatelessWidget {
                   spacing: 6,
                   runSpacing: 4,
                   children: [
-                    KindChip(category: task.category),
+                    kindChipOf(task),
                     if (sow != null) SowTag(label: sow!.tagId),
                   ],
                 ),
@@ -1162,7 +1162,7 @@ class _DoneTaskCard extends StatelessWidget {
                     spacing: 6,
                     runSpacing: 4,
                     children: [
-                      KindChip(category: task.category),
+                      kindChipOf(task),
                       if (sow != null) SowTag(label: sow!.tagId),
                     ],
                   ),

@@ -489,7 +489,7 @@ export function CaretakerDetailsModal({
               </div>
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-              <KindChip category={task.category} />
+              <KindChip category={task.vaccinationRecord?.category ?? task.category} />
               {sow && <SowTag label={sow.tagId} truncate />}
             </div>
             {notYet && (
@@ -569,7 +569,7 @@ export function CaretakerDetailsModal({
               <StatusPill status="completed" />
             </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5 opacity-75">
-              <KindChip category={task.category} />
+              <KindChip category={task.vaccinationRecord?.category ?? task.category} />
               {sow && <SowTag label={sow.tagId} truncate />}
             </div>
             {/* Their note on it ("Task done · Add a note"). */}

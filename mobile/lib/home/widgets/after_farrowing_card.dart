@@ -16,7 +16,9 @@ import '../../shared/widgets/pig_icons.dart';
 import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../sow_condition/vaccination/farrowing_day_plan.dart'
-    show readVaxController;
+    show readVaxController, watchVaxController;
+import '../../state/my_caretaker_controller.dart';
+import 'weaning_handler_line.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/caretaker_controller.dart';
 import '../../state/my_home_controller.dart';
@@ -193,6 +195,16 @@ class AfterFarrowingCard extends StatelessWidget {
         ? _tones.today
         : _tones.onTrack;
     final pct = ((day / total) * 100).round().clamp(0, 100);
+    // A caretaker records the weaning only when her Weaning task is theirs
+    // (the Owner gives it, like any care plan). Same as Web.
+    final weanTask = caretakerRecords
+        ? weaningPlanOf(
+            watchVaxController<MyVaccinationController>(context)?.records ?? const [],
+            breeding.id,
+          )?.task
+        : null;
+    final myId = caretakerRecords ? context.watch<MyCaretakerController?>()?.record?.id : null;
+    final mayWean = !readOnly || (weanTask != null && weanTask.assignedTo == myId);
     // Who farrowed her: the caretaker who recorded it (any may, once she
     // was close), else the one it was given to; you otherwise. Same as Web.
     final farrowedBy = breeding.farrowedBy;
@@ -391,6 +403,8 @@ class AfterFarrowingCard extends StatelessWidget {
                       ? AppColors.emerald700
                       : AppColors.neutral900,
                 ),
+                // Who weans her (Owner) — like "Farrows her".
+                if (!readOnly) WeaningHandlerLine(breeding: breeding, sowTag: sow.tagId),
                 // Her litter's care: what's next — or that none is planned.
                 if (!readOnly || caretakerRecords)
                   CareRow(breedingId: breeding.id, sowId: sow.id, caretaker: readOnly),
@@ -399,11 +413,14 @@ class AfterFarrowingCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 // The weaning: a small link before its day, the button from it.
-                if (readOnly && !caretakerRecords)
+                if (!mayWean)
                   Text(
-                    context.t('afWeaningOwnerRecords', {
-                      'date': short(weaning),
-                    }),
+                    weanTask != null
+                        ? context.t('weaningRecordsLine', {
+                            'name': weanTask.assigneeName ?? context.t('caretakerRoleWord'),
+                            'date': short(weaning),
+                          })
+                        : context.t('weaningOwnerRecordsLine', {'date': short(weaning)}),
                     key: Key('afterFarrowingOwnerWeans-${breeding.id}'),
                     textAlign: TextAlign.center,
                     style: const TextStyle(

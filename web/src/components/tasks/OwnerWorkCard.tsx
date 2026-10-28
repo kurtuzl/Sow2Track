@@ -4,7 +4,7 @@ import { useContext } from 'react'
 import { AuthContext } from '../../context/auth-context'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { OwnerWork, WorkState } from '../../lib/ownerWork'
-import { isLockedPlan } from '../../lib/vaccinationTimeline'
+import { isLockedPlan, isWeaningPlan } from '../../lib/vaccinationTimeline'
 import { CardFooter, FooterButton, FooterLink, KindChip, SowTag, StatusPill } from './TaskCardParts'
 
 /** Card colours per state — the same as a task card's. */
@@ -183,7 +183,8 @@ export function OwnerWorkCard({ work, busy, highlighted = false, onTogglePlan, o
                 disabled={!canToggle}
                 icon={<CheckCircle2 className="size-3.5" />}
               >
-                {t('markDone')}
+                {/* Her Weaning: recorded in its window. */}
+                {t(isWeaningPlan(record) ? 'recordWeaningButton' : 'markDone')}
               </FooterButton>
             ) : undefined
           }

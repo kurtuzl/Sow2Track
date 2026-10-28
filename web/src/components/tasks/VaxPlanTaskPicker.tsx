@@ -6,7 +6,7 @@ import { formatDate, getTodayString } from '../../lib/dates'
 import { planTimingLabel } from '../../lib/vaccinationRecordTasks'
 import { CATEGORY_STYLES } from '../sowCondition/vaccination/categoryStyles'
 import { sowStageLabelKey } from '../../lib/sowStageLabels'
-import type { SowStage } from '../../lib/vaccinationTimeline'
+import { isWeaningPlan, type SowStage } from '../../lib/vaccinationTimeline'
 import type { Caretaker, Sow, TaskVaccinationRecordSummary, VaccinationRecord } from '../../lib/types'
 
 interface FieldsProps {
@@ -179,7 +179,7 @@ export function VaxPlanTaskFields({
             )}
           </div>
           <p className="mb-2 mt-0.5 text-xs leading-relaxed text-emerald-700">
-            {t(lockedPlan ? 'vaxTaskPickerHelp' : 'vaxTaskPickerHelpMulti')}
+            {t(lockedPlan ? (isWeaningPlan(lockedPlan) ? 'weanTaskHelp' : 'vaxTaskPickerHelp') : 'vaxTaskPickerHelpMulti')}
           </p>
           <div role="group" aria-label={t('vaxTaskPickerLabel')} className="space-y-1.5">
             {sowPlans.map((p) => {

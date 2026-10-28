@@ -6,6 +6,7 @@ import '../../core/app_colors.dart';
 import '../../core/task_categories.dart';
 import '../../i18n/t.dart';
 import '../../models/task.dart';
+import '../../sow_condition/vaccination/vax_record_card.dart' show vaxCategoryStyle;
 import '../../shared/widgets/pig_icons.dart';
 
 // The pieces every task card is built from, so all cards read the same
@@ -59,6 +60,15 @@ class CardChip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A task's kind chip — a care plan's task shows the plan's own kind
+/// (Vaccine / Medication / Practice), like the plan itself. Same as Web.
+KindChip kindChipOf(Task task) {
+  final plan = task.vaccinationRecord;
+  if (plan == null) return KindChip(category: task.category);
+  final style = vaxCategoryStyle(plan.category);
+  return KindChip(category: task.category, icon: style.glyph, labelKey: style.labelKey);
 }
 
 /// The kind of work (every card has one — General too).

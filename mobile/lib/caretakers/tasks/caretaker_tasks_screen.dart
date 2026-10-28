@@ -30,6 +30,7 @@ import '../../pregnancy_check/heat_task_screen.dart';
 import '../../core/date_utils.dart';
 import '../../core/owner_work.dart';
 import '../../core/vaccination_timeline.dart';
+import '../../home/widgets/litter_end_sheet.dart' show openLitterEndSheet;
 import '../../sow_condition/vaccination/farrowing_day_plan.dart'
     show farrowingDayPlanFrom, readVaxController, watchVaxController;
 import '../../state/my_home_controller.dart';
@@ -329,6 +330,14 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
       return;
     }
 
+    // Her Weaning (given to me): the weaning window, never a plain done.
+    final weanPlan = task.vaccinationRecord;
+    if (task.isVaccinationRecordTask &&
+        weanPlan != null &&
+        isWeaningPlan(type: weanPlan.type, timingKey: weanPlan.timingKey, name: weanPlan.name)) {
+      return _recordMyWeaning(task);
+    }
+
     // One tap — a note is never required ("Add a note" right after).
     setState(() => _busy.add(task.id));
     try {
@@ -336,6 +345,59 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
       if (mounted) showTaskDone(context, c, task);
     } catch (error) {
       if (mounted) showSnack(context, describeError(error), isError: true);
+    } finally {
+      if (mounted) setState(() => _busy.remove(task.id));
+    }
+  }
+
+  /// Her Weaning task: the weaning window for her litter; Undo (5 minutes)
+  /// on the message. Same as her card.
+  Future<void> _recordMyWeaning(Task task) async {
+    final home = context.read<MyHomeController>();
+    final tasks = context.read<MyTaskController>();
+    final breeding = home.breedings
+        .where(
+          (b) =>
+              b.sowId == task.sowId &&
+              b.completed &&
+              b.farrowingDate != null &&
+              (b.weanedOn ?? '').isEmpty,
+        )
+        .firstOrNull;
+    if (breeding == null) return;
+    final tag = home.sowById(breeding.sowId)?.tagId ?? breeding.sowNumber;
+    final picked = await openLitterEndSheet(context, breeding: breeding, sowTag: tag, startWeaned: true);
+    if (picked == null || !mounted) return;
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final saved = '${context.tRead('litterSavedFor', {'sow': tag})} ${context.tRead('litterHeatLine')}';
+    final undone = context.tRead('weanUndone', {'sow': tag});
+    final undoLabel = context.tRead('undoAction');
+    setState(() => _busy.add(task.id));
+    try {
+      await home.recordWeaning(
+        breeding.id,
+        weanedOn: picked.weanedOn,
+        reason: picked.reason,
+        weanedCount: picked.weanedCount,
+        why: picked.why,
+        note: picked.note,
+      );
+      await tasks.load(silent: true);
+      showSnackIn(
+        overlay,
+        saved,
+        actionLabel: undoLabel,
+        long: true,
+        onAction: () => home
+            .undoWeaning(breeding.id)
+            .then((_) => tasks.load(silent: true))
+            .then((_) => showSnackIn(overlay, undone))
+            .catchError((Object error) {
+              showSnackIn(overlay, describeError(error), tone: SnackTone.error);
+            }),
+      );
+    } catch (error) {
+      showSnackIn(overlay, describeError(error), tone: SnackTone.error);
     } finally {
       if (mounted) setState(() => _busy.remove(task.id));
     }

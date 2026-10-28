@@ -1004,11 +1004,11 @@ export function GestationPage() {
             <div
               role="tablist"
               data-testid="gestation-view-tabs"
-              className="inline-flex max-w-full gap-0 overflow-x-auto rounded-xl bg-neutral-100 p-1"
+              className="inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-neutral-100 p-1"
             >
               {(
                 [
-                  ['gestation', 'inGestation', confirmed.length, 'bg-emerald-600'],
+                  ['gestation', 'inGestation', confirmed.length, 'bg-emerald-500'],
                   ['awaiting', 'awaitingCheckGroup', awaitingCheck.length, 'bg-amber-500'],
                   ['rebreed', 'needsRebreedingGroup', needsRebreeding.length, 'bg-red-500'],
                   ['after', 'afterFarrowingPhase', afterFarrowing.length, 'bg-pink-500'],
@@ -1064,6 +1064,8 @@ export function GestationPage() {
                         onRecordWeaning={(input) => handleWean(breeding, input)}
                         onOpenCare={() => openCareFor(sow.id)}
                         onSowDied={() => archiveAsDied(sow.id)}
+                        caretakers={caretakers}
+                        onWeaningChanged={() => loadVaccinationRecords(true)}
                       />
                     ))}
                   </div>

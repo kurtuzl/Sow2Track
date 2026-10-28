@@ -2365,6 +2365,13 @@ const reopenLitter = async (client, current) => {
     [current.id, WEANING.timingKey]
   );
   await autoPlanWeaning(client, current.id, current.farrowing_date, current.born_alive);
+  // Her Weaning task is open again — still the one it was given to.
+  await client.query(
+    `UPDATE tasks SET completed = false, completed_at = NULL, completed_by = NULL, updated_at = now()
+     WHERE completed AND vaccination_record_id IN (
+       SELECT id FROM vaccination_records WHERE breeding_id = $1 AND lower(trim(name)) = 'weaning' AND NOT completed)`,
+    [current.id]
+  );
   // Her piglets' plans were set aside by how it ended: back to plans.
   await restoreNotNeeded(client, { breedingId: current.id, reasons: PIGLET_REASONS.filter((r) => r !== "no-piglets"), type: "piglet" });
 };
@@ -2483,6 +2490,22 @@ const saveLitterEnd = async (req, res, caretaker = null) => {
     if (!current.completed || !current.farrowing_date) {
       return res.status(409).json({ success: false, message: "She hasn't farrowed in this cycle — there's no litter to wean." });
     }
+    // A caretaker records it only when her Weaning task is theirs (the
+    // Owner gives it, like any care plan).
+    if (caretaker) {
+      const { rows: mine } = await pool.query(
+        `SELECT 1 FROM tasks t JOIN vaccination_records v ON v.id = t.vaccination_record_id
+         WHERE v.breeding_id = $1 AND lower(trim(v.name)) = 'weaning' AND t.assigned_to = $2 LIMIT 1`,
+        [current.id, caretaker.id]
+      );
+      if (!mine[0]) {
+        return res.status(403).json({
+          success: false,
+          reason: "weaningNotYours",
+          message: "Her weaning isn't assigned to you. Ask the farm owner.",
+        });
+      }
+    }
     // A caretaker records it once; fixing it is the Owner's.
     if (caretaker && current.weaned_on) {
       return res.status(409).json({ success: false, message: "Her litter has already ended. Ask the farm owner to fix it." });
@@ -2498,7 +2521,7 @@ const saveLitterEnd = async (req, res, caretaker = null) => {
       if (weanedOn < from) {
         return res.status(400).json({
           success: false,
-          message: `Piglets can be weaned from 3 weeks old (${readableDate(from)}).`,
+          message: `Weaning can be recorded from Day 21 (${readableDate(from)}).`,
         });
       }
     } else if (weanedOn < current.farrowing_date) {
@@ -2592,6 +2615,13 @@ const saveLitterEnd = async (req, res, caretaker = null) => {
         [current.id, snapshotOf("wean", req.user.uid)]
       );
       updated[0] = withSnap[0];
+      // Her Weaning task (whoever has it): done — her litter ended.
+      await client.query(
+        `UPDATE tasks SET completed = true, completed_at = now(), completed_by = $2, updated_at = now()
+         WHERE NOT completed AND vaccination_record_id IN (
+           SELECT id FROM vaccination_records WHERE breeding_id = $1 AND lower(trim(name)) = 'weaning')`,
+        [current.id, req.user.uid]
+      );
       if (reason === "weaned") {
         // Her Weaning plan (if she has one): done that day.
         await client.query(

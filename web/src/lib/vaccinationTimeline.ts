@@ -664,8 +664,9 @@ export function completableFromOf(
   if (refDate && record.name !== undefined && isPenCleaning({ type: record.type, timingKey: record.timingKey, name: record.name })) {
     return addDaysToDate(refDate, -PEN_CLEAN_FROM_DAYS)
   }
-  // Weaning is a farm event, not a schedule: any day after she farrowed.
-  if (refDate && isWeaningPlan(record)) return addDaysToDate(refDate, 1)
+  // Weaning is a farm event: weaned from Day 21 (the farm's rule — All
+  // died / Gone early are recorded from her card any day). Same as Mobile.
+  if (refDate && isWeaningPlan(record)) return addDaysToDate(refDate, 21)
   if (record.scheduledDate) return record.scheduledDate
   if (record.timingKey && refDate) {
     const range = slotDateRangeOf(record.type === 'piglet' ? PIGLET_COLS : SOW_COLS, record.timingKey, refDate)

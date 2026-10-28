@@ -270,6 +270,11 @@ const isOwnerTask = (row) => {
 const completeLinkedPlan = async (client, req, taskRow) => {
   const record = await vaccinationRecords.loadRecordForUpdate(client, taskRow.vaccination_record_id);
   if (!record || record.completed) return;
+  // Her Weaning: recorded in its window (how her litter ended, how many) —
+  // never a plain "done".
+  if (vaccinationRules.isWeaningPlan({ type: record.type, timingKey: record.timing_key, name: record.name })) {
+    throw httpError(409, "Record the weaning in its window (Record weaning).");
+  }
   const { error } = await vaccinationRecords.applyComplete(req, record, client);
   if (error) throw httpError(error.status, error.message);
 };

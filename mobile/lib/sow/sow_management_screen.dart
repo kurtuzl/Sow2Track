@@ -418,13 +418,17 @@ class _SowsSection extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              // Filter chips — small and grey, so this page never looks like
-              // the work page's tabs (Breeding & Farrowing). Same as Web.
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
+              // The stage filter — the same segmented bar as Breeding &
+              // Farrowing and Health. Same as Web.
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: AppColors.neutral100,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
                   children: [
                     for (final (tab, label, dot) in [
                       (_StatusTab.all, context.t('sbFilterAll'), null),
@@ -442,6 +446,7 @@ class _SowsSection extends StatelessWidget {
                         onTap: () => onStatusTab(tab),
                       ),
                   ],
+                  ),
                 ),
               ),
             ],
@@ -2095,34 +2100,36 @@ class _FilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(999),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-        decoration: BoxDecoration(
-          color: AppColors.white,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(color: active ? AppColors.neutral800 : AppColors.neutral200),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (dot != null) ...[
-              Container(width: 6, height: 6, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-              const SizedBox(width: 6),
-            ],
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: active ? FontWeight.w600 : FontWeight.w500,
-                color: active ? AppColors.neutral900 : AppColors.neutral500,
-              ),
+    // One tab of the segmented bar — the same as Health's.
+    return Padding(
+      padding: const EdgeInsets.only(right: 4),
+      child: Material(
+        color: active ? AppColors.white : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        elevation: active ? 1 : 0,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (dot != null) ...[
+                  Container(width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
+                  const SizedBox(width: 6),
+                ],
+                Text(
+                  '$label ($count)',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: active ? AppColors.neutral900 : AppColors.neutral500,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(width: 5),
-            Text('$count', style: const TextStyle(fontSize: 12, color: AppColors.neutral400)),
-          ],
+          ),
         ),
       ),
     );

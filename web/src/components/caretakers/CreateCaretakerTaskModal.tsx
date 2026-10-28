@@ -1,3 +1,4 @@
+import { isWeaningPlan } from '../../lib/vaccinationTimeline'
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { Modal, ModalFooter } from '../ui/Modal'
@@ -62,7 +63,9 @@ export function CreateCaretakerTaskModal({ caretaker: fixed, chooseFrom, sows, o
   const presetPlan = preset && 'plan' in preset ? preset.plan : null
   const presetHealthSow = preset && 'healthSow' in preset ? preset.healthSow : null
   const presetTitle = presetPlan
-    ? t('vaxTaskDefaultTitle', vaxTaskTitleParams(presetPlan, activeSows.find((s) => s.id === presetPlan.sowId)))
+    ? isWeaningPlan(presetPlan)
+      ? t('weanTaskTitle', { sow: activeSows.find((s) => s.id === presetPlan.sowId)?.tagId ?? '' })
+      : t('vaxTaskDefaultTitle', vaxTaskTitleParams(presetPlan, activeSows.find((s) => s.id === presetPlan.sowId)))
     : ''
 
   const [title, setTitle] = useState(presetTitle)

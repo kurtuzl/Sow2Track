@@ -893,7 +893,7 @@ const applyComplete = async (req, current, exec = pool) => {
     );
     const weanFrom = litter[0]?.wean_from;
     if (weanFrom && completedDate < weanFrom) {
-      return { error: { status: 400, message: `Piglets can be weaned from 3 weeks old (${readableDate(weanFrom)}).` } };
+      return { error: { status: 400, message: `Weaning can be recorded from Day 21 (${readableDate(weanFrom)}).` } };
     }
   }
   const completedBy =

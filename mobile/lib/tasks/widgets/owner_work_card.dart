@@ -7,7 +7,7 @@ import 'package:provider/provider.dart';
 import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/owner_work.dart';
-import '../../core/vaccination_timeline.dart' show isLockedPlan;
+import '../../core/vaccination_timeline.dart' show isLockedPlan, isWeaningPlan;
 import '../../i18n/t.dart';
 import '../../models/task.dart';
 import '../../models/vaccination_record.dart';
@@ -153,7 +153,12 @@ class OwnerWorkCard extends StatelessWidget {
             key: Key('workMarkDone-${r.id}'),
             onPressed: canToggle ? onTogglePlan : null,
             icon: Lucide.circleCheck,
-            label: context.t('markDone'),
+            // Her Weaning: recorded in its window.
+            label: context.t(
+              isWeaningPlan(type: r.type, timingKey: r.timingKey, name: r.name)
+                  ? 'recordWeaningButton'
+                  : 'markDone',
+            ),
           );
           if (w.notBefore != null) {
             note = context.t('vaxCompletableFromLabel', {

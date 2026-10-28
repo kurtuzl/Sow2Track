@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { User } from 'lucide-react'
-import type { Breeding, VaccinationRecord } from '../../lib/types'
+import type { Breeding, Caretaker, VaccinationRecord } from '../../lib/types'
+import { WeaningHandlerLine } from './WeaningHandlerLine'
+import { isWeaningPlan } from '../../lib/vaccinationTimeline'
 import type { LitterEndInput } from '../../lib/api/breedings'
 import { LitterEndWindow } from './LitterEndWindow'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
@@ -28,6 +30,9 @@ interface Props {
   onOpenCare: () => void
   /** "Sow died?" — her Archive window, Died already picked. */
   onSowDied?: () => void
+  /** "Weans her": the farm's caretakers, and a reload once it changes. */
+  caretakers?: Caretaker[]
+  onWeaningChanged?: () => void
 }
 
 // Same tones as the gestation card's (on track / near / overdue) — pink is
@@ -53,6 +58,8 @@ export function AfterFarrowingCard({
   onRecordWeaning,
   onOpenCare,
   onSowDied,
+  caretakers = [],
+  onWeaningChanged,
 }: Props) {
   const { t, language } = useLanguage()
   const today = getTodayString()
@@ -132,6 +139,17 @@ export function AfterFarrowingCard({
               </span>
             </p>
           </div>
+
+          {/* Who weans her — like "Farrows her" (her Weaning plan's task). */}
+          {onWeaningChanged && (
+            <WeaningHandlerLine
+              breeding={breeding}
+              sowTag={sowTag}
+              plan={records.find((r) => r.breedingId === breeding.id && isWeaningPlan(r)) ?? null}
+              caretakers={caretakers}
+              onChanged={onWeaningChanged}
+            />
+          )}
 
           {/* Her litter's care: what's next — or that none is planned yet. */}
           <CareRow compact breedingId={breeding.id} records={records} breedings={breedings} onOpenCare={onOpenCare} />

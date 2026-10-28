@@ -19,6 +19,9 @@ import { Button } from '../../components/ui/Button'
 import { CreateTaskModal } from '../../components/tasks/CreateTaskModal'
 import { EditTaskModal } from '../../components/tasks/EditTaskModal'
 import { HeatCheckModal } from '../../components/gestation/HeatCheckModal'
+import { LitterEndWindow } from '../../components/gestation/LitterEndWindow'
+import { isWeaningPlan } from '../../lib/vaccinationTimeline'
+import type { LitterEndInput } from '../../lib/api/breedings'
 import { breedingApi } from '../../lib/api/breedings'
 import { pregnancyCheckApi } from '../../lib/api/pregnancyChecks'
 import { attemptChecks, heatCheckErrorText, type PregnancyCheckInput } from '../../lib/pregnancyCheck'
@@ -317,7 +320,48 @@ export function TasksPage() {
     }, DONE_LINGER_MS)
   }
 
+  // Her Weaning: recorded in its window (how her litter ended, how many),
+  // the same as on her card and in Vaccination & Care.
+  const [weaningFor, setWeaningFor] = useState<VaccinationRecord | null>(null)
+  const reloadAfterWeaning = () => {
+    void vaccinationRecordApi.list().then(setPlans).catch(() => {})
+    void breedingApi.list().then(setBreedings).catch(() => {})
+  }
+  async function saveWeaning(input: LitterEndInput): Promise<boolean> {
+    const plan = weaningFor
+    if (!plan?.breedingId) return false
+    const breedingId = plan.breedingId
+    const tag = sows.find((s) => s.id === plan.sowId)?.tagId ?? ''
+    try {
+      await breedingApi.wean(breedingId, input)
+      setWeaningFor(null)
+      reloadAfterWeaning()
+      toast.success(`${t('litterSavedFor', { sow: tag })} ${t('litterHeatLine')}`, {
+        duration: 10000,
+        action: {
+          label: t('undoAction'),
+          onClick: () =>
+            void breedingApi
+              .clearWean(breedingId)
+              .then(() => {
+                toast.success(t('weanUndone', { sow: tag }))
+                reloadAfterWeaning()
+              })
+              .catch((error) => toast.error(error instanceof Error ? error.message : t('couldNotUpdateBreeding'))),
+        },
+      })
+      return true
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotRecordWeaning'))
+      return false
+    }
+  }
+
   async function togglePlan(record: VaccinationRecord) {
+    if (!record.completed && record.breedingId && isWeaningPlan(record)) {
+      setWeaningFor(record)
+      return
+    }
     setBusyId(record.id)
     try {
       const updated = record.completed
@@ -905,7 +949,7 @@ export function TasksPage() {
 
                         {/* Line 1: kind, sow, who. */}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <KindChip category={task.category} />
+                          <KindChip category={task.vaccinationRecord?.category ?? task.category} />
                           {task.vaccinationRecord && <VaxPlanTaskChip plan={task.vaccinationRecord} />}
                           {sow && <SowTag label={sow.tagId} />}
                           {/* "Created by" and "Assigned to" are separate facts:
@@ -1106,6 +1150,19 @@ export function TasksPage() {
         />
       )}
 
+      {weaningFor && (() => {
+        const breeding = breedings.find((b) => b.id === weaningFor.breedingId)
+        if (!breeding?.farrowingDate) return null
+        return (
+          <LitterEndWindow
+            breeding={breeding}
+            sowTag={sows.find((s) => s.id === weaningFor.sowId)?.tagId ?? breeding.sowNumber}
+            busy={false}
+            onClose={() => setWeaningFor(null)}
+            onSave={saveWeaning}
+          />
+        )
+      })()}
       {recordingDone && (
         <RecordDoneModal
           record={recordingDone}

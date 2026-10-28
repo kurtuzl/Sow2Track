@@ -133,7 +133,7 @@ class _GestationListsState extends State<GestationLists> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final (view, labelKey, count, dot) in [
-                  (GestationView.gestation, 'inGestation', widget.confirmed.length, AppColors.emerald600),
+                  (GestationView.gestation, 'inGestation', widget.confirmed.length, AppColors.emerald500),
                   (GestationView.awaiting, 'awaitingCheckGroup', awaitingCheck.length, AppColors.amber500),
                   (GestationView.rebreed, 'needsRebreedingGroup', needsRebreeding.length, AppColors.red500),
                   (GestationView.after, 'afterFarrowingPhase', c.afterFarrowing.length, AppColors.pink500),

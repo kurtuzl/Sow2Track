@@ -343,9 +343,9 @@ export function SowManagementPage() {
                     Mobile's status tab (neutral-100 track, active tab white
                     with a soft shadow), filtering within the Sows tab rather
                     than switching herds. */}
-                {/* Filter chips — small and grey, so this page never looks like the
-                    work page's tabs (Breeding & Farrowing). */}
-                <div data-testid="sow-filter-chips" className="flex flex-wrap gap-2">
+                {/* The stage filter — the same segmented bar as Breeding &
+                    Farrowing and Health Assessment. */}
+                <div data-testid="sow-filter-chips" className="inline-flex max-w-full gap-1 overflow-x-auto rounded-xl bg-neutral-100 p-1">
                   {(
                     [
                       ['all', t('sbFilterAll'), null, filteredSows.length],
@@ -360,14 +360,12 @@ export function SowManagementPage() {
                       type="button"
                       onClick={() => setStatusTab(key)}
                       aria-pressed={statusTab === key}
-                      className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors ${
-                        statusTab === key
-                          ? 'border-neutral-800 bg-white font-semibold text-neutral-900'
-                          : 'border-neutral-200 bg-white font-medium text-neutral-500 hover:text-neutral-700'
+                      className={`flex flex-shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-1.5 text-sm font-semibold transition-colors ${
+                        statusTab === key ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-700'
                       }`}
                     >
-                      {dot && <span className={`size-1.5 rounded-full ${dot}`} />}
-                      {label} <span className="text-neutral-400">{n}</span>
+                      {dot && <span aria-hidden="true" className={`size-2 rounded-full ${dot}`} />}
+                      {label} ({n})
                     </button>
                   ))}
                 </div>

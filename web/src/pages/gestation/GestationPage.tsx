@@ -165,7 +165,7 @@ export function GestationPage() {
   }
 
   // Right after Mark as lost: rebreed her now, not yet, or sell / cull her.
-  const [askAfterLost, setAskAfterLost] = useState<{ breedingId: string; sowId: string; sowTag: string; inHeat: boolean } | null>(null)
+  const [askAfterLost, setAskAfterLost] = useState<{ breedingId: string; sowId: string; sowTag: string } | null>(null)
   // "Rebreed her": her card in Needs Rebreeding opens its Rebreed window.
   const [rebreedNow, setRebreedNow] = useState<string | null>(null)
 
@@ -192,7 +192,6 @@ export function GestationPage() {
         breedingId: updated.id,
         sowId: updated.sowId,
         sowTag: losing.sowNumber,
-        inHeat: input.reason === 'returned-to-heat',
       })
       // Her open plans for it are gone.
       loadVaccinationRecords()
@@ -488,14 +487,6 @@ export function GestationPage() {
   const shownAwaiting = (shownView === 'rebreed' ? needsRebreeding : awaitingCheck).filter(
     (b) => (!heatTask || shownView !== 'awaiting' || b.sowId === heatTask.sowId) && (!calSowId || b.sowId === calSowId),
   )
-  /** Her Sow page — Back returns to this tab, with her card outlined. */
-  function toSowPage(sowId: string, state: Record<string, unknown>) {
-    navigate(location.pathname, {
-      replace: true,
-      state: { ...((location.state as object | null) ?? {}), view: shownView, flashSowId: sowId },
-    })
-    navigate(`/sows/${sowId}`, { state })
-  }
   function pickView(next: GestationView) {
     setView(next)
     setViewPicked(true)
@@ -583,14 +574,6 @@ export function GestationPage() {
             })
             .catch((error) => toast.error(error instanceof Error ? error.message : t('couldNotUpdateBreeding')))
             .finally(() => setBusyId(null))
-        },
-      },
-      cancel: {
-        label: t('litterBreedHer'),
-        onClick: () => {
-          leave()
-          setBreedFor(breeding.sowId)
-          setCreateOpen(true)
         },
       },
     })
@@ -1305,7 +1288,6 @@ export function GestationPage() {
       {askAfterLost && (
         <RebreedAskDialog
           sowTag={askAfterLost.sowTag}
-          inHeat={askAfterLost.inHeat}
           onRebreed={() => {
             setRebreedNow(askAfterLost.breedingId)
             showHer(askAfterLost.sowId, 'rebreed', 'flashMovedHere')
@@ -1314,11 +1296,6 @@ export function GestationPage() {
           onNotYet={() => {
             showHer(askAfterLost.sowId, 'rebreed', 'flashMovedHere')
             setAskAfterLost(null)
-          }}
-          onCull={() => {
-            const sowId = askAfterLost.sowId
-            setAskAfterLost(null)
-            toSowPage(sowId, { openArchive: true })
           }}
         />
       )}

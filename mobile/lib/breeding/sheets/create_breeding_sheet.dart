@@ -9,7 +9,6 @@ import '../../i18n/t.dart';
 import '../../models/boar.dart';
 import '../../models/breeding.dart';
 import '../../home/widgets/litter_end_sheet.dart';
-import '../../home/widgets/litter_end_words.dart';
 import '../../models/sow.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/date_field.dart';
@@ -398,55 +397,30 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
               }),
             ),
           ],
-          // Her heat after her piglets were done (weaned / all died / gone —
-          // or, 0 born alive, the day she farrowed), until she's bred again:
-          // nursed 21+ days → her heat comes 4–7 days after; less → bred at
-          // her first heat she may give a smaller litter, many wait for her
-          // second (a warning only). Same as Web.
+          // After her piglets were done (weaned / all died / gone — or, 0
+          // born alive), until she's bred again: breed her at her heat signs
+          // [51]; not bred, her next heat comes ~3 weeks later [52]. Same as
+          // Web.
           if (pickedSow != null && block == null)
             ...() {
               final litter = _latestLitterOf(pickedSow.id);
               if (litter == null) return const <Widget>[];
-              final w = (litter.weanedOn ?? '').isNotEmpty
-                  ? litter.weanedOn!
-                  : litter.bornAlive == 0
-                  ? litter.farrowingDate!
-                  : '';
-              if (w.isEmpty) return const <Widget>[];
-              final nursed = vaxDaysBetween(
-                litter.farrowingDate!,
-                w,
-              ).clamp(0, 999);
+              final ended =
+                  (litter.weanedOn ?? '').isNotEmpty || litter.bornAlive == 0;
+              if (!ended) return const <Widget>[];
               final bredSince = all.any(
                 (x) =>
                     x.sowId == pickedSow.id &&
                     x.breedingDate.compareTo(litter.farrowingDate!) > 0,
               );
               if (bredSince) return const <Widget>[];
-              final heat = heatAfterLitter(
-                w,
-                nursed,
-                (iso) => context
-                    .fmtDate(iso)
-                    .replaceFirst(RegExp(r',? \d{4}$'), ''),
-              );
               return [
                 const SizedBox(height: 8),
-                if (heat.soon)
-                  FieldNote(
-                    key: const Key('breedHeatSoon'),
-                    tone: NoteTone.tip,
-                    text: context.t('breedHeatSoon'),
-                  )
-                else
-                  FieldNote(
-                    key: const Key('breedShortNursing'),
-                    tone: NoteTone.tip,
-                    // How long she nursed, then the tip on its own line.
-                    text:
-                        '${nursed == 0 ? context.t('breedShortNursingZero') : nursed == 1 ? context.t('breedShortNursingOne') : context.t('breedShortNursing', {'n': nursed})}\n'
-                        '${context.t('breedHeatSecond')}',
-                  ),
+                FieldNote(
+                  key: const Key('breedHeatSoon'),
+                  tone: NoteTone.tip,
+                  text: context.t('breedHeatSoon'),
+                ),
               ];
             }(),
           if (block?.reason != 'STILL_NURSING') ...[

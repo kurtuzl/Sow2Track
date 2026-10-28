@@ -1,8 +1,6 @@
 import { useState, type MouseEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { CalendarCheck, ChevronRight, Hourglass, Scale, Syringe } from 'lucide-react'
-import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { heatAfterLitter } from '../../lib/litterEnd'
+import { CalendarCheck, ChevronRight, Scale, Syringe } from 'lucide-react'
 import { CardFacts, type CardFact } from './CardFacts'
 import { SowHeadIcon } from '../icons/PigIcons'
 import type { Breeding, Sow, VaccinationRecord } from '../../lib/types'
@@ -122,20 +120,14 @@ export function SowCard({ sow, breedings, careRecords = [], onCareChanged }: Sow
   const lactation = noLive ? null : lactationOf(sowBreedings, today)
   const tone: Tone = pregnancy ? 'gestation' : lactation ? 'lactating' : waiting ? 'awaiting' : 'open'
   const c = TONES[tone]
-  // Open after a litter: when her heat comes (the app's own rule after a
-  // litter ends — nursed 21+ days: soon; less: her second heat).
-  const litterEnd =
-    tone === 'open' && lastFarrowed?.farrowingDate && !sowBreedings.some((b) => !b.completed)
-      ? (lastFarrowed.weanedOn ?? (noLiveLitter(lastFarrowed) ? lastFarrowed.farrowingDate : null))
-      : null
-  const nursedDays = litterEnd && lastFarrowed?.farrowingDate ? Math.max(0, daysBetween(lastFarrowed.farrowingDate, litterEnd)) : 0
-  const heat = litterEnd ? heatAfterLitter(litterEnd, nursedDays, short) : null
-  const heatFrom = litterEnd ? addDaysToDate(litterEnd, nursedDays >= 21 ? 4 : 25) : null
-  const heatTo = litterEnd ? addDaysToDate(litterEnd, nursedDays >= 21 ? 7 : 28) : null
-  const resting = Boolean(heatFrom && today < heatFrom)
-  const showHeat = Boolean(heat && heatTo && today <= heatTo)
-  const noLiveLast = Boolean(lastFarrowed && noLiveLitter(lastFarrowed) && litterEnd === lastFarrowed.farrowingDate)
-  const [askEarly, setAskEarly] = useState(false)
+  // Open after a litter (weaned, or no live piglets), not bred since: watch
+  // for her heat signs [51]; not bred, her next heat ~3 weeks later [52].
+  const showHeat = Boolean(
+    tone === 'open' &&
+      lastFarrowed?.farrowingDate &&
+      !sowBreedings.some((b) => !b.completed) &&
+      (lastFarrowed.weanedOn || noLiveLitter(lastFarrowed)),
+  )
 
   // What's next in her current stage's care (none when Open).
   const stageItems =
@@ -185,9 +177,7 @@ export function SowCard({ sow, breedings, careRecords = [], onCareChanged }: Sow
     const weaned =
       lastFarrowed?.weanedOn ?? (lastFarrowingDate ? addDaysToDate(lastFarrowingDate, LACTATION_WINDOW_DAYS) : null)
     const openDays = weaned ? daysBetween(weaned, today) : null
-    statusLine = resting && heat
-      ? t('sbLineResting', { date: heat.date })
-      : openDays != null && openDays > 0 ? t('sbLineOpenDays', { n: openDays }) : t('readyForBreeding')
+    statusLine = openDays != null && openDays > 0 ? t('sbLineOpenDays', { n: openDays }) : t('readyForBreeding')
   }
   // Her record: average born alive over her litters.
   const litterSizes = completedBreedings.map((b) => b.bornAlive).filter((n): n is number => n != null)
@@ -205,9 +195,7 @@ export function SowCard({ sow, breedings, careRecords = [], onCareChanged }: Sow
   const goWork = (e: MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
-    // Before her heat: ask first (the Owner decides).
-    if (tone === 'open' && resting) setAskEarly(true)
-    else toWork()
+    toWork()
   }
 
   return (
@@ -248,18 +236,13 @@ export function SowCard({ sow, breedings, careRecords = [], onCareChanged }: Sow
         ))}
       </div>
 
-      {/* Open after a litter: when her heat comes. */}
-      {showHeat && heat && (
+      {/* Open after a litter: watch for her heat signs. */}
+      {showHeat && (
         <div data-testid="sow-card-heat" className={`mt-2 rounded-xl border p-3 ${c.panel}`}>
-          <p className={`text-sm font-semibold ${c.big}`}>
-            {heat.soon ? t('sbHeatWatch', { date: heat.date }) : t('sbHeatSecond', { date: heat.date })}
+          <p className={`text-sm font-semibold ${c.big}`}>{t('sbHeatWatchSigns')}</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-neutral-600">
+            {t('sbHeatSigns')} {t('sbHeatCycle')}
           </p>
-          <p className="mt-0.5 text-xs leading-relaxed text-neutral-600">{t('sbHeatSigns')}</p>
-          {noLiveLast && (
-            <p data-testid="sow-card-no-live" className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
-              {t('sbNoLiveVet')}
-            </p>
-          )}
         </div>
       )}
 
@@ -311,22 +294,6 @@ export function SowCard({ sow, breedings, careRecords = [], onCareChanged }: Sow
         <CardFacts facts={facts} testId="sow-card-history" />
       </div>
     </Link>
-    {askEarly && heat && (
-      <ConfirmDialog
-        icon={Hourglass}
-        tone="amber"
-        testId="breed-early"
-        title={t('breedEarlyTitle', { sow: sow.tagId })}
-        message={heat.soon ? t('breedEarlyBodySoon', { date: heat.date }) : t('breedEarlyBodySecond', { date: heat.date })}
-        cancelLabel={t('breedEarlyWait')}
-        confirmLabel={t('breedEarlyAnyway')}
-        onCancel={() => setAskEarly(false)}
-        onConfirm={() => {
-          setAskEarly(false)
-          toWork()
-        }}
-      />
-    )}
     {overviewOpen && life.breeding && (
       <CarePlanOverviewModal
         sowId={sow.id}

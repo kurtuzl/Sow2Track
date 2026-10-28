@@ -5,14 +5,13 @@ import '../../core/motion.dart';
 import '../../i18n/t.dart';
 import '../../shared/widgets/lucide_icons.dart';
 
-/// Right after "Mark as lost": 'rebreed' (her Rebreed sheet), 'cull' (sell or
-/// cull her — Archive), or null for "Not yet" / closed (she waits in Needs
-/// Rebreeding). [inHeat]: lost because she came back into heat — she can be
-/// bred today. Same as Web's RebreedAskDialog.
+/// Right after "Mark as lost": 'rebreed' (her Rebreed sheet), or null for
+/// "Not yet" / closed (she waits in Needs Rebreeding). One text for every
+/// case — "breed her when she shows heat signs" (no "today": her lost date
+/// may be in the past). Same as Web's RebreedAskDialog.
 Future<String?> showRebreedAskDialog(
   BuildContext context, {
   required String sowTag,
-  required bool inHeat,
 }) {
   return showDialog<String>(
     context: context,
@@ -56,7 +55,7 @@ Future<String?> showRebreedAskDialog(
             ),
             const SizedBox(height: 4),
             Text(
-              context.t(inHeat ? 'askRebreedBodyHeat' : 'askRebreedBody'),
+              context.t('askRebreedBody'),
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 14,
@@ -75,16 +74,6 @@ Future<String?> showRebreedAskDialog(
               key: const Key('rebreedAskNotYet'),
               onPressed: () => Navigator.pop(context),
               child: Text(context.t('askRebreedNotYet')),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton(
-              key: const Key('rebreedAskCull'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.red700,
-                side: const BorderSide(color: AppColors.red200),
-              ),
-              onPressed: () => Navigator.pop(context, 'cull'),
-              child: Text(context.t('askRebreedCull')),
             ),
           ],
         ),

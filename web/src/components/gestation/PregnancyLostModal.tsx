@@ -10,7 +10,7 @@ import { addDaysToDate } from '../../lib/vaccinationTimeline'
 import { REQUIRED_MARK } from '../../lib/formStyles'
 import { useFormCheck } from '../../hooks/useFormCheck'
 
-// How a confirmed pregnancy is found to have failed (RRL [30]); "Other"
+// How a confirmed pregnancy is found to have failed (RRL 3.2.7 [51][52]; abortion [12]); "Other"
 // needs a short note.
 const CHOICES: LostReason[] = ['returned-to-heat', 'aborted', 'negative-scan', 'not-farrowed', 'other']
 const NOTE_MAX = 200

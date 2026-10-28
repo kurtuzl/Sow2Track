@@ -89,7 +89,6 @@ export function BreedingFormModal({
     nursedDays !== null && !bredSince
       ? heatAfterLitter(litterEndedOn!, nursedDays, (iso) => formatDisplayDate(iso, language).replace(/,? \d{4}$/, ''))
       : null
-  const shortNursing = heat !== null && !heat.soon
   // The earliest breeding date: after her farrowing, and on or after her weaning.
   const minBreedDate = [canBreedFrom, weanedOnDate].filter(Boolean).sort().pop() ?? undefined
   /** The note under Breeding Date: a date too early (the only hard rule), or
@@ -327,20 +326,8 @@ export function BreedingFormModal({
             {dateNote}
           </FieldNote>
         )}
-        {shortNursing && !block && (
-          <FieldNote tone="tip" testId="breed-short-nursing">
-            <b className="font-semibold">
-              {nursedDays === 0
-                ? t('breedShortNursingZero')
-                : nursedDays === 1
-                  ? t('breedShortNursingOne')
-                  : t('breedShortNursing', { n: nursedDays! })}
-            </b>
-            <br />
-            {t('breedHeatSecond')}
-          </FieldNote>
-        )}
-        {heat?.soon && !block && (
+        {/* After a litter: heat signs [51], next heat ~3 weeks later [52]. */}
+        {heat && !block && (
           <FieldNote tone="tip" testId="breed-heat-soon">
             {t('breedHeatSoon')}
           </FieldNote>

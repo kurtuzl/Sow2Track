@@ -1,5 +1,5 @@
 // "Pregnancy lost?" — how a confirmed pregnancy was found to have failed
-// (RRL [30]): back in heat, aborted, scan not pregnant, didn't farrow by her
+// (RRL 3.2.7 [51][52]; abortion [12]): back in heat, aborted, scan not pregnant, didn't farrow by her
 // due date (only from then), or Other with a written note.
 
 import { describe, it, expect, vi, afterEach } from 'vitest'

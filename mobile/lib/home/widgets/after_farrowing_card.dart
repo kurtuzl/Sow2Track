@@ -6,7 +6,6 @@ import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../core/vaccination_timeline.dart'
     show plannedWeaningDays, vaxAddDays, vaxDaysBetween;
-import '../../breeding/sheets/create_breeding_sheet.dart';
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../models/sow.dart';
@@ -99,7 +98,6 @@ class AfterFarrowingCard extends StatelessWidget {
     final vax = readVaxController<VaccinationController>(context);
     // Taken now: her card (and this context) leaves the list after the save.
     final overlay = Overlay.of(context, rootOverlay: true);
-    final nav = Navigator.of(context, rootNavigator: true);
     final weanedTag = context.tRead('flashWeaned');
     final heat = heatAfterLitter(
       picked.weanedOn,
@@ -109,7 +107,6 @@ class AfterFarrowingCard extends StatelessWidget {
     final message =
         '${context.tRead('litterSavedFor', {'sow': sow.tagId})} '
         '${context.tRead(heat.soon ? 'litterHeatLine' : 'litterHeatSecondLine', {'date': heat.date})}';
-    final breedHer = context.tRead('litterBreedHer');
     final undoLabel = context.tRead('undoAction');
     final undone = context.tRead('weanUndone', {'sow': sow.tagId});
     final moved = context.tRead('flashMovedHere');
@@ -139,11 +136,6 @@ class AfterFarrowingCard extends StatelessWidget {
         actionLabel: undoLabel,
         onAction: () => undo(),
         long: true,
-        // Breeding her is the Owner's.
-        secondLabel: caretakerRecords ? null : breedHer,
-        onSecond: caretakerRecords
-            ? null
-            : () => openCreateBreedingSheet(nav.context, sowId: sow.id),
       );
     }
 

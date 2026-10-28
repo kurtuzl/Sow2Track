@@ -13,7 +13,7 @@
 const { withLastAttempt } = require("./gestation");
 const { markNotNeeded } = require("./careNotNeeded");
 
-// How a confirmed pregnancy is found to have failed (RRL [30]): she returns
+// How a confirmed pregnancy is found to have failed (RRL 3.2.7 [51][52]; abortion [12]): she returns
 // to heat (estrus), aborts, a scan (ultrasound) shows she's not pregnant, or
 // she doesn't farrow by her due date — else "other", with a written note.
 const LOST_REASONS = ["returned-to-heat", "aborted", "negative-scan", "not-farrowed", "other"];

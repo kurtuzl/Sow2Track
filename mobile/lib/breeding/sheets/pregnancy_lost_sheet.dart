@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
@@ -18,7 +17,6 @@ import '../../state/vaccination_controller.dart';
 import '../../shared/widgets/highlight_frame.dart';
 import '../../shared/widgets/form_notes.dart';
 import '../../home/widgets/awaiting_confirmation_card.dart' show openRebreedFor;
-import '../../sow/sow_details_screen.dart' show OpenArchiveLaunch;
 import 'rebreed_ask_dialog.dart';
 
 /// "Pregnancy lost?" on a confirmed card — she came back into heat or
@@ -32,7 +30,6 @@ Future<void> openPregnancyLostSheet(
 ) async {
   // Taken now: her gestation card (this context) leaves its list on save.
   final root = Navigator.of(context, rootNavigator: true).context;
-  final router = GoRouter.maybeOf(context);
   final reason = await showAppBottomSheet<String>(
     context,
     title: context.tRead('pregnancyLostTitle', {'sow': breeding.sowNumber}),
@@ -42,7 +39,6 @@ Future<void> openPregnancyLostSheet(
   final choice = await showRebreedAskDialog(
     root,
     sowTag: breeding.sowNumber,
-    inHeat: reason == 'returned-to-heat',
   );
   if (!root.mounted) return;
   if (choice == 'rebreed') {
@@ -52,14 +48,10 @@ Future<void> openPregnancyLostSheet(
         .where((b) => b.id == breeding.id)
         .firstOrNull;
     if (updated != null) await openRebreedFor(root, updated);
-  } else if (choice == 'cull') {
-    await router?.push('/sow/${breeding.sowId}', extra: const OpenArchiveLaunch());
-    // Back on the same tab: her card outlined (if she's still here).
-    JustDone.mark([JustDone.sow(breeding.sowId)], '');
   }
 }
 
-// How a confirmed pregnancy is found to have failed (RRL [30]); "Other"
+// How a confirmed pregnancy is found to have failed (RRL 3.2.7 [51][52]; abortion [12]); "Other"
 // needs a short note.
 const _choices = [
   'returned-to-heat',

@@ -19,7 +19,7 @@ class CaretakerNotificationBell extends StatelessWidget {
   Widget build(BuildContext context) {
     // The red badge: how many things need you (not how much news is unread).
     final count = context.select<MyNotificationController, int>(
-      (c) => c.notifications.where(notificationToDo).length,
+      (c) => notificationToDoCount(c.notifications),
     );
 
     return Stack(

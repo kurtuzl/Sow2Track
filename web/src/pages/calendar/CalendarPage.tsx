@@ -33,7 +33,6 @@ import {
   CALENDAR_FILTER_TABS,
   workKindOf,
   categoryConfig,
-  tabClasses,
   taskStatus,
   type CalendarFilterKey,
 } from '../../lib/taskCategories'
@@ -62,6 +61,7 @@ import { isHealthAssessmentTask } from '../../lib/healthAssessmentTasks'
 import { isHeatCheckTask } from '../../lib/heatCheckTasks'
 import { heatTaskOpenUntil, heatTaskWindow, heatWindowEntries, type HeatWindowEntry } from '../../lib/heatCalendar'
 import {
+  addDays,
   attemptChecks,
   dayOf as checkDayOf,
   heatCheckErrorText,
@@ -169,6 +169,10 @@ export function CalendarPage() {
   const [selectedEvent, setSelectedEvent] = useState<CalEvent | null>(null)
   const [selectedDayStr, setSelectedDayStr] = useState<string | null>(openDate)
   const [showAllSidebar, setShowAllSidebar] = useState(false)
+  // Done work on the grid only when asked (most days had "n done").
+  const [showDone, setShowDone] = useState(false)
+  // The counts beside the month: Upcoming Events shows only those.
+  const [quick, setQuick] = useState<'overdue' | 'today' | 'week' | null>(null)
   const [showSidebarFilter, setShowSidebarFilter] = useState(false)
   const [showMonthPicker, setShowMonthPicker] = useState(false)
   const [yearWindowStart, setYearWindowStart] = useState(() => getManilaNow().getFullYear() - 2)
@@ -184,6 +188,31 @@ export function CalendarPage() {
   const [busy, setBusy] = useState(false)
   const filterRef = useRef<HTMLDivElement>(null)
   const monthPickerRef = useRef<HTMLDivElement>(null)
+  // The calendar fills the screen below it — no scrolling down: its height,
+  // and how tall the weeks come out (how many items fit in a day).
+  const calCardRef = useRef<HTMLDivElement>(null)
+  const calGridRef = useRef<HTMLDivElement>(null)
+  const [calCardHeight, setCalCardHeight] = useState<number | null>(null)
+  const [gridHeight, setGridHeight] = useState(600)
+  useEffect(() => {
+    const fit = () => {
+      const card = calCardRef.current
+      if (card) {
+        const top = card.getBoundingClientRect().top + window.scrollY
+        // A little room under it; never smaller than a readable month.
+        setCalCardHeight(Math.max(window.innerHeight - top - 16, 480))
+      }
+      if (calGridRef.current) setGridHeight(calGridRef.current.clientHeight || 600)
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit)
+    if (watch && calGridRef.current) watch.observe(calGridRef.current)
+    return () => {
+      window.removeEventListener('resize', fit)
+      watch?.disconnect()
+    }
+  }, [status])
 
   const loadData = useCallback(async (quiet = false) => {
     try {
@@ -558,16 +587,42 @@ export function CalendarPage() {
     return rows
   }, [heatEvents, cells, matchesFilter])
 
+  // Upcoming Events: everything past its day in one Overdue group first
+  // (an open heat check window isn't overdue — it's today's), then by day.
+  const weekEnd = addDays(todayStr, 7)
+  const sidebarKeyOf = useCallback(
+    (e: CalEvent): string => {
+      if (e.date >= todayStr) return e.date
+      const stillOpen = Boolean(e.heat && e.heat.to >= todayStr) || Boolean(e.heatOpenUntil)
+      return stillOpen ? todayStr : 'overdue'
+    },
+    [todayStr],
+  )
+  const quickCounts = useMemo(() => {
+    const counts = { overdue: 0, today: 0, week: 0 }
+    for (const e of allEvents) {
+      const key = sidebarKeyOf(e)
+      if (key === 'overdue') counts.overdue++
+      else if (key === todayStr) counts.today++
+      else if (key <= weekEnd) counts.week++
+    }
+    return counts
+  }, [allEvents, sidebarKeyOf, todayStr, weekEnd])
   const groupedSidebar = useMemo(() => {
     const groups: Record<string, CalEvent[]> = {}
     allEvents.forEach((e) => {
-      if (!groups[e.date]) groups[e.date] = []
-      groups[e.date].push(e)
+      const key = sidebarKeyOf(e)
+      if (quick === 'overdue' && key !== 'overdue') return
+      if (quick === 'today' && key !== todayStr) return
+      if (quick === 'week' && (key === 'overdue' || key <= todayStr || key > weekEnd)) return
+      ;(groups[key] ??= []).push(e)
     })
     return groups
-  }, [allEvents])
+  }, [allEvents, sidebarKeyOf, quick, todayStr, weekEnd])
 
-  const sortedSidebarDates = Object.keys(groupedSidebar).sort()
+  const sortedSidebarDates = Object.keys(groupedSidebar).sort((a, b) =>
+    a === 'overdue' ? -1 : b === 'overdue' ? 1 : a.localeCompare(b),
+  )
   const visibleSidebarDates = showAllSidebar ? sortedSidebarDates : sortedSidebarDates.slice(0, 5)
 
   const monthName = currentDate.toLocaleString('default', { month: 'long', year: 'numeric' })
@@ -823,8 +878,12 @@ export function CalendarPage() {
           <>
             <div className="flex items-stretch gap-4">
               {/* Calendar card */}
-              <div className="min-w-0 flex-1 rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-                <div className="mb-4 flex items-center gap-3">
+              <div
+                ref={calCardRef}
+                style={calCardHeight ? { height: calCardHeight } : undefined}
+                className="flex min-w-0 flex-1 flex-col rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm"
+              >
+                <div className="mb-3 flex items-center gap-3">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -920,25 +979,44 @@ export function CalendarPage() {
                       </div>
                     )}
                   </div>
+                  {/* Overdue · Due today · Next 7 days — tap: Upcoming Events
+                      shows only those (tap again: all). */}
+                  <div data-testid="cal-quick" className="flex flex-shrink-0 flex-wrap justify-end gap-1.5">
+                    {(
+                      [
+                        ['overdue', 'calQuickOverdue', quickCounts.overdue, 'border-red-200 bg-red-50 text-red-700'],
+                        ['today', 'calQuickToday', quickCounts.today, 'border-amber-200 bg-amber-50 text-amber-800'],
+                        ['week', 'calQuickWeek', quickCounts.week, 'border-emerald-200 bg-emerald-50 text-emerald-800'],
+                      ] as const
+                    ).map(([key, labelKey, n, cls]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        aria-pressed={quick === key}
+                        data-testid={`cal-quick-${key}`}
+                        onClick={() => {
+                          setSelectedDayStr(null)
+                          setQuick((q) => (q === key ? null : key))
+                        }}
+                        className={`whitespace-nowrap rounded-full border px-3 py-1 text-[13px] font-semibold transition-shadow ${cls} ${quick === key ? 'ring-2 ring-current ring-offset-1' : ''}`}
+                      >
+                        {t(labelKey, { n })}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
-                {/* Filters — one tidy panel: who (a segmented switch), then the
-                    kind of work (calm chips with a colour dot; the chosen one
-                    fills with its colour). */}
-                <div
-                  data-testid="cal-filters"
-                  className="mb-4 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3 rounded-xl border border-neutral-200 bg-neutral-50/70 px-4 py-3"
-                >
+                {/* Filters — one row: who (a small grey switch), then the kind
+                    of work (coloured chips — the calendar's colour legend too),
+                    then Show done. */}
+                <div data-testid="cal-filters" className="mb-2 flex flex-wrap items-center gap-x-2.5 gap-y-2">
                   {caretakers.some((c) => c.status === 'active') && (
                     <>
-                      <span className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
-                        {t('calShowWorkFor').replace(/:\s*$/, '')}
-                      </span>
                       <div
                         role="radiogroup"
                         aria-label={t('calShowWorkFor')}
                         data-testid="cal-who-filter"
-                        className="inline-flex w-fit rounded-full border border-neutral-200 bg-white p-0.5"
+                        className="inline-flex flex-shrink-0 gap-0.5 rounded-lg bg-neutral-100 p-0.5"
                       >
                         {(['all', 'mine', 'caretakers'] as const).map((key) => (
                           <button
@@ -947,44 +1025,51 @@ export function CalendarPage() {
                             role="radio"
                             aria-checked={whoFilter === key}
                             onClick={() => setWhoFilter(key)}
-                            className={`whitespace-nowrap rounded-full px-3.5 py-1 text-xs font-semibold transition-colors ${
-                              whoFilter === key
-                                ? 'bg-emerald-600 text-white shadow-sm'
-                                : 'text-neutral-600 hover:bg-neutral-100'
+                            className={`whitespace-nowrap rounded-md px-2.5 py-0.5 text-xs font-semibold transition-colors ${
+                              whoFilter === key ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-700'
                             }`}
                           >
                             {t(key === 'all' ? 'calWhoAll' : key === 'mine' ? 'calWhoMine' : 'calWhoCaretakers')}
                           </button>
                         ))}
                       </div>
+                      <span aria-hidden="true" className="h-5 w-px flex-shrink-0 bg-neutral-200" />
                     </>
                   )}
-                  <span className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
-                      {t('calFilterKind')}
-                    </span>
-                    <div data-testid="cal-kind-filter" className="flex flex-wrap items-center gap-1.5">
-                      {CALENDAR_FILTER_TABS.map((tab) => {
-                        const active = activeFilter === tab.key
-                        const dot = tab.key === 'all' ? null : categoryConfig(tab.key).dotClass
-                        return (
-                          <button
-                            key={tab.key}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => setActiveFilter(tab.key)}
-                            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${tabClasses(tab.key, active)}`}
-                          >
-                            {dot && (
-                              <span
-                                aria-hidden="true"
-                                className={`size-2 rounded-full ${active ? 'bg-white' : dot}`}
-                              />
-                            )}
-                            {t(tab.labelKey)}
-                          </button>
-                        )
-                      })}
-                    </div>
+                  <div data-testid="cal-kind-filter" aria-label={t('calFilterKind')} className="flex flex-wrap items-center gap-1.5">
+                    {CALENDAR_FILTER_TABS.map((tab) => {
+                      const active = activeFilter === tab.key
+                      const cfg = tab.key === 'all' ? null : categoryConfig(tab.key)
+                      return (
+                        <button
+                          key={tab.key}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setActiveFilter(tab.key)}
+                          className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
+                            !active
+                              ? 'border-neutral-200 bg-white font-medium text-neutral-600 hover:bg-neutral-50'
+                              : cfg
+                                ? `${cfg.badgeClass} font-semibold`
+                                : 'border-emerald-600 bg-emerald-600 font-semibold text-white'
+                          }`}
+                        >
+                          {cfg && <span aria-hidden="true" className={`size-2 rounded-full ${cfg.dotClass}`} />}
+                          {t(tab.labelKey)}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <label className="ml-auto flex flex-shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs text-neutral-600">
+                    <input
+                      type="checkbox"
+                      data-testid="cal-show-done"
+                      checked={showDone}
+                      onChange={(e) => setShowDone(e.target.checked)}
+                      className="size-3.5 accent-emerald-600"
+                    />
+                    {t('calShowDone')}
+                  </label>
                 </div>
 
                 <div className="mb-0.5 grid grid-cols-7 border-b border-neutral-100">
@@ -1001,157 +1086,200 @@ export function CalendarPage() {
                   ).map((d) => (
                     <div
                       key={d}
-                      className="pb-2.5 text-center text-[11px] font-semibold tracking-wide text-neutral-400"
+                      className="pb-1.5 text-center text-[11px] font-semibold tracking-wide text-neutral-400"
                     >
                       {t(d)}
                     </div>
                   ))}
                 </div>
 
-                <div className="grid grid-cols-7">
-                  {cells.map((cell, i) => {
-                    const dateStr = toISODate(cell.date)
-                    const dayEvents = getEventsForDate(dateStr)
-                    // Open heat check windows are drawn as bars (below).
-                    const events = dayEvents.filter(
-                      (ev) => !ev.completed && !(ev.heat && ev.heat.state !== 'missed'),
-                    )
-                    const doneCount = dayEvents.filter((ev) => ev.completed).length
-                    const isToday = dateStr === todayStr
-                    const rightBorder = (i + 1) % 7 !== 0
-                    const rowIndex = Math.floor(i / 7)
-                    const totalRows = Math.ceil(cells.length / 7)
-                    const bottomBorder = rowIndex < totalRows - 1
-
-                    const isSelected = selectedDayStr === dateStr
-
+                <div ref={calGridRef} data-testid="cal-grid" className="flex min-h-0 flex-1 flex-col">
+                  {Array.from({ length: Math.ceil(cells.length / 7) }, (_, rowIndex) => {
+                    const week = cells.slice(rowIndex * 7, rowIndex * 7 + 7)
+                    const days = week.map((cell) => toISODate(cell.date))
+                    const bars = weekBars[rowIndex] ?? []
+                    const lastRow = rowIndex === Math.ceil(cells.length / 7) - 1
+                    // Each bar's days in this week; bars that don't overlap share a line.
+                    const laneEnds: number[] = []
+                    const placed = bars.flatMap((bar) => {
+                      const h = bar.heat!
+                      const first = days.findIndex((d) => d >= h.from)
+                      let last = -1
+                      days.forEach((d, i) => {
+                        if (d <= h.to) last = i
+                      })
+                      if (first < 0 || last < first) return []
+                      let lane = laneEnds.findIndex((end) => end < first)
+                      if (lane < 0) lane = laneEnds.push(last) - 1
+                      else laneEnds[lane] = last
+                      return [{ bar, h, first, last, lane }]
+                    })
+                    // The weeks share the calendar's height equally: one line of heat
+                    // check bars at most (the others count in that day's "+N more").
+                    const lanes = Math.min(laneEnds.length, 1)
+                    const shown = placed.filter((p) => p.lane === 0)
+                    const hiddenOn = (i: number) =>
+                      placed.filter((p) => p.lane > 0 && p.first <= i && i <= p.last).length
+                    const itemsRow = lanes + 2
+                    const weekHeight = gridHeight / Math.ceil(cells.length / 7)
+                    const roomFor = Math.max(Math.floor((weekHeight - 30 - lanes * 22) / 37), 0)
+                    const shortDay = (iso: string) =>
+                      new Date(`${iso}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
                     return (
                       <div
-                        key={dateStr}
-                        onClick={cell.isCurrentMonth ? () => setSelectedDayStr(dateStr) : undefined}
-                        className={`min-h-[110px] p-2 transition-colors ${rightBorder ? 'border-r' : ''} ${
-                          bottomBorder ? 'border-b' : ''
-                        } border-neutral-100 ${
-                          !cell.isCurrentMonth
-                            ? 'bg-neutral-50/50'
-                            : isSelected
-                              ? 'bg-emerald-50 ring-1 ring-inset ring-emerald-300'
-                              : 'cursor-pointer hover:bg-emerald-50/40'
-                        }`}
+                        key={days[0]}
+                        className={`grid min-h-0 flex-1 grid-cols-7 overflow-hidden ${lastRow ? '' : 'border-b'} border-neutral-100`}
+                        style={{ gridTemplateRows: `auto${' auto'.repeat(lanes)} 1fr` }}
                       >
-                        <div className="mb-1.5">
-                          <span
-                            className={`inline-flex size-7 items-center justify-center rounded-full text-sm font-semibold ${
-                              isToday
-                                ? 'bg-emerald-500 text-white'
-                                : cell.isCurrentMonth
-                                  ? 'text-neutral-800'
-                                  : 'text-neutral-300'
-                            }`}
-                          >
-                            {cell.date.getDate()}
-                          </span>
-                        </div>
-
-                        {weekBars[rowIndex]?.length > 0 && (
-                          <div className="-mx-2 mb-1 space-y-0.5">
-                            {weekBars[rowIndex].map((bar) => {
-                              const h = bar.heat!
-                              if (dateStr < h.from || dateStr > h.to) {
-                                return <div key={bar.id} className="h-5" />
-                              }
-                              const starts = dateStr === h.from || i % 7 === 0
-                              const ends = dateStr === h.to || i % 7 === 6
-                              return (
-                                <div key={bar.id} className={`flex ${starts ? 'pl-2' : ''} ${ends ? 'pr-2' : ''}`}>
+                        {/* Each day's box (behind its number, bars and items). */}
+                        {week.map((cell, i) => {
+                          const isSelected = selectedDayStr === days[i]
+                          return (
+                            <div
+                              key={`box-${days[i]}`}
+                              onClick={cell.isCurrentMonth ? () => setSelectedDayStr(days[i]) : undefined}
+                              style={{ gridColumn: i + 1, gridRow: `1 / ${itemsRow + 1}` }}
+                              className={`${i < 6 ? 'border-r' : ''} border-neutral-100 transition-colors ${
+                                !cell.isCurrentMonth
+                                  ? 'bg-neutral-50/50'
+                                  : isSelected
+                                    ? 'bg-emerald-50 ring-1 ring-inset ring-emerald-300'
+                                    : 'cursor-pointer hover:bg-emerald-50/40'
+                              }`}
+                            />
+                          )
+                        })}
+                        {week.map((cell, i) => {
+                          const doneCount = showDone ? getEventsForDate(days[i]).filter((ev) => ev.completed).length : 0
+                          return (
+                            <div
+                              key={`num-${days[i]}`}
+                              style={{ gridColumn: i + 1, gridRow: 1 }}
+                              className="pointer-events-none flex items-center justify-between px-1.5 pt-1"
+                            >
+                              <span
+                                className={`inline-flex size-6 items-center justify-center rounded-full text-xs font-semibold ${
+                                  days[i] === todayStr
+                                    ? 'bg-emerald-500 text-white'
+                                    : cell.isCurrentMonth
+                                      ? 'text-neutral-800'
+                                      : 'text-neutral-300'
+                                }`}
+                              >
+                                {cell.date.getDate()}
+                              </span>
+                              {doneCount > 0 && (
+                                <button
+                                  type="button"
+                                  data-testid={`day-done-${days[i]}`}
+                                  title={t('calendarDoneTitle')}
+                                  onClick={() => {
+                                    if (cell.isCurrentMonth) setSelectedDayStr(days[i])
+                                  }}
+                                  className="pointer-events-auto flex items-center gap-0.5 text-[11px] font-medium text-emerald-600 transition-colors hover:text-emerald-700"
+                                >
+                                  <CheckCircle2 className="size-3" />
+                                  {t('calendarDoneCount', { n: doneCount })}
+                                </button>
+                              )}
+                            </div>
+                          )
+                        })}
+                        {/* Open heat check windows: one piece across their days. */}
+                        {shown.map(({ bar, h, first, last, lane }) => {
+                          const endsHere = h.to <= days[6]
+                          // Short pieces: just her name (the full words on hover).
+                          const span = last - first + 1
+                          return (
+                            <div
+                              key={bar.id}
+                              style={{ gridColumn: `${first + 1} / ${last + 2}`, gridRow: lane + 2 }}
+                              className="px-1 pb-0.5"
+                            >
+                              <button
+                                type="button"
+                                data-testid={`heat-bar-${h.breedingId}-${h.round}-${days[first]}`}
+                                title={`${bar.primary} · ${bar.secondary}`}
+                                onClick={() => setSelectedEvent(bar)}
+                                className={`flex h-5 w-full items-center gap-2 rounded-md px-2 text-left text-[11px] font-semibold transition-opacity hover:opacity-80 ${
+                                  h.state === 'due' ? 'bg-amber-100 text-amber-800' : 'bg-amber-50 text-amber-700'
+                                }`}
+                              >
+                                <span className="truncate">
+                                  {span >= 3
+                                    ? `${bar.primary} · ${t(h.round === 1 ? 'heatRowFirst' : 'heatRowSecond')} · ${shortDay(h.from)} – ${shortDay(h.to)}`
+                                    : bar.primary}
+                                </span>
+                                {endsHere && span >= 3 && (
+                                  <span className="ml-auto flex-shrink-0 opacity-80">{t('heatBarLastDay')} ›</span>
+                                )}
+                              </button>
+                            </div>
+                          )
+                        })}
+                        {/* Her items: two short lines each — as many as fit in the week's
+                            height, the rest under "+N more". */}
+                        {week.map((cell, i) => {
+                          const events = getEventsForDate(days[i]).filter(
+                            (ev) => !ev.completed && !(ev.heat && ev.heat.state !== 'missed'),
+                          )
+                          // All of them if they fit; else as many as fit with "+N more" under.
+                          const max =
+                            events.length + hiddenOn(i) <= roomFor
+                              ? events.length
+                              : Math.max(Math.floor((weekHeight - 30 - lanes * 22 - 18) / 37), 0)
+                          const more = Math.max(events.length - max, 0) + hiddenOn(i)
+                          const pigletWord = ` · ${t('vaxPigletViewLabel')}`
+                          return (
+                            <div
+                              key={`items-${days[i]}`}
+                              style={{ gridColumn: i + 1, gridRow: itemsRow }}
+                              className="pointer-events-none space-y-0.5 px-1.5 pb-1.5"
+                            >
+                              {events.slice(0, max).map((event) => {
+                                const cfg = categoryConfig(event.category)
+                                const Icon = cfg.Icon
+                                const piglets = event.primary.endsWith(pigletWord)
+                                const name = piglets ? event.primary.slice(0, -pigletWord.length) : event.primary
+                                const who = event.assignedToName ? ` → ${event.assignedToName}` : ''
+                                return (
                                   <button
+                                    key={event.id}
                                     type="button"
-                                    data-testid={`heat-bar-${h.breedingId}-${h.round}-${dateStr}`}
-                                    title={`${bar.primary} · ${bar.secondary}`}
+                                    title={`${event.primary} · ${event.secondary}${who}`}
                                     onClick={(e) => {
                                       e.stopPropagation()
-                                      setSelectedEvent(bar)
+                                      setSelectedEvent(event)
                                     }}
-                                    className={`flex h-5 min-w-0 flex-1 items-center gap-1 px-1.5 text-left text-[10px] font-semibold transition-opacity hover:opacity-80 ${
-                                      h.state === 'due' ? 'bg-amber-100 text-amber-800' : 'bg-amber-50 text-amber-700'
-                                    } ${starts ? 'rounded-l-md' : ''} ${ends ? 'rounded-r-md' : ''}`}
+                                    className={`pointer-events-auto flex w-full items-start gap-1 rounded-md border px-1.5 py-1 text-left ${cfg.bgClass} ${cfg.borderClass} transition-opacity hover:opacity-80`}
                                   >
-                                    {starts && (
-                                      <span className="truncate">
-                                        {bar.primary} · {t(h.round === 1 ? 'heatRowFirst' : 'heatRowSecond')}
+                                    <Icon className={`mt-0.5 size-3.5 flex-shrink-0 ${cfg.textClass}`} />
+                                    <span className={`min-w-0 flex-1 ${cfg.textClass}`}>
+                                      <b className="block truncate text-xs leading-tight">{name}</b>
+                                      <span className="block truncate text-[11px] leading-tight opacity-80">
+                                        {piglets ? '🐷 ' : ''}
+                                        {event.secondary}
+                                        {who}
                                       </span>
-                                    )}
-                                    {dateStr === h.to && !starts && (
-                                      <span className="ml-auto truncate opacity-80">{t('heatBarLastDay')}</span>
-                                    )}
+                                    </span>
                                   </button>
-                                </div>
-                              )
-                            })}
-                          </div>
-                        )}
-
-                        <div className="space-y-0.5">
-                          {events.slice(0, 3).map((event) => {
-                            const cfg = categoryConfig(event.category)
-                            const Icon = cfg.Icon
-                            return (
-                              <button
-                                key={event.id}
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  setSelectedEvent(event)
-                                }}
-                                className={`flex w-full items-start gap-1 rounded-lg border px-1.5 py-1 text-left ${cfg.bgClass} ${cfg.borderClass} transition-opacity hover:opacity-80`}
-                              >
-                                <Icon className={`mt-0.5 size-3 flex-shrink-0 ${cfg.textClass}`} />
-                                <div className="min-w-0 flex-1">
-                                  <p className={`line-clamp-2 break-words text-[11px] font-bold leading-tight ${cfg.textClass}`}>
-                                    {event.primary}
-                                  </p>
-                                  <p className={`line-clamp-2 break-words text-[10px] leading-tight opacity-75 ${cfg.textClass}`}>
-                                    {event.secondary}
-                                  </p>
-                                  {event.assignedToName && (
-                                    <p
-                                      className={`truncate text-[10px] leading-tight opacity-60 ${cfg.textClass}`}
-                                    >
-                                      → {event.assignedToName}
-                                    </p>
-                                  )}
-                                </div>
-                              </button>
-                            )
-                          })}
-                          {events.length > 3 && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setSelectedDayStr(dateStr)
-                              }}
-                              className="px-1.5 text-[10px] text-neutral-400 transition-colors hover:text-emerald-600"
-                            >
-                              {t('moreCount', { n: events.length - 3 })}
-                            </button>
-                          )}
-                          {doneCount > 0 && (
-                            <button
-                              type="button"
-                              data-testid={`day-done-${dateStr}`}
-                              title={t('calendarDoneTitle')}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                if (cell.isCurrentMonth) setSelectedDayStr(dateStr)
-                              }}
-                              className="flex items-center gap-1 px-1.5 text-[10px] font-medium text-emerald-600 transition-colors hover:text-emerald-700"
-                            >
-                              <CheckCircle2 className="size-3" />
-                              {t('calendarDoneCount', { n: doneCount })}
-                            </button>
-                          )}
-                        </div>
+                                )
+                              })}
+                              {more > 0 && cell.isCurrentMonth && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setSelectedDayStr(days[i])
+                                  }}
+                                  className="pointer-events-auto px-1 text-xs font-medium text-neutral-500 transition-colors hover:text-emerald-600"
+                                >
+                                  {t('moreCount', { n: more })}
+                                </button>
+                              )}
+                            </div>
+                          )
+                        })}
                       </div>
                     )
                   })}
@@ -1278,8 +1406,14 @@ export function CalendarPage() {
                           const events = groupedSidebar[dateStr]
                           return (
                             <div key={dateStr}>
-                              <p className="mb-2 text-sm font-bold text-neutral-900">
-                                {formatSidebarDate(dateStr)}
+                              <p
+                                className={`mb-2 text-sm font-bold ${dateStr === 'overdue' ? 'text-red-700' : 'text-neutral-900'}`}
+                              >
+                                {dateStr === 'overdue'
+                                  ? t('calOverdueGroup', { n: events.length })
+                                  : dateStr === todayStr
+                                    ? `${t('calTodayGroup')} · ${formatSidebarDate(dateStr)}`
+                                    : formatSidebarDate(dateStr)}
                               </p>
                               <div className="space-y-2">
                                 {events.map((event) => (

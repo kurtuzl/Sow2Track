@@ -178,11 +178,17 @@ function renderPage() {
   )
 }
 
+/** "Show done" — done counts on the grid only when ticked. */
+async function showDone() {
+  fireEvent.click(await screen.findByTestId('cal-show-done'))
+}
+
 /** The event-detail modal's unique wrapper — see file header comment. */
 /** Completed items are hidden from the month grid; open one through its
  *  day's "N done" marker, which selects the day — the Selected Day panel
  *  still lists completed items. */
 async function openCompleted(dateStr: string, name: string) {
+  await showDone()
   fireEvent.click(await screen.findByTestId(`day-done-${dateStr}`))
   // The panel card shows the event's primary line (the sow tag for a
   // sow-linked task) with a "Completed" badge — match by name, else take
@@ -391,6 +397,7 @@ describe('CalendarPage — completed vaccination records', () => {
 
     // Hidden from the grid too — the day shows a "1 done" marker instead.
     expect(screen.queryAllByText('Completed Vaccine').length).toBe(0)
+    await showDone()
     expect(screen.getByTestId(`day-done-${TODAY}`).textContent).toBe('1 done')
   })
 })
@@ -902,6 +909,10 @@ describe('CalendarPage — completed items in the month grid', () => {
       task({ id: 'd2', title: 'Done chore B', completed: true, completedAt: `${TODAY}T09:00:00.000Z` }),
     ])
     renderPage()
+    await screen.findAllByText('Open chore')
+    // Hidden until "Show done" is ticked.
+    expect(screen.queryByTestId(`day-done-${TODAY}`)).toBeNull()
+    await showDone()
     const marker = await screen.findByTestId(`day-done-${TODAY}`)
     expect(marker.textContent).toBe('2 done')
     expect(screen.queryByText('Done chore A')).toBeNull()
@@ -914,6 +925,7 @@ describe('CalendarPage — completed items in the month grid', () => {
       task({ id: 'd1', title: 'Done chore A', completed: true, completedAt: `${TODAY}T08:00:00.000Z` }),
     ])
     renderPage()
+    await showDone()
     fireEvent.click(await screen.findByTestId(`day-done-${TODAY}`))
     const panel = screen.getByTestId('upcoming-panel')
     expect(within(panel).getByText(translations.en.selectedDayLabel)).toBeTruthy()
@@ -951,6 +963,7 @@ describe('CalendarPage — Upcoming Events panel switching', () => {
     ])
     renderPage()
     // First the day with a completed task, then an empty day.
+    await showDone()
     fireEvent.click(await screen.findByTestId(`day-done-${TODAY}`))
     const firstBody = screen.getByTestId('upcoming-panel-body')
     expect(within(firstBody).getByText('Done chore A')).toBeTruthy()
@@ -1015,12 +1028,12 @@ describe('Heat check windows — one bar over the days, listed once', () => {
     renderPage()
     const from = addDaysToDate(bred, 18)
     const to = addDaysToDate(bred, 24)
-    // A bar piece on today, inside the window; none the day after it ends.
-    expect(await screen.findByTestId(`heat-bar-b1-1-${TODAY}`)).toBeTruthy()
+    // One piece per week row it crosses (named by its first day there) —
+    // not one per day; none starts after the window ends.
+    const pieces = await screen.findAllByTestId(/^heat-bar-b1-1-/)
+    expect(pieces.length).toBeLessThanOrEqual(2)
+    expect(pieces[0].textContent).toContain(translations.en.heatRowFirst)
     expect(screen.queryByTestId(`heat-bar-b1-1-${addDaysToDate(to, 1)}`)).toBeNull()
-    // Each piece is the same bar (same window) — not seven separate items.
-    const pieces = screen.getAllByTestId(/^heat-bar-b1-1-/)
-    expect(pieces.length).toBeLessThanOrEqual(7)
     expect(pieces[0].className).toContain('amber')
     // Upcoming: each window once (1st, and the 2nd later) — not every day.
     const panel = screen.getByTestId('upcoming-panel')
@@ -1042,7 +1055,7 @@ describe('Record heat check from the calendar — for that sow, right here', () 
       }),
     ])
     renderPage()
-    fireEvent.click(await screen.findByTestId(`heat-bar-b1-1-${TODAY}`))
+    fireEvent.click((await screen.findAllByTestId(/^heat-bar-b1-1-/))[0])
     fireEvent.click(await screen.findByTestId('cal-heat-record'))
     const form = await screen.findByTestId('heat-check-form')
     expect(form).toBeTruthy()
@@ -1086,7 +1099,7 @@ describe('Calendar — late things say so', () => {
       }),
     ])
     renderPage()
-    fireEvent.click(await screen.findByTestId(`heat-bar-b1-1-${TODAY}`))
+    fireEvent.click((await screen.findAllByTestId(/^heat-bar-b1-1-/))[0])
     expect(await screen.findByText(translations.en.heatWhoNobody)).toBeTruthy()
     expect(screen.queryByText(/Who checks her: Kurtaker/)).toBeNull()
   })
@@ -1116,7 +1129,7 @@ describe('Calendar windows — one layout for every kind', () => {
       fireEvent.click(within(modal).getByRole('button', { name: translations.en.close }))
     }
 
-    fireEvent.click(await screen.findByTestId(`heat-bar-b1-1-${TODAY}`))
+    fireEvent.click((await screen.findAllByTestId(/^heat-bar-b1-1-/))[0])
     let modal = screen.getByTestId('calendar-detail')
     expect(within(modal).getByText('SW-001', { selector: 'h3' })).toBeTruthy()
     expect(within(modal).getByTestId('calendar-detail-when')).toBeTruthy()
@@ -1132,13 +1145,14 @@ describe('Calendar windows — one layout for every kind', () => {
     vi.mocked(caretakersApi.caretakerApi.list).mockResolvedValue([{ id: 'c1', name: 'Kurtaker', status: 'active' } as Caretaker])
     renderPage()
     const filter = await screen.findByTestId('cal-who-filter')
-    // A segmented switch, labelled "Show work for", in one filter panel with "Kind of work".
+    // A small switch, labelled "Show work for", in the one filter row with "Kind of work" and "Show done".
     expect(filter.textContent).toBe(
       `${translations.en.calWhoAll}${translations.en.calWhoMine}${translations.en.calWhoCaretakers}`,
     )
     const panel = screen.getByTestId('cal-filters')
-    expect(panel.textContent).toContain('Show work for')
-    expect(panel.textContent).toContain(translations.en.calFilterKind)
+    expect(panel.contains(filter)).toBe(true)
+    expect(within(panel).getByTestId('cal-kind-filter').getAttribute('aria-label')).toBe(translations.en.calFilterKind)
+    expect(within(panel).getByTestId('cal-show-done')).toBeTruthy()
     expect(filter.getAttribute('aria-label')).toBe(translations.en.calShowWorkFor)
     expect(translations.en.calWhoCaretakers).toBe('Caretakers')
   })

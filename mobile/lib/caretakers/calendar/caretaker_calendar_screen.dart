@@ -60,6 +60,12 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
   /// `null` == "All Events".
   CalCategory? _filter;
 
+  /// The picked count (Overdue / Due today / Next 7 days), or null — all.
+  String? _quick;
+
+  /// The ✓ for done work on the grid only when ticked (same as Web).
+  bool _showDone = false;
+
   /// Day-of-month selected on the grid, or null — Figma `Calendar.tsx`'s
   /// `selectedDay` state.
   int? _selectedDay;
@@ -119,7 +125,10 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
   }
 
   void _toggleDay(int day) {
-    setState(() => _selectedDay = _selectedDay == day ? null : day);
+    setState(() {
+      _selectedDay = _selectedDay == day ? null : day;
+      if (_selectedDay != null) _quick = null;
+    });
   }
 
   List<({String label, CalCategory? value})> _filterOptions(
@@ -184,7 +193,10 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
         ? DateTime(_current.year, _current.month, _selectedDay!)
         : null;
     final displayedEvents = selectedDate == null
-        ? categoryFiltered
+        ? [
+            for (final e in categoryFiltered)
+              if (calendarQuickMatch(e, _quick)) e,
+          ]
         : [
             for (final e in categoryFiltered)
               if (calendarEventOnDay(e, dateString(selectedDate))) e,
@@ -227,6 +239,7 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
     );
 
     bool doneForDay(int day) {
+      if (!_showDone) return false;
       final iso = dateString(DateTime(_current.year, _current.month, day));
       return allEvents.any((e) => e.date == iso && e.completed);
     }
@@ -284,10 +297,36 @@ class _CaretakerCalendarScreenState extends State<CaretakerCalendarScreen> {
                 border: Border(bottom: BorderSide(color: AppColors.neutral200)),
               ),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              child: CalendarFilterChips(
-                value: _filter,
-                options: _filterOptions(context),
-                onChanged: (v) => setState(() => _filter = v),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  CalendarFilterChips(
+                    value: _filter,
+                    options: _filterOptions(context),
+                    onChanged: (v) => setState(() => _filter = v),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: CalendarQuickCounts(
+                          counts: calendarQuickCounts(categoryFiltered),
+                          value: _quick,
+                          onChanged: (v) => setState(() {
+                            _quick = v;
+                            _selectedDay = null;
+                          }),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      CalendarShowDone(
+                        value: _showDone,
+                        onChanged: (v) => setState(() => _showDone = v),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
             Padding(

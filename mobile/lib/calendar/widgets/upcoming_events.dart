@@ -53,12 +53,15 @@ class CalendarEventList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Open events grouped by date, dates ascending (stable within a date) —
+    // everything past its day in one Overdue group first (same as Web), and
     // one group with no date heading when a day is picked.
+    final today = todayString();
     final byDate = <String, List<CalEvent>>{};
     for (final e in _activeEvents) {
-      byDate.putIfAbsent(selectedDay ?? e.date, () => []).add(e);
+      byDate.putIfAbsent(selectedDay ?? calendarListKey(e, today), () => []).add(e);
     }
-    final dates = byDate.keys.toList()..sort();
+    final dates = byDate.keys.toList()
+      ..sort((a, b) => a == 'overdue' ? -1 : b == 'overdue' ? 1 : a.compareTo(b));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -124,12 +127,16 @@ class CalendarEventList extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(
-                _dateHeading(date),
+                date == 'overdue'
+                    ? context.t('calOverdueGroup', {'n': byDate[date]!.length})
+                    : date == today
+                    ? '${context.t('calTodayGroup')} · ${_dateHeading(date)}'
+                    : _dateHeading(date),
                 key: Key('calendarDateHeading-$date'),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.neutral900,
+                  color: date == 'overdue' ? AppColors.red700 : AppColors.neutral900,
                 ),
               ),
             ),

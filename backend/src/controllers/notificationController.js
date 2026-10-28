@@ -140,6 +140,20 @@ const evaluateFarrowingReminder = (breeding, breedingId, settings, today) => {
   };
 };
 
+/** What kind of task a reminder is about — so the bell shows its own
+ *  title and icon (heat check, health check, vaccine…), not "Farm task". */
+const taskKindData = (row) => ({
+  taskCategory: row.category ?? null,
+  taskAction: row.action ?? null,
+  careCategory: row.care_category ?? null,
+});
+/** A notice made before it carried the task's kind: add it. */
+const addTaskKind = (eventKey, kind) =>
+  pool.query(
+    `UPDATE notifications SET data = data || $2::jsonb WHERE event_key = $1 AND NOT (data ? 'taskCategory')`,
+    [eventKey, JSON.stringify(kind)]
+  );
+
 /** Task Reminders / Task Overdue. */
 const evaluateTaskNotification = (task, taskId, settings, today, now = Date.now()) => {
   if (!settings.taskReminders) return null;
@@ -389,7 +403,8 @@ const generateHeatCheckReminders = async (req, settings, today, rows) => {
 
 const generateTaskNotifications = async (req, settings, today, now = Date.now()) => {
   const { rows } = await pool.query(
-    `SELECT id, sow_id, title, due_date::text AS due_date, due_time, assigned_to
+    `SELECT id, sow_id, title, due_date::text AS due_date, due_time, assigned_to, category, action,
+       (SELECT v.category FROM vaccination_records v WHERE v.id = tasks.vaccination_record_id) AS care_category
      FROM tasks WHERE farm_id = $1 AND owner_id = $2 AND NOT completed`,
     [req.farmId, req.user.uid]
   );
@@ -406,7 +421,12 @@ const generateTaskNotifications = async (req, settings, today, now = Date.now())
     // "Due soon" goes only to whoever does the task: a caretaker's task
     // reminds the caretaker, not the Owner (who still hears if it's overdue).
     if (result && task.assignedTo && result.notification.type === "taskReminder") continue;
-    if (result) await upsertNotification(req, result.eventKey, result.notification);
+    if (result) {
+      const kind = taskKindData(row);
+      Object.assign(result.notification.data, kind);
+      await upsertNotification(req, result.eventKey, result.notification);
+      await addTaskKind(result.eventKey, kind);
+    }
   }
 };
 
@@ -965,7 +985,8 @@ const generateMyTaskNotifications = async (caretaker, settings, today, assignedS
     taskRows ??
     (
       await pool.query(
-        `SELECT id, sow_id, assigned_to, created_by, owner_id, title, due_date::text AS due_date, due_time, action
+        `SELECT id, sow_id, assigned_to, created_by, owner_id, title, due_date::text AS due_date, due_time, category, action,
+       (SELECT v.category FROM vaccination_records v WHERE v.id = tasks.vaccination_record_id) AS care_category
          FROM tasks WHERE farm_id = $1 AND NOT completed`,
         [caretaker.farmId]
       )
@@ -983,13 +1004,18 @@ const generateMyTaskNotifications = async (caretaker, settings, today, assignedS
       completed: false,
     };
     const visible = isTaskVisibleToCaretaker(task, caretaker.id, Boolean(task.sowId) && assignedSowIds.has(task.sowId));
+    const kind = taskKindData(row);
     const reminder = evaluateMyTaskReminder(task, row.id, settings, today, caretaker.id, visible, now);
     if (reminder) {
+      Object.assign(reminder.notification.data, kind);
       await upsertMyNotification(caretaker.id, caretaker.farmId, reminder.eventKey, reminder.notification);
+      await addTaskKind(reminder.eventKey, kind);
     }
     const overdue = evaluateMyTaskOverdue(task, row.id, settings, today, caretaker.id, visible, now);
     if (overdue) {
+      Object.assign(overdue.notification.data, kind);
       await upsertMyNotification(caretaker.id, caretaker.farmId, overdue.eventKey, overdue.notification);
+      await addTaskKind(overdue.eventKey, kind);
     }
   }
 };

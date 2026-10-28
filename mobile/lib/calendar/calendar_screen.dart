@@ -56,6 +56,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
   /// Everyone's / only mine / only the caretakers' items.
   String _who = 'all';
 
+  /// The picked count (Overdue / Due today / Next 7 days), or null — all.
+  String? _quick;
+
+  /// The ✓ for done work on the grid only when ticked (same as Web).
+  bool _showDone = false;
+
   /// Day-of-month selected on the grid, or null — Figma `Calendar.tsx`'s
   /// `selectedDay` state. Mirrors `_CaretakerCalendarScreenState._selectedDay`.
   int? _selectedDay;
@@ -119,7 +125,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
   }
 
   void _toggleDay(int day) {
-    setState(() => _selectedDay = _selectedDay == day ? null : day);
+    setState(() {
+      _selectedDay = _selectedDay == day ? null : day;
+      if (_selectedDay != null) _quick = null;
+    });
   }
 
   List<({String label, CalCategory? value})> _filterOptions(
@@ -179,7 +188,10 @@ class _CalendarScreenState extends State<CalendarScreen> {
         ? DateTime(_current.year, _current.month, _selectedDay!)
         : null;
     final filtered = selectedDate == null
-        ? categoryFiltered
+        ? [
+            for (final e in categoryFiltered)
+              if (calendarQuickMatch(e, _quick)) e,
+          ]
         : [
             for (final e in categoryFiltered)
               if (calendarEventOnDay(e, dateString(selectedDate))) e,
@@ -222,6 +234,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
     );
 
     bool doneForDay(int day) {
+      if (!_showDone) return false;
       final iso = dateString(DateTime(_current.year, _current.month, day));
       return allEvents.any((e) => e.date == iso && e.completed);
     }
@@ -293,6 +306,27 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     value: _filter,
                     options: _filterOptions(context),
                     onChanged: (v) => setState(() => _filter = v),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: CalendarQuickCounts(
+                          counts: calendarQuickCounts(categoryFiltered),
+                          value: _quick,
+                          onChanged: (v) => setState(() {
+                            _quick = v;
+                            _selectedDay = null;
+                          }),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      CalendarShowDone(
+                        value: _showDone,
+                        onChanged: (v) => setState(() => _showDone = v),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -538,15 +572,18 @@ class _WhoFilter extends StatelessWidget {
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(vertical: 7),
             decoration: BoxDecoration(
-              color: on ? AppColors.emerald600 : Colors.transparent,
+              color: on ? AppColors.white : Colors.transparent,
               borderRadius: BorderRadius.circular(8),
+              boxShadow: on
+                  ? const [BoxShadow(color: Color(0x14000000), blurRadius: 2, offset: Offset(0, 1))]
+                  : null,
             ),
             child: Text(
               label,
               style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: on ? AppColors.white : AppColors.neutral600,
+                color: on ? AppColors.neutral900 : AppColors.neutral500,
               ),
             ),
           ),
@@ -564,9 +601,8 @@ class _WhoFilter extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(3),
           decoration: BoxDecoration(
-            color: AppColors.white,
+            color: AppColors.neutral100,
             borderRadius: BorderRadius.circular(11),
-            border: Border.all(color: AppColors.neutral200),
           ),
           child: Row(
             children: [

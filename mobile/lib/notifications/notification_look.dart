@@ -391,6 +391,22 @@ NotifLook _baseLook(AppNotification n) {
 bool notificationToDo(AppNotification n, {DateTime? now}) =>
     notificationLook(n, now: now).urgency != null;
 
+/// The red badge: how many things need you — a caretaker's repeated leave
+/// requests count once. Same as Web.
+int notificationToDoCount(Iterable<AppNotification> list) {
+  final leaveFrom = <String>{};
+  var n = 0;
+  for (final item in list) {
+    if (!notificationToDo(item)) continue;
+    if (item.type == AppNotificationType.caretakerLeaveRequested &&
+        !leaveFrom.add(item.caretakerName ?? '')) {
+      continue;
+    }
+    n++;
+  }
+  return n;
+}
+
 /// Task and care notifications say which kind and what happened, e.g.
 /// "Farm Task overdue", "Medication given". Null: the type's own title.
 String? notificationKindTitle(BuildContext context, AppNotification n) {
@@ -494,8 +510,12 @@ String notifRelDay(BuildContext context, String? iso, {DateTime? now}) {
 // ── Neat: the same news grouped, old news tucked away ──────────────────
 
 /// Same kind, same person (and the same day group): one row, "Show N more".
-/// Never anything that needs acting on.
+/// Nothing else that needs acting on — except overdue care of the same day
+/// (one row, not one each) and a caretaker's repeated leave requests (the
+/// newest; the rest under "Show N more"). Same as Web.
 String? notificationGroupKey(AppNotification n) {
+  if (n.type == AppNotificationType.careOverdue) return 'careOverdue';
+  if (n.type == AppNotificationType.caretakerLeaveRequested) return 'leave|${n.caretakerName ?? ''}';
   if (_baseLook(n).urgency != null) return null;
   // Each sick-sow heads-up stays on its own row.
   if (n.type == AppNotificationType.sowAttention) return null;

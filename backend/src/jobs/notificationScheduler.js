@@ -121,7 +121,8 @@ const runCaretakerGeneration = async (today, now) => {
       [farmId]
     );
     const { rows: taskRows } = await pool.query(
-      `SELECT id, sow_id, assigned_to, created_by, owner_id, title, due_date::text AS due_date, due_time, action
+      `SELECT id, sow_id, assigned_to, created_by, owner_id, title, due_date::text AS due_date, due_time, category, action,
+       (SELECT v.category FROM vaccination_records v WHERE v.id = tasks.vaccination_record_id) AS care_category
        FROM tasks WHERE farm_id = $1 AND NOT completed`,
       [farmId]
     );

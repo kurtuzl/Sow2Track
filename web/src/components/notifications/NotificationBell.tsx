@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { useLanguage } from '../../hooks/useLanguage'
 import { useNotifications } from '../../hooks/useNotifications'
 import { notificationDestination } from '../../lib/notifications'
-import { isToDo } from '../../lib/notificationStyle'
+import { toDoCount as countToDo } from '../../lib/notificationStyle'
 import type { AppNotification } from '../../lib/types'
 import { NotificationPanel } from './NotificationPanel'
 
@@ -12,7 +12,7 @@ export function NotificationBell() {
   const { t } = useLanguage()
   const { notifications, refresh, markRead } = useNotifications()
   // The red badge: how many things need you (not how much news is unread).
-  const toDoCount = notifications.filter((n) => isToDo(n)).length
+  const toDoCount = countToDo(notifications)
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
   const wrapperRef = useRef<HTMLDivElement>(null)

@@ -256,8 +256,12 @@ export function relDay(t: Translate, iso: string | null | undefined, today: stri
 // ── Neat: the same news grouped, old news tucked away ──────────────────
 
 /** Same kind, same person (and the same day group): one row, "Show N more".
- *  Never anything that needs acting on. */
+ *  Nothing else that needs acting on — except overdue care of the same day
+ *  (one row, not one each) and a caretaker's repeated leave requests (the
+ *  newest; the rest under "Show N more"). */
 export function groupKey(notification: AppNotification): string | null {
+  if (notification.type === 'careOverdue') return 'careOverdue'
+  if (notification.type === 'caretakerLeaveRequested') return `leave|${notification.data.caretakerName ?? ''}`
   if (baseStyle(notification).urgency !== null) return null
   // Each sick-sow heads-up stays on its own row.
   if (notification.type === 'sowAttention') return null
@@ -285,6 +289,23 @@ export function groupNews(items: AppNotification[]): NotificationGroup[] {
     if (key) byKey.set(key, group)
   }
   return groups
+}
+
+/** The red badge: how many things need you — a caretaker's repeated leave
+ *  requests count once. */
+export function toDoCount(notifications: AppNotification[]): number {
+  const leaveFrom = new Set<string>()
+  let n = 0
+  for (const item of notifications) {
+    if (!isToDo(item)) continue
+    if (item.type === 'caretakerLeaveRequested') {
+      const who = item.data.caretakerName ?? ''
+      if (leaveFrom.has(who)) continue
+      leaveFrom.add(who)
+    }
+    n++
+  }
+  return n
 }
 
 /** Older than 30 days — behind "Show older". */

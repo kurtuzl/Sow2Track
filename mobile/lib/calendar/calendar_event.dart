@@ -463,6 +463,53 @@ bool calendarEventOverdue(CalEvent event) {
       event.date.compareTo(todayString()) < 0;
 }
 
+/// Where an open event sits in the list (no day picked): past its day →
+/// 'overdue' (one group, first) — except an open heat check window, which is
+/// today's; else its own day. Same as Web.
+String calendarListKey(CalEvent event, [String? today]) {
+  final t = today ?? todayString();
+  if (event.date.compareTo(t) >= 0) return event.date;
+  final heat = event.heat;
+  final stillOpen = (heat != null && heat.to.compareTo(t) >= 0) || event.heatOpenUntil != null;
+  return stillOpen ? t : 'overdue';
+}
+
+/// The counts beside the month: Overdue · Due today · Next 7 days (open
+/// events only). Same as Web.
+({int overdue, int today, int week}) calendarQuickCounts(Iterable<CalEvent> events) {
+  final t = todayString();
+  final weekEnd = dateString(parseDate(t)!.add(const Duration(days: 7)));
+  var overdue = 0, today = 0, week = 0;
+  for (final e in events) {
+    if (e.isToDo && e.completed) continue;
+    final key = calendarListKey(e, t);
+    if (key == 'overdue') {
+      overdue++;
+    } else if (key == t) {
+      today++;
+    } else if (key.compareTo(weekEnd) <= 0) {
+      week++;
+    }
+  }
+  return (overdue: overdue, today: today, week: week);
+}
+
+/// Whether [event] is in the picked count ('overdue' / 'today' / 'week';
+/// null — all).
+bool calendarQuickMatch(CalEvent event, String? quick) {
+  if (quick == null) return true;
+  if (event.isToDo && event.completed) return false;
+  final t = todayString();
+  final key = calendarListKey(event, t);
+  return switch (quick) {
+    'overdue' => key == 'overdue',
+    'today' => key == t,
+    _ => key != 'overdue' &&
+        key.compareTo(t) > 0 &&
+        key.compareTo(dateString(parseDate(t)!.add(const Duration(days: 7)))) <= 0,
+  };
+}
+
 /// An open heat check window (upcoming / due) — shown as a line under each of
 /// its days and listed once, not as one item per day.
 bool isOpenHeatWindow(CalEvent event) {

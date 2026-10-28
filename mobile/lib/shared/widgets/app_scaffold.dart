@@ -117,7 +117,7 @@ class _NotificationBell extends StatelessWidget {
     // Phase 1 "near-farrowing + overdue gestations" placeholder heuristic).
     // The red badge: how many things need you (not how much news is unread).
     final count = context.select<NotificationController, int>(
-      (c) => c.notifications.where(notificationToDo).length,
+      (c) => notificationToDoCount(c.notifications),
     );
 
     return Stack(

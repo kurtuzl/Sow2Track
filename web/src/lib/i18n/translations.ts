@@ -1058,7 +1058,7 @@ export const translations = {
     breedingCycleCountMany: '{n} cycles',
 
     // App (3c): Calendar
-    calendarPageTitle: 'Gestation Calendar',
+    calendarPageTitle: 'Farm Calendar',
     calendarSubtitle: "See farrowings, checks, care and tasks by date. Tap a day for details.",
     markDone: 'Mark Done',
     today: 'Today',
@@ -2382,6 +2382,12 @@ export const translations = {
     calWhoAll: 'Everyone',
     calWhoMine: 'Me',
     calWhoCaretakers: 'Caretakers',
+    calQuickOverdue: '{n} Overdue',
+    calQuickToday: '{n} Due today',
+    calQuickWeek: '{n} Next 7 days',
+    calShowDone: 'Show done',
+    calOverdueGroup: 'Overdue ({n})',
+    calTodayGroup: 'Today',
     reminderSettingsLine: 'Reminder time is in Settings.',
     heatCalWindow: '{round} · Check any day: {from} – {to}',
     heatBarLastDay: 'Last day',
@@ -4225,7 +4231,7 @@ export const translations = {
     breedingCycleCountMany: '{n} na ikot',
 
     // App (3c): Calendar
-    calendarPageTitle: 'Kalendaryo ng Pagbubuntis',
+    calendarPageTitle: 'Kalendaryo ng Bukid',
     calendarSubtitle: "Tingnan ang panganganak, pagsusuri, alaga at gawain ayon sa petsa. I-tap ang araw para sa detalye.",
     markDone: 'Markahang Tapos na',
     today: 'Ngayon',
@@ -5549,6 +5555,12 @@ export const translations = {
     calWhoAll: 'Lahat',
     calWhoMine: 'Ako',
     calWhoCaretakers: 'Mga caretaker',
+    calQuickOverdue: '{n} Lampas na',
+    calQuickToday: '{n} Ngayong araw',
+    calQuickWeek: '{n} Sa susunod na 7 araw',
+    calShowDone: 'Ipakita ang tapos na',
+    calOverdueGroup: 'Lampas na ({n})',
+    calTodayGroup: 'Ngayon',
     reminderSettingsLine: 'Nasa Settings ang oras ng paalala.',
     heatCalWindow: '{round} · Kahit anong araw: {from} – {to}',
     heatBarLastDay: 'Huling araw',

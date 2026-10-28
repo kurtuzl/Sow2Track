@@ -49,14 +49,16 @@ void main() {
       assigneeName: (e) => e.id == 'task-b' ? 'Kurtaker' : null,
     )));
 
-    expect(find.text('Sat, September 2, 2000'), findsOneWidget);
+    // Past its day: in the one Overdue group, first (same as Web).
+    expect(find.text('Overdue (1)'), findsOneWidget);
+    expect(find.text('Sat, September 2, 2000'), findsNothing);
     expect(find.text('Mon, September 21, 2099'), findsOneWidget);
     // Completed task: under "Completed", not under its own date heading.
     expect(find.byKey(const Key('calendarCompletedHeading')), findsOneWidget);
     expect(find.byKey(const Key('calendarDateHeading-2099-09-24')), findsNothing);
-    // Order: Sep 2 heading → Sep 21 heading → Completed.
+    // Order: Overdue → Sep 21 heading → Completed.
     double y(Finder f) => tester.getTopLeft(f).dy;
-    expect(y(find.text('Sat, September 2, 2000')), lessThan(y(find.text('Mon, September 21, 2099'))));
+    expect(y(find.text('Overdue (1)')), lessThan(y(find.text('Mon, September 21, 2099'))));
     expect(y(find.text('Mon, September 21, 2099')), lessThan(y(find.byKey(const Key('calendarCompletedHeading')))));
 
     // Web-style card: sow tag first with the task title as its badge, the
@@ -67,7 +69,7 @@ void main() {
     expect(find.text('9:00 AM · Assigned to: Kurtaker'), findsOneWidget);
   });
 
-  testWidgets('filter chips: calm white with a colour dot, the selected one solid; tapping selects', (tester) async {
+  testWidgets('filter chips: calm white with a colour dot, the selected one tinted with its colour; tapping selects', (tester) async {
     CalCategory? picked = CalCategory.general;
     await tester.pumpWidget(_wrap(StatefulBuilder(
       builder: (context, setState) => CalendarFilterChips(
@@ -84,11 +86,11 @@ void main() {
         tester.widget<Material>(find.descendant(of: find.byKey(Key('calendarChip-$key')), matching: find.byType(Material)).first);
 
     expect(chip('feeding').color, AppColors.white);
-    expect(chip('general').color, AppColors.cyan600);
+    expect(chip('general').color, calCategoryConfig(CalCategory.general).pillBackground);
     await tester.tap(find.text('Feeding'));
     await tester.pumpAndSettle();
     expect(picked, CalCategory.feeding);
-    expect(chip('feeding').color, AppColors.orange500);
+    expect(chip('feeding').color, calCategoryConfig(CalCategory.feeding).pillBackground);
     expect(chip('all').color, AppColors.white);
   });
 

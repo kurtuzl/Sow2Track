@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Check, ChevronDown, RotateCcw, User } from 'lucide-react'
+import { ArrowRight, Check, RotateCcw, User } from 'lucide-react'
 import { toast } from 'sonner'
 import { useLanguage } from '../../hooks/useLanguage'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
@@ -16,37 +16,33 @@ const GROUP_LABEL: Record<CareGroup, TranslationKey> = {
   piglets: 'vaxPigletViewLabel',
 }
 
+/** How many rows show before "Show all". */
+const PREVIEW = 3
+
 interface Props {
   sowId: string
-  /** 'gestation' → Before Farrowing Care; 'lactating' → After Farrowing Care. */
+  /** 'gestation' → Before farrowing care; 'lactating' → After farrowing care. */
   stage: 'gestation' | 'lactating'
-  /** "Day 80 of 114 · Due Dec 25" / "Day 20 of 37 · Weaning Oct 28". */
-  stageLine: string
   items: CareItem[]
   onRecordChanged: (record: VaccinationRecord) => void
 }
 
-/** Sow Details: what this sow needs in her current stage — a checklist (not
- *  the wide timeline), with Mark done / Undo. Planning stays on the Health
- *  page ("Open in Health"). */
-export function StageCareCard({ sowId, stage, stageLine, items, onRecordChanged }: Props) {
+/** Sow Details: what this sow needs in her current stage — the next few
+ *  first, "Show all" for the rest, with Mark done / Undo. Planning stays on
+ *  Vaccination & Care. */
+export function StageCareCard({ sowId, stage, items, onRecordChanged }: Props) {
   const { t } = useLanguage()
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [showAll, setShowAll] = useState(false)
   const counts = careCountsOf(items)
   const groups: CareGroup[] = stage === 'gestation' ? ['before'] : ['after', 'piglets']
-  // Foldable: the whole card, and each group. A group with nothing left to do
-  // starts folded.
-  const [open, setOpen] = useState(true)
-  const [folded, setFolded] = useState<Set<CareGroup>>(
-    () => new Set(groups.filter((g) => !items.some((i) => i.group === g && i.status.kind !== 'done' && i.status.kind !== 'missed'))),
-  )
-  const toggleGroup = (group: CareGroup) =>
-    setFolded((prev) => {
-      const next = new Set(prev)
-      if (next.has(group)) next.delete(group)
-      else next.add(group)
-      return next
-    })
+  // What's next first (by date), then what's done or missed.
+  const open = items
+    .filter((i) => !i.record.completed && i.status.kind !== 'missed')
+    .sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999'))
+  const ordered = [...open, ...items.filter((i) => !open.includes(i))]
+  const preview = ordered.slice(0, PREVIEW)
+  const hidden = ordered.slice(PREVIEW)
 
   async function run(record: VaccinationRecord, done: boolean) {
     setBusyId(record.id)
@@ -61,47 +57,37 @@ export function StageCareCard({ sowId, stage, stageLine, items, onRecordChanged 
     }
   }
 
+  const row = (item: CareItem) => (
+    <CareRow key={item.record.id} item={item} busy={busyId === item.record.id} onRun={run} />
+  )
+
   return (
-    <div data-testid="stage-care-card" className="rounded-2xl border border-neutral-100 bg-white p-4 shadow-sm">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <button
-          type="button"
-          data-testid="care-card-toggle"
-          aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
-          className="flex min-w-0 flex-1 items-start gap-2 text-left"
-        >
-          <ChevronDown
-            className={`mt-0.5 size-4 flex-shrink-0 text-neutral-400 transition-transform ${open ? '' : '-rotate-90'}`}
-          />
-          <span className="min-w-0">
-            <span className="block font-semibold text-neutral-900">
-              {t(stage === 'gestation' ? 'careBeforeTitle' : 'careAfterTitle')}
+    <div data-testid="stage-care-card" className="rounded-[18px] border border-neutral-200/80 bg-white px-[22px] py-5">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-base font-semibold text-neutral-900">
+          {t(stage === 'gestation' ? 'careTitleBefore' : 'careTitleAfter')}
+          {items.length > 0 && (
+            <span data-testid="care-summary" className="font-medium text-neutral-600">
+              {' · '}
+              {t('careDoneCount', { done: counts.done, total: counts.total })}
+              {counts.overdue > 0 && (
+                <span className="font-semibold text-red-600"> · {t('careOverdueCount', { n: counts.overdue })}</span>
+              )}
             </span>
-            <span className="block text-xs text-neutral-500">{stageLine}</span>
-          </span>
-        </button>
+          )}
+        </h2>
         <Link
           to="/care"
           state={{ vaxSowId: sowId }}
-          className="flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:text-emerald-800"
+          className="flex items-center gap-1 text-[13px] font-semibold text-emerald-700 hover:text-emerald-800"
         >
           {t('careOpenInHealth')}
           <ArrowRight className="size-3.5" />
         </Link>
       </div>
 
-      {!open ? (
-        items.length > 0 && (
-          <p data-testid="care-summary" className="mt-2 pl-6 text-sm text-neutral-600">
-            {t('careDoneCount', { done: counts.done, total: counts.total })}
-            {counts.overdue > 0 && (
-              <span className="ml-2 font-semibold text-red-600">· {t('careOverdueCount', { n: counts.overdue })}</span>
-            )}
-          </p>
-        )
-      ) : items.length === 0 ? (
-        <div className="mt-3 rounded-xl bg-neutral-50 px-4 py-6 text-center">
+      {items.length === 0 ? (
+        <div className="rounded-xl bg-neutral-50 px-4 py-6 text-center">
           <p className="text-sm text-neutral-500">{t('careNothingPlanned')}</p>
           <Link
             to="/care"
@@ -111,50 +97,45 @@ export function StageCareCard({ sowId, stage, stageLine, items, onRecordChanged 
             {t('carePlanInHealth')}
           </Link>
         </div>
+      ) : showAll ? (
+        <div className="space-y-4">
+          {groups.map((group) => {
+            const rows = items.filter((i) => i.group === group)
+            if (rows.length === 0) return null
+            const groupCounts = careCountsOf(rows)
+            return (
+              <div key={group}>
+                {groups.length > 1 && (
+                  <p data-testid={`care-group-${group}`} className="mb-1 text-xs font-bold uppercase tracking-wider text-neutral-500">
+                    {t(GROUP_LABEL[group])} · {t('careDoneCount', { done: groupCounts.done, total: groupCounts.total })}
+                  </p>
+                )}
+                <ul>{rows.map(row)}</ul>
+              </div>
+            )
+          })}
+          <button
+            type="button"
+            data-testid="care-show-all"
+            onClick={() => setShowAll(false)}
+            className="block w-full rounded-xl border border-dashed border-neutral-300 bg-white p-2.5 text-[13px] font-semibold text-neutral-700 hover:bg-neutral-50"
+          >
+            {t('careShowLess')}
+          </button>
+        </div>
       ) : (
         <>
-          <p data-testid="care-summary" className="mb-3 mt-3 text-sm text-neutral-600">
-            {t('careDoneCount', { done: counts.done, total: counts.total })}
-            {counts.overdue > 0 && (
-              <span className="ml-2 font-semibold text-red-600">· {t('careOverdueCount', { n: counts.overdue })}</span>
-            )}
-          </p>
-          <div className="space-y-4">
-            {groups.map((group) => {
-              const rows = items.filter((i) => i.group === group)
-              if (rows.length === 0) return null
-              const groupCounts = careCountsOf(rows)
-              const isFolded = folded.has(group)
-              return (
-                <div key={group}>
-                  <button
-                    type="button"
-                    data-testid={`care-group-${group}`}
-                    aria-expanded={!isFolded}
-                    onClick={() => toggleGroup(group)}
-                    className="mb-1.5 flex w-full items-center gap-1.5 text-left"
-                  >
-                    <ChevronDown
-                      className={`size-3.5 text-neutral-400 transition-transform ${isFolded ? '-rotate-90' : ''}`}
-                    />
-                    <span className="text-xs font-bold uppercase tracking-wider text-neutral-400">
-                      {t(GROUP_LABEL[group])}
-                    </span>
-                    <span className="text-xs text-neutral-400">
-                      · {t('careDoneCount', { done: groupCounts.done, total: groupCounts.total })}
-                    </span>
-                  </button>
-                  {!isFolded && (
-                    <ul className="divide-y divide-neutral-100 rounded-xl border border-neutral-100">
-                      {rows.map((item) => (
-                        <CareRow key={item.record.id} item={item} busy={busyId === item.record.id} onRun={run} />
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )
-            })}
-          </div>
+          <ul>{preview.map(row)}</ul>
+          {hidden.length > 0 && (
+            <button
+              type="button"
+              data-testid="care-show-all"
+              onClick={() => setShowAll(true)}
+              className="mt-2 block w-full rounded-xl border border-dashed border-neutral-300 bg-white p-2.5 text-[13px] font-semibold text-neutral-700 hover:bg-neutral-50"
+            >
+              {t('careShowAll', { n: items.length })} · {hidden.map((i) => i.record.name).join(', ')}
+            </button>
+          )}
         </>
       )}
     </div>
@@ -175,10 +156,15 @@ function CareRow({
   const Icon = CATEGORY_STYLES[record.category].Icon
   const canMarkDone = !record.completed && status.blockedReason === null && status.kind !== 'missed'
   return (
-    <li data-testid={`care-row-${record.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
-      <Icon className="size-4 flex-shrink-0 text-neutral-400" />
+    <li
+      data-testid={`care-row-${record.id}`}
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-neutral-100 px-1 py-3 first:border-t-0"
+    >
+      <span className="flex size-8 flex-shrink-0 items-center justify-center rounded-[10px] bg-emerald-50 text-emerald-700">
+        <Icon className="size-4" />
+      </span>
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-neutral-900">{record.name}</p>
+        <p className="truncate text-sm font-semibold text-neutral-900">{record.name}</p>
         <p className="truncate text-xs text-neutral-500">
           {[item.timingLabel, item.date ? formatDate(item.date) : null].filter(Boolean).join(' · ')}
           {record.task?.assigneeName && !record.completed && (
@@ -192,7 +178,7 @@ function CareRow({
       </div>
       <span
         data-testid="care-status"
-        className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${CARE_STATUS_TONE[status.kind]}`}
+        className={`whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${CARE_STATUS_TONE[status.kind]}`}
       >
         {t(status.label.key, status.label.values)}
       </span>

@@ -80,21 +80,39 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+// Archive sits in the header's ⋮; a cycle's Edit farrowing / Delete cycle in
+// its own ⋮ (older cycles fold to one line: tap to open).
+const openArchive = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: en.moreActions }))
+  fireEvent.click(screen.getByTestId('archive-sow-menu-item'))
+}
+const openCycleMenu = async (id: string) => {
+  const line = screen.queryByTestId(`cycle-line-${id}`)
+  if (line) fireEvent.click(line)
+  fireEvent.click(await screen.findByTestId(`cycle-menu-${id}`))
+}
+
 describe('Sow details — correcting a farrowing record', () => {
-  it('a quiet "Edit farrowing" on every farrowed cycle; Remove sits inside the form, latest cycle only', async () => {
+  it('"Edit farrowing" in every farrowed cycle ⋮ menu; Remove sits inside the form, latest cycle only', async () => {
     vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
       farrowed('old', '2025-01-01', '2025-04-25'),
       farrowed('new', '2026-05-01', '2026-08-23'),
     ])
     renderPage()
-    expect((await screen.findByTestId('edit-farrowing-new')).textContent).toContain(en.editFarrowingShort)
+    // Her latest cycle open, the older one a single line.
+    expect(await screen.findByTestId('cycle-line-old')).toBeTruthy()
+    await openCycleMenu('new')
+    expect(screen.getByTestId('edit-farrowing-new').textContent).toContain(en.editFarrowingShort)
     // No loud buttons in her history.
     expect(screen.queryByText(en.removeFarrowingRecord)).toBeNull()
+    fireEvent.click(screen.getByTestId('cycle-menu-new'))
 
+    await openCycleMenu('old')
     fireEvent.click(screen.getByTestId('edit-farrowing-old'))
     expect(screen.queryByTestId('remove-farrowing-link')).toBeNull() // bred again since
     fireEvent.click(screen.getByRole('button', { name: /close/i }))
 
+    await openCycleMenu('new')
     fireEvent.click(screen.getByTestId('edit-farrowing-new'))
     expect(screen.getByTestId('remove-farrowing-link').textContent).toBe(en.fixFarrowingLink)
   })
@@ -103,7 +121,8 @@ describe('Sow details — correcting a farrowing record', () => {
     vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([farrowed('new', '2026-05-01', '2026-08-23')])
     vi.mocked(breedingsApi.breedingApi.deleteFarrowing).mockResolvedValue(farrowed('new', '2026-05-01', '2026-08-23'))
     renderPage()
-    fireEvent.click(await screen.findByTestId('edit-farrowing-new'))
+    await openCycleMenu('new')
+    fireEvent.click(screen.getByTestId('edit-farrowing-new'))
     fireEvent.click(screen.getByTestId('remove-farrowing-link'))
     const dialog = screen.getByTestId('remove-farrowing-confirm')
     // Bred May 1: far past Day 125 — she can't still be pregnant, so the choice isn't shown.
@@ -127,7 +146,7 @@ describe('Sow details — archiving a pregnant sow', () => {
   it('pregnant: Archive warns that it ends her pregnancy', async () => {
     vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([active('confirmed')])
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: en.archive }))
+    await openArchive()
     expect(screen.getByTestId('archive-pregnant-warning').textContent).toMatch(/^BELLA is pregnant \(Day \d+\)\. Archiving ends this pregnancy/)
   })
 
@@ -135,7 +154,7 @@ describe('Sow details — archiving a pregnant sow', () => {
     vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([])
     vi.mocked(sowsApi.sowApi.update).mockResolvedValue({ ...SOW, archived: true, archiveReason: 'sold' } as Sow)
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: en.archive }))
+    await openArchive()
     expect(screen.getByText(en.archiveWhyTitle)).toBeTruthy()
     const archive = screen.getByTestId('archive-confirm') as HTMLButtonElement
     expect(archive.disabled).toBe(true)
@@ -151,7 +170,7 @@ describe('Sow details — archiving a pregnant sow', () => {
   it('waiting for her check: says it ends the breeding; not bred: no warning', async () => {
     vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([active('pending')])
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: en.archive }))
+    await openArchive()
     expect(screen.getByTestId('archive-pregnant-warning').textContent).toBe(
       formatTranslation(en.archivePendingWarning, { sow: 'BELLA' }),
     )
@@ -159,7 +178,7 @@ describe('Sow details — archiving a pregnant sow', () => {
 
     vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([])
     renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: en.archive }))
+    await openArchive()
     expect(screen.queryByTestId('archive-pregnant-warning')).toBeNull()
   })
 })
@@ -244,7 +263,7 @@ describe('Sow details — ⋮ → Delete Sow', () => {
   })
 })
 
-describe('Sow details — Delete cycle (visible on every cycle card)', () => {
+describe('Sow details — Delete cycle (in every cycle ⋮ menu)', () => {
   it('shows what the cycle holds; needs the code; deletes it with its records', async () => {
     vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([
       farrowed('old', '2025-01-01', '2025-04-25'),
@@ -252,9 +271,11 @@ describe('Sow details — Delete cycle (visible on every cycle card)', () => {
     ])
     vi.mocked(breedingsApi.breedingApi.remove).mockReset().mockResolvedValue(undefined)
     renderPage()
-    expect(await screen.findByTestId('delete-cycle-old')).toBeTruthy()
+    await openCycleMenu('new')
     expect(screen.getByTestId('delete-cycle-new').textContent).toContain(en.deleteCycleButton)
+    fireEvent.click(screen.getByTestId('cycle-menu-new'))
 
+    await openCycleMenu('old')
     fireEvent.click(screen.getByTestId('delete-cycle-old'))
     const dialog = screen.getByTestId('delete-with-code')
     expect(within(dialog).getByText(formatTranslation(en.deleteCycleTitle, { n: 1 }))).toBeTruthy()

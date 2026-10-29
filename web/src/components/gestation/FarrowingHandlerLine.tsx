@@ -1,11 +1,11 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { useLanguage } from '../../hooks/useLanguage'
 import { breedingApi } from '../../lib/api/breedings'
 import { Modal, ModalFooter } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { WhoPicker } from '../tasks/WhoPicker'
-import { WhoBox } from '../ui/WhoBox'
+import { WhoBox, type WhoView } from '../ui/WhoBox'
 import type { Breeding, Caretaker } from '../../lib/types'
 
 interface FarrowingSwitchProps {
@@ -16,6 +16,9 @@ interface FarrowingSwitchProps {
   /** Kept for callers. */
   breedings?: Breeding[]
   onChanged: () => void
+  /** A different look for who farrows her (the Sow page's Now card); the
+   *  pick window and saving stay the same. */
+  renderWho?: (who: WhoView) => ReactNode
 }
 
 /** "Who will farrow her?" — You (default), unless you give it to a caretaker
@@ -23,7 +26,7 @@ interface FarrowingSwitchProps {
  *  can record it. One button ("Give to caretaker ›" / "Change ›") opens the
  *  same "Who will do it?" window as everywhere else; picking Me takes it
  *  back. With no caretakers it's just yours. */
-export function FarrowingSwitch({ breeding, caretakers, onChanged }: FarrowingSwitchProps) {
+export function FarrowingSwitch({ breeding, caretakers, onChanged, renderWho }: FarrowingSwitchProps) {
   const { t } = useLanguage()
   const [open, setOpen] = useState(false)
   const [who, setWho] = useState('')
@@ -65,6 +68,16 @@ export function FarrowingSwitch({ breeding, caretakers, onChanged }: FarrowingSw
     // Green "Give to caretaker" (something to do); calm grey "Change" once
     // given — like the heat check and Next check.
     <div>
+      {renderWho ? (
+        renderWho({
+          name: farrower ? farrower.name : t('heatWhoNobody'),
+          given: Boolean(farrower),
+          action:
+            farrower || active.length > 0
+              ? { label: farrower ? t('changeLink') : t('heatWhoChoose'), onClick: start, testId: `farrowing-switch-${breeding.id}` }
+              : null,
+        })
+      ) : (
       <WhoBox
         compact
         testId={`farrowing-who-${breeding.id}`}
@@ -94,6 +107,7 @@ export function FarrowingSwitch({ breeding, caretakers, onChanged }: FarrowingSw
             : null
         }
       />
+      )}
 
       {open && (
         <Modal open onClose={() => setOpen(false)} title={t('farrowingWhoTitle')} description={breeding.sowNumber}>

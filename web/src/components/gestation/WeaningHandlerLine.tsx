@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { taskApi } from '../../lib/api/tasks'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -6,7 +6,7 @@ import { VACCINATION_CATEGORY, VACCINATION_RECORD_ACTION } from '../../lib/vacci
 import type { Breeding, Caretaker, VaccinationRecord } from '../../lib/types'
 import { Button } from '../ui/Button'
 import { Modal, ModalFooter } from '../ui/Modal'
-import { WhoBox } from '../ui/WhoBox'
+import { WhoBox, type WhoView } from '../ui/WhoBox'
 import { WhoPicker } from '../tasks/WhoPicker'
 
 interface Props {
@@ -17,6 +17,8 @@ interface Props {
   caretakers: Caretaker[]
   /** The plan's task changed: reload the plans. */
   onChanged: () => void
+  /** A different look for who weans her (the Sow page's Now card). */
+  renderWho?: (who: WhoView) => ReactNode
 }
 
 /** "Who will wean her?" — You (default), unless you give her Weaning to a
@@ -24,7 +26,7 @@ interface Props {
  *  its reminder and can record the weaning. The same line and window as
  *  "Farrows her"; underneath it's the Weaning plan's task, the same as
  *  "Assign to caretaker" in Vaccination & Care (either shows in the other). */
-export function WeaningHandlerLine({ breeding, sowTag, plan, caretakers, onChanged }: Props) {
+export function WeaningHandlerLine({ breeding, sowTag, plan, caretakers, onChanged, renderWho }: Props) {
   const { t } = useLanguage()
   const [open, setOpen] = useState(false)
   const [who, setWho] = useState('')
@@ -79,6 +81,16 @@ export function WeaningHandlerLine({ breeding, sowTag, plan, caretakers, onChang
 
   return (
     <div data-testid={`weaning-handler-${breeding.id}`}>
+      {renderWho ? (
+        renderWho({
+          name: weanerName ?? t('heatWhoNobody'),
+          given: Boolean(task),
+          action:
+            task || active.length > 0
+              ? { label: task ? t('changeLink') : t('heatWhoChoose'), onClick: start, testId: `weaning-switch-${breeding.id}` }
+              : null,
+        })
+      ) : (
       <WhoBox
         compact
         testId={`weaning-who-${breeding.id}`}
@@ -97,6 +109,7 @@ export function WeaningHandlerLine({ breeding, sowTag, plan, caretakers, onChang
             : null
         }
       />
+      )}
 
       {open && (
         <Modal open onClose={() => setOpen(false)} title={t('weaningWhoTitle')} description={sowTag}>

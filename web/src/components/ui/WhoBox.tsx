@@ -135,3 +135,11 @@ export function WhoBox({ testId, title, value, valueTestId, given, late, muted, 
     </div>
   )
 }
+
+/** Who has a job, for a page that draws it its own way (the Sow page's Now
+ *  card): the name, whether it was given to a caretaker, and the button. */
+export interface WhoView {
+  name: string
+  given: boolean
+  action: { label: string; onClick: () => void; testId?: string } | null
+}

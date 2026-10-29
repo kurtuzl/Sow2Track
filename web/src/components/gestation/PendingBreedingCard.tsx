@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   Calendar,
   CheckCircle2,
@@ -7,28 +7,24 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react'
-import { DateField } from '../ui/DateField'
-import { ConfirmDialog } from '../ui/ConfirmDialog'
-import { Modal } from '../ui/Modal'
-import { BreedingButtons, BreedingDateNote, BreedingInfoLine, RebreedHeatBox } from './BreedingFormParts'
+import { ConfirmPregnantDialog, NotPregnantDialog } from './PregnancyDecisionDialogs'
+import { RebreedHeatBox } from './BreedingFormParts'
 import { formatDisplayDate, formatReadableDate, getTodayString } from '../../lib/dates'
 import {
   daysBetweenDates,
-  RETURN_TO_HEAT_MAX_DAYS,
-  RETURN_TO_HEAT_MIN_DAYS,
   returnToHeatStatus,
 } from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding } from '../../lib/types'
 import type { NotPregnantReason, RebreedInput } from '../../lib/api/breedings'
 import { PregnancyCheckPanel } from './PregnancyCheckPanel'
+import { RebreedModal } from './RebreedModal'
 import { SowDiedLink } from './SowDiedLink'
 import { LOST_REASON_KEYS, confirmFromDate } from '../../lib/gestation'
 import { addDaysToDate } from '../../lib/vaccinationTimeline'
 import {
   attemptChecks,
   checkStatusOf,
-  checksDisagree,
   heatRecorded,
   type OpenHeatTask,
   type PregnancyCheck,
@@ -115,7 +111,6 @@ export function PendingBreedingCard({
   // A lost pregnancy: rebreeding guidance counts from when it was lost.
   const lost = isUnsuccessful && lastAttempt?.lostDate ? lastAttempt : null
   const failedAttemptDate = lost?.lostDate ?? lastAttempt?.date ?? breeding.breedingDate
-  const boarSelectId = useId()
 
   const [rebreeding, setRebreeding] = useState(isUnsuccessful && openRebreed)
   useEffect(() => {
@@ -126,7 +121,6 @@ export function PendingBreedingCard({
   // "Are you sure?" before Confirm Pregnant / Not pregnant.
   const [confirming, setConfirming] = useState(false)
   const [markingNotPregnant, setMarkingNotPregnant] = useState(false)
-  const [notPregnantReason, setNotPregnantReason] = useState<NotPregnantReason>('heat-seen')
   // Guided pregnancy check (pending only): the suggested decision, and whether
   // any check was recorded for this attempt (Confirm asks first when not).
   const showChecks = !isUnsuccessful && !breedingInFuture && Boolean(onRecordCheck)
@@ -137,34 +131,13 @@ export function PendingBreedingCard({
   const heatSeen = heatRecorded(thisAttempt)
   const notPregnantTooEarly = confirmTooEarly && !heatSeen
 
-  // Heat was seen (the app says not pregnant): Confirm warns, in red.
-  const heatSeenCheck =
-    checkStatus?.phase === 'heat-seen'
-      ? ([...thisAttempt].reverse().find((c) => c.result === 'heat' || c.result === 'not-pregnant') ?? null)
-      : null
-  // Confirm: always one short question — what happens, and how sure.
-  const confirmNote = !showChecks
-    ? null
-    : thisAttempt.length === 0
-      ? t('confirmWithoutCheckBody', { sow: breeding.sowNumber })
-      : checksDisagree(thisAttempt)
-        ? t('heatMeaningDisagree')
-        : checkStatus && ['waiting-second', 'second-due', 'second-missed'].includes(checkStatus.phase)
-          ? t('confirmAfterFirstNote', {
-              date: formatReadableDate(checkStatus.windows.second.from, language).replace(/,? \d{4}$/, ''),
-            })
-          : null
-
   function handleConfirmClick() {
     setConfirming(true)
   }
 
   function handleNotPregnantClick() {
-    setNotPregnantReason(heatSeen ? 'heat-seen' : 'other')
     setMarkingNotPregnant(true)
   }
-  const [rebreedDate, setRebreedDate] = useState(getTodayString())
-  const [rebreedBoar, setRebreedBoar] = useState('')
 
   // Return-to-heat guidance (informational only — never blocks the date).
   // Two different values: days elapsed since the failed attempt as of TODAY
@@ -174,10 +147,6 @@ export function PendingBreedingCard({
   // noticed — no "too early" from then; her next heat is ~3 weeks later.
   const seenInHeat = lost?.lostReason === 'returned-to-heat'
   const nextHeat = addDaysToDate(failedAttemptDate, 21)
-  const rebreedGap = rebreedDate ? daysBetweenDates(failedAttemptDate, rebreedDate) : null
-  const earlyRebreed = !seenInHeat && rebreedGap !== null && rebreedGap >= 0 && rebreedGap < RETURN_TO_HEAT_MIN_DAYS
-  const inHeatDays =
-    !seenInHeat && rebreedGap !== null && rebreedGap >= RETURN_TO_HEAT_MIN_DAYS && rebreedGap <= RETURN_TO_HEAT_MAX_DAYS
   const heatDaysToGo = daysBetweenDates(today, heat.windowStart)
   /** "Nov 13" — a date without its year. */
   const shortDate = (iso: string) => formatReadableDate(iso, language).replace(/,? \d{4}$/, '')
@@ -187,13 +156,6 @@ export function PendingBreedingCard({
     availableBoars.find((b) => b.id === breeding.boarId)?.boarNumber ??
     breeding.boarId
 
-  function submitRebreed() {
-    if (!rebreedDate) return
-    onRebreed({ breedingDate: rebreedDate, boarId: rebreedBoar || undefined })
-    setRebreeding(false)
-    setRebreedDate(getTodayString())
-    setRebreedBoar('')
-  }
 
   return (
     <>
@@ -448,153 +410,42 @@ export function PendingBreedingCard({
         </div>
         </div>
       </div>
-        {/* Confirm: what happens next, and how sure the checks are. */}
+        {/* Confirm / Not pregnant: asked first (shared with her Sow page). */}
         {confirming && (
-          <ConfirmDialog
-            icon={CheckCircle2}
-            tone="emerald"
-            testId="confirm-pregnant-dialog"
-            confirmTestId="confirm-pregnant-yes"
-            title={t('confirmDialogTitle', { sow: breeding.sowNumber })}
-            message={t('confirmDialogBody', {
-              date: formatReadableDate(breeding.expectedFarrowingDate, language),
-            })}
-            confirmLabel={t('confirmPregnant')}
-            cancelLabel={t('cancel')}
+          <ConfirmPregnantDialog
+            breeding={breeding}
+            checks={checks}
+            withChecks={showChecks}
             onConfirm={() => {
               setConfirming(false)
               onConfirm()
             }}
             onCancel={() => setConfirming(false)}
-          >
-            {heatSeenCheck && (
-              <p data-testid="confirm-heat-seen" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-left text-xs text-red-800">
-                {t('confirmHeatSeenWarning', {
-                  date: formatReadableDate(heatSeenCheck.checkDate, language).replace(/,? \d{4}$/, ''),
-                  name: heatSeenCheck.checkedByName,
-                })}
-              </p>
-            )}
-            {confirmNote && (
-              <p data-testid="confirm-without-check" className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-left text-xs text-amber-800">
-                {confirmNote}
-              </p>
-            )}
-          </ConfirmDialog>
+          />
         )}
-        {/* Not pregnant: asked first, with why. */}
         {markingNotPregnant && (
-          <ConfirmDialog
-            icon={XCircle}
-            tone="red"
-            testId="not-pregnant-dialog"
-            confirmTestId="not-pregnant-yes"
-            title={t('notPregnantTitle', { sow: breeding.sowNumber })}
-            message={t('notPregnantBody')}
-            confirmLabel={t('notPregnantButton')}
-            cancelLabel={t('cancel')}
-            onConfirm={() => {
+          <NotPregnantDialog
+            breeding={breeding}
+            checks={checks}
+            onConfirm={(reason) => {
               setMarkingNotPregnant(false)
-              onUnsuccessful(notPregnantReason)
+              onUnsuccessful(reason)
             }}
             onCancel={() => setMarkingNotPregnant(false)}
-          >
-            <fieldset className="mt-3 text-left">
-              <legend className="mb-1.5 text-xs font-semibold text-neutral-700">{t('notPregnantWhy')}</legend>
-              <div className="flex flex-wrap gap-2">
-                {(
-                  [
-                    ['heat-seen', 'notPregnantReasonHeat'],
-                    ['other', 'notPregnantReasonOther'],
-                  ] as const
-                ).map(([value, key]) => (
-                  <label
-                    key={value}
-                    className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm ${
-                      notPregnantReason === value ? 'border-red-300 bg-red-50 text-red-800' : 'border-neutral-200 text-neutral-700'
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name={`not-pregnant-${breeding.id}`}
-                      checked={notPregnantReason === value}
-                      onChange={() => setNotPregnantReason(value)}
-                      className="size-4 text-red-600 focus:ring-red-500"
-                    />
-                    {t(key)}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          </ConfirmDialog>
+          />
         )}
         {/* Rebreed form — in a modal, so the card (and the grid) never resizes. */}
-        <Modal
+        <RebreedModal
+          breeding={breeding}
+          availableBoars={availableBoars}
           open={isUnsuccessful && rebreeding}
+          busy={busy}
           onClose={() => setRebreeding(false)}
-          title={t('rebreedTitle', { sow: breeding.sowNumber })}
-          description={breeding.breed || undefined}
-        >
-          <div className="space-y-4 p-6">
-            {/* Her heat days — guidance only, it never blocks the date. */}
-            <BreedingInfoLine
-              testId="rebreed-heat-info"
-              text={
-                seenInHeat
-                  ? t('rebreedSeenInHeat', { date: shortDate(failedAttemptDate), next: shortDate(nextHeat) })
-                  : `${t(lost ? 'rebreedLostOn' : 'rebreedLastBredOn', { date: shortDate(failedAttemptDate) })} ${t('rebreedHeatLine', { from: shortDate(heat.windowStart), to: shortDate(heat.windowEnd) })}`
-              }
-            />
-            <div>
-              <DateField
-                label={t('bredAgainOn')}
-                required
-                value={rebreedDate}
-                onChange={setRebreedDate}
-                minDate={failedAttemptDate}
-                maxDate={today}
-              />
-              {earlyRebreed ? (
-                <BreedingDateNote
-                  testId="rebreed-gap"
-                  tone="warn"
-                  text={t('rebreedEarlyNote', { from: shortDate(heat.windowStart) })}
-                />
-              ) : inHeatDays ? (
-                <BreedingDateNote testId="rebreed-gap" tone="ok" text={t('rebreedInHeatDays')} />
-              ) : seenInHeat && rebreedDate === failedAttemptDate ? (
-                <BreedingDateNote testId="rebreed-gap" tone="ok" text={t('rebreedSeenThatDay')} />
-              ) : null}
-            </div>
-            <div>
-              <label htmlFor={boarSelectId} className="mb-1.5 block text-sm font-medium text-neutral-700">
-                {t('boar')}
-              </label>
-              <select
-                id={boarSelectId}
-                value={rebreedBoar}
-                onChange={(e) => setRebreedBoar(e.target.value)}
-                className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              >
-                <option value="">
-                  {breeding.boarId ? t('sameAsBeforeWithBoar', { name: currentBoarLabel }) : t('sameAsBefore')}
-                </option>
-                {availableBoars.map((boar) => (
-                  <option key={boar.id} value={boar.id}>
-                    {boar.boarNumber} — {boar.breed || t('unknownBreed')}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <BreedingButtons
-              cancelLabel={t('cancel')}
-              saveLabel={t('saveBreeding')}
-              onCancel={() => setRebreeding(false)}
-              onSave={submitRebreed}
-              disabled={busy}
-            />
-          </div>
-        </Modal>
+          onRebreed={(input) => {
+            onRebreed(input)
+            setRebreeding(false)
+          }}
+        />
     </>
   )
 }

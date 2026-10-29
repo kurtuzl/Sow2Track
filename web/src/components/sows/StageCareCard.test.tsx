@@ -122,15 +122,16 @@ describe('careSummary', () => {
 describe('StageCareCard — After Farrowing', () => {
   const items = careItemsOf(RECORDS, FARROWED, TODAY).filter((i) => i.group !== 'before')
 
-  it('lists Sow and Piglets care with status; Mark done marks the plan done', async () => {
+  it('the next few first; Show all lists Sow and Piglets care; Mark done marks the plan done', async () => {
     const onChanged = vi.fn()
     vi.mocked(vaxApi.vaccinationRecordApi.complete).mockResolvedValue({ ...RECORDS[2], completed: true })
-    wrap(<StageCareCard sowId="s1" stage="lactating" stageLine="Day 20 of 37" items={items} onRecordChanged={onChanged} />)
-    expect(screen.getByText(en.careAfterTitle)).toBeTruthy()
-    expect(screen.getByText(en.careSowGroup)).toBeTruthy()
-    expect(screen.getByText(en.vaxPigletViewLabel)).toBeTruthy()
+    wrap(<StageCareCard sowId="s1" stage="lactating" items={items} onRecordChanged={onChanged} />)
+    expect(screen.getByText(en.careTitleAfter)).toBeTruthy()
     expect(screen.getByTestId('care-summary').textContent).toContain(t('careDoneCount', { done: 1, total: 3 }))
     expect(screen.getByTestId('care-summary').textContent).toContain(t('careOverdueCount', { n: 1 }))
+
+    // Only 3: all shown, no "Show all".
+    expect(screen.queryByTestId('care-show-all')).toBeNull()
 
     const row = screen.getByTestId('care-row-af2')
     fireEvent.click(within(row).getByRole('button', { name: en.markDone }))
@@ -140,27 +141,22 @@ describe('StageCareCard — After Farrowing', () => {
     expect(within(screen.getByTestId('care-row-af1')).getByRole('button', { name: en.undoCompletion })).toBeTruthy()
   })
 
-  it('folds: the whole card, and each group; a group with nothing left starts folded', () => {
-    const allDone = [
-      ...items.filter((i) => i.group === 'piglets'),
-      ...careItemsOf([RECORDS[1]], FARROWED, TODAY),
-    ]
-    wrap(<StageCareCard sowId="s1" stage="lactating" stageLine="" items={allDone} onRecordChanged={vi.fn()} />)
-    // Sow: only done items → folded; Piglets: open.
-    expect(screen.getByTestId('care-group-after').getAttribute('aria-expanded')).toBe('false')
-    expect(screen.queryByTestId('care-row-af1')).toBeNull()
-    expect(screen.getByTestId('care-row-pig')).toBeTruthy()
-    fireEvent.click(screen.getByTestId('care-group-after'))
-    expect(screen.getByTestId('care-row-af1')).toBeTruthy()
-    fireEvent.click(screen.getByTestId('care-group-piglets'))
-    expect(screen.queryByTestId('care-row-pig')).toBeNull()
-
-    // Card folded: only the summary stays.
-    fireEvent.click(screen.getByTestId('care-card-toggle'))
-    expect(screen.queryByTestId('care-group-after')).toBeNull()
-    expect(screen.getByTestId('care-summary').textContent).toContain(t('careDoneCount', { done: 1, total: 2 }))
-    fireEvent.click(screen.getByTestId('care-card-toggle'))
-    expect(screen.getByTestId('care-group-after')).toBeTruthy()
+  it('shows the next 3 (what is still to do first); Show all opens the rest, Show less folds it', () => {
+    const many = careItemsOf(
+      [1, 2, 3, 4, 5].map((n) => rec({ id: `n${n}`, name: `Plan ${n}`, timingKey: '2w-af', scheduledDate: addDaysToDate(TODAY, n) })),
+      FARROWED,
+      TODAY,
+    )
+    wrap(<StageCareCard sowId="s1" stage="lactating" items={many} onRecordChanged={vi.fn()} />)
+    expect(screen.getByTestId('care-row-n1')).toBeTruthy()
+    expect(screen.getByTestId('care-row-n3')).toBeTruthy()
+    expect(screen.queryByTestId('care-row-n4')).toBeNull()
+    expect(screen.getByTestId('care-show-all').textContent).toContain(t('careShowAll', { n: 5 }))
+    expect(screen.getByTestId('care-show-all').textContent).toContain('Plan 4, Plan 5')
+    fireEvent.click(screen.getByTestId('care-show-all'))
+    expect(screen.getByTestId('care-row-n5')).toBeTruthy()
+    fireEvent.click(screen.getByTestId('care-show-all'))
+    expect(screen.queryByTestId('care-row-n5')).toBeNull()
   })
 
   it('says who planned each item: you, or which caretaker', () => {
@@ -170,13 +166,13 @@ describe('StageCareCard — After Farrowing', () => {
       FARROWED,
       TODAY,
     )
-    wrap(<StageCareCard sowId="s1" stage="lactating" stageLine="" items={[...mine, ...theirs]} onRecordChanged={vi.fn()} />)
+    wrap(<StageCareCard sowId="s1" stage="lactating" items={[...mine, ...theirs]} onRecordChanged={vi.fn()} />)
     expect(screen.getByTestId('care-row-o1').textContent).toContain(en.careAddedByYou)
     expect(screen.getByTestId('care-row-c1').textContent).toContain(t('careAddedBy', { name: 'Kurtaker' }))
   })
 
   it('nothing planned: says so and links to the Health page', () => {
-    wrap(<StageCareCard sowId="s1" stage="gestation" stageLine="" items={[]} onRecordChanged={vi.fn()} />)
+    wrap(<StageCareCard sowId="s1" stage="gestation" items={[]} onRecordChanged={vi.fn()} />)
     expect(screen.getByText(en.careNothingPlanned)).toBeTruthy()
     expect(screen.getByText(en.carePlanInHealth)).toBeTruthy()
   })

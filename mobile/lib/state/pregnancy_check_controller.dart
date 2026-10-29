@@ -37,9 +37,16 @@ class PregnancyCheckController extends ChangeNotifier {
 
   List<OpenHeatTask> _openTasks = const [];
 
-  /// Each sow's open Heat Check task (one per sow).
+  /// Each sow's open Heat Check tasks (one per heat check), earliest first.
   List<OpenHeatTask> get openTasks => _openTasks;
 
+  /// All of her open Heat Check tasks (1st / 2nd).
+  List<OpenHeatTask> openTasksFor(String sowId) => [
+    for (final t in _openTasks)
+      if (t.sowId == sowId) t,
+  ];
+
+  /// Her open Heat Check task for the heat check she's on (the earliest).
   OpenHeatTask? openTaskFor(String sowId) {
     for (final t in _openTasks) {
       if (t.sowId == sowId) return t;

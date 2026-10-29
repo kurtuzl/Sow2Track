@@ -1486,7 +1486,16 @@ export function CalendarPage() {
           breeding={assigningHeat}
           sow={sows.find((x) => x.id === assigningHeat.sowId)}
           checks={pregnancyChecks}
-          openTask={null}
+          // Her open Heat Check tasks (one per heat check) — those can't be given again.
+          openTasks={tasks
+            .filter((x) => isHeatCheckTask(x) && !x.completed && x.sowId === assigningHeat.sowId)
+            .map((x) => ({
+              taskId: x.id,
+              sowId: assigningHeat.sowId,
+              assignedTo: x.assignedTo ?? null,
+              assigneeName: caretakers.find((c) => c.id === x.assignedTo)?.name ?? null,
+              dueDate: x.dueDate,
+            }))}
           onClose={() => setAssigningHeat(null)}
           onCreated={() => void loadData()}
         />

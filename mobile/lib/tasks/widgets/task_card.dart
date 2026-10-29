@@ -72,34 +72,40 @@ class TaskCard extends StatelessWidget {
     final showRed = !completed && overdue;
     // A Heat Check task: due any day in its window.
     final win = heatTaskWindowOf(context, task);
+    // Her heat check window isn't open yet: nothing to record — it says
+    // from when (same as Web).
+    final heatNotYet =
+        !completed && win != null && todayString().compareTo(win.from) < 0;
     final dueToday = win != null
         ? !overdue && isTaskDueToday(task, win)
         : !completed && !overdue && task.dueDate == todayString();
 
     // Subtle tints over white — Web's `bg-*-50/30` card backgrounds.
-    Color tint(Color c) => Color.alphaBlend(c.withValues(alpha: 0.3), AppColors.white);
+    Color tint(Color c) =>
+        Color.alphaBlend(c.withValues(alpha: 0.3), AppColors.white);
     final (Color background, Color borderColor) = completed
         ? (tint(AppColors.emerald50), AppColors.emerald100)
         : showRed
-            ? (tint(AppColors.red50), AppColors.red200)
-            : dueToday
-                ? (tint(AppColors.amber50), AppColors.amber200)
-                // Upcoming: plain white, neutral gray border (same as Web).
-                : (AppColors.white, AppColors.neutral200);
+        ? (tint(AppColors.red50), AppColors.red200)
+        : dueToday
+        ? (tint(AppColors.amber50), AppColors.amber200)
+        // Upcoming: plain white, neutral gray border (same as Web).
+        : (AppColors.white, AppColors.neutral200);
 
     final status = completed
         ? CardStatus.completed
         : showRed
-            ? CardStatus.overdue
-            : dueToday
-                ? CardStatus.dueToday
-                : CardStatus.upcoming;
+        ? CardStatus.overdue
+        : dueToday
+        ? CardStatus.dueToday
+        : CardStatus.upcoming;
 
     // Line 1: kind (every card has one), the plan, the sow, who.
     final chips = <Widget>[
       kindChipOf(task),
       // A task for a planned vaccine / medicine / practice.
-      if (task.vaccinationRecord != null) VaxPlanTaskChip(plan: task.vaccinationRecord!),
+      if (task.vaccinationRecord != null)
+        VaxPlanTaskChip(plan: task.vaccinationRecord!),
       if (sow != null) SowTag(label: sow!.tagId),
       if (assignmentSummary != null)
         CardChip(
@@ -119,7 +125,11 @@ class TaskCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: borderColor),
         boxShadow: const [
-          BoxShadow(color: Color(0x0A000000), blurRadius: 3, offset: Offset(0, 1)),
+          BoxShadow(
+            color: Color(0x0A000000),
+            blurRadius: 3,
+            offset: Offset(0, 1),
+          ),
         ],
       ),
       child: Row(
@@ -133,9 +143,7 @@ class TaskCard extends StatelessWidget {
               child: LucideIcon(
                 completed ? Lucide.circleCheck : Lucide.circle,
                 size: 24,
-                color: completed
-                    ? AppColors.emerald600
-                    : AppColors.neutral300,
+                color: completed ? AppColors.emerald600 : AppColors.neutral300,
               ),
             ),
           ),
@@ -163,8 +171,9 @@ class TaskCard extends StatelessWidget {
                           color: completed
                               ? AppColors.neutral500
                               : AppColors.neutral900,
-                          decoration:
-                              completed ? TextDecoration.lineThrough : null,
+                          decoration: completed
+                              ? TextDecoration.lineThrough
+                              : null,
                         ),
                       ),
                     ),
@@ -212,13 +221,23 @@ class TaskCard extends StatelessWidget {
                 Wrap(spacing: 6, runSpacing: 6, children: chips),
                 // Line 2: when — calm grey (the status pill says if it's late).
                 const SizedBox(height: 8),
-                TaskDueLine(task: task, emphasized: false, color: AppColors.neutral500),
+                TaskDueLine(
+                  task: task,
+                  emphasized: false,
+                  color: AppColors.neutral500,
+                ),
                 if (!completed && notNeeded)
                   Padding(
                     key: Key('taskNotNeeded-${task.id}'),
                     padding: const EdgeInsets.only(top: 8),
-                    child: Text(context.t('taskNotNeeded'),
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.neutral500)),
+                    child: Text(
+                      context.t('taskNotNeeded'),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.neutral500,
+                      ),
+                    ),
                   ),
                 if (completed && (task.completionNotes ?? '').trim().isNotEmpty)
                   Container(
@@ -253,6 +272,22 @@ class TaskCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                if (heatNotYet)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      context.t('heatCalRecordFrom', {
+                        'date': context
+                            .fmtDate(win.from)
+                            .replaceFirst(RegExp(r',? \d{4}$'), ''),
+                      }),
+                      key: Key('taskHeatFrom-${task.id}'),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.neutral500,
+                      ),
+                    ),
+                  ),
                 // Footer: the one thing to do — a health check / heat check,
                 // else Mark Done (same as the circle, e.g. a Farm Task).
                 if (!completed)
@@ -265,25 +300,31 @@ class TaskCard extends StatelessWidget {
                             onPressed: busy ? null : onDoAssessment,
                           )
                         : onDoHeatCheck != null
-                            ? FooterButton(
-                                key: Key('taskDoHeatCheck-${task.id}'),
-                                icon: Lucide.clipboardCheck,
-                                label: context.t('doHeatCheckButton'),
-                                onPressed: busy ? null : onDoHeatCheck,
-                              )
-                            : FooterButton(
-                                key: Key('taskMarkDone-${task.id}'),
-                                icon: Lucide.circleCheck,
-                                label: context.t('markDone'),
-                                onPressed: busy ? null : onToggle,
-                              ),
+                        ? FooterButton(
+                            key: Key('taskDoHeatCheck-${task.id}'),
+                            icon: Lucide.clipboardCheck,
+                            label: context.t('doHeatCheckButton'),
+                            onPressed: busy || heatNotYet
+                                ? null
+                                : onDoHeatCheck,
+                          )
+                        : FooterButton(
+                            key: Key('taskMarkDone-${task.id}'),
+                            icon: Lucide.circleCheck,
+                            label: context.t('markDone'),
+                            onPressed: busy ? null : onToggle,
+                          ),
                   ),
                 if (completed && completionSummary.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
                     child: Row(
                       children: [
-                        const LucideIcon(Lucide.user, size: 12, color: AppColors.neutral500),
+                        const LucideIcon(
+                          Lucide.user,
+                          size: 12,
+                          color: AppColors.neutral500,
+                        ),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(

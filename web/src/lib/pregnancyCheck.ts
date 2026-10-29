@@ -316,6 +316,8 @@ export interface OpenHeatTask {
   assigneeName: string | null
   dueDate: string
   dueTime?: string | null
+  /** Which heat check it's for (1st / 2nd) — a sow can have one of each. */
+  round?: 1 | 2
 }
 
 /** The check window she's in or heading to: the 1st until a no-heat check is

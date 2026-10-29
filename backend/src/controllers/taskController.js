@@ -28,6 +28,7 @@ const {
   NOT_WAITING_MESSAGE,
   DUPLICATE_MESSAGE,
   openHeatCheckTaskOf,
+  roundOfDue,
   isHeatCheckTask,
   validateHeatCheckTask,
   waitingBreedingOf,
@@ -592,11 +593,13 @@ const createTask = async (req, res) => {
       // sow's caretaker, or nobody (the Owner's own).
       const invalid = validateHeatCheckTask({ category, sowId, assignedTo });
       if (invalid) return res.status(400).json({ success: false, message: invalid });
-      if (!(await waitingBreedingOf(sowId))) {
+      const waiting = await waitingBreedingOf(sowId);
+      if (!waiting) {
         return res.status(400).json({ success: false, message: NOT_WAITING_MESSAGE });
       }
-      // One open Heat Check task per sow.
-      if (await openHeatCheckTaskOf(sowId)) {
+      // One open Heat Check task per heat check (1st / 2nd, by its day).
+      const round = roundOfDue(waiting.breeding_date, dueDate);
+      if (await openHeatCheckTaskOf(sowId, pool, { round, breedingDate: waiting.breeding_date })) {
         return res.status(409).json({ success: false, reason: "HEAT_CHECK_TASK_EXISTS", message: DUPLICATE_MESSAGE });
       }
       action = HEAT_CHECK_ACTION;

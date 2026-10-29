@@ -6,8 +6,13 @@
 const { pool } = require("../config/postgres");
 const { manilaToday } = require("../utils/gestation");
 const { findMyActiveCaretaker, isAssignedSow } = require("../utils/caretakerAccess");
-const { validateCheck, dayOf, checkStatusOf, duplicateCheckOf } = require("../utils/pregnancyCheck");
-const { completeHeatCheckTasks, reopenHeatCheckTask, listOpenHeatCheckTasks } = require("../utils/heatCheckTasks");
+const { validateCheck, dayOf, roundOfDay, checkStatusOf, duplicateCheckOf } = require("../utils/pregnancyCheck");
+const {
+  completeHeatCheckTasks,
+  reopenHeatCheckTask,
+  listOpenHeatCheckTasks,
+  removeLaterHeatCheckTasks,
+} = require("../utils/heatCheckTasks");
 
 const CHECK_COLUMNS = `id, farm_id, breeding_id, sow_id, attempt_date::text AS attempt_date,
   check_date::text AS check_date, method, result, notes, checked_by_uid, checked_by_role,
@@ -49,17 +54,44 @@ const attemptChecks = async (breeding) => {
   return rows.map(serializeCheck);
 };
 
-/** Saves the check, then completes the sow's open Heat Check tasks (by the
- *  recorder; the first one is linked to the check). A caretaker whose task the
- *  Owner's check completed is told. */
+/** Saves the check, then completes the sow's open Heat Check task for this
+ *  heat check (by the recorder; the first one is linked to the check). A
+ *  caretaker whose task the Owner's check completed is told. Heat seen: her
+ *  later heat check's task isn't needed — removed, and its caretaker told. */
 const insertCheck = async (breeding, body, by) => {
   const saved = await insertCheckRow(breeding, body, by);
   if (saved.duplicate) return saved;
+  const round = roundOfDay(dayOf(breeding.breeding_date, body.checkDate));
   const done = await completeHeatCheckTasks(pool, {
     farmId: breeding.farm_id,
     sowId: breeding.sow_id,
     completedBy: by.role === "Caretaker" ? by.uid : null,
+    round,
+    breedingDate: breeding.breeding_date,
   });
+  if (body.result === "heat" || body.result === "not-pregnant") {
+    try {
+      const removed = await removeLaterHeatCheckTasks(pool, {
+        farmId: breeding.farm_id,
+        sowId: breeding.sow_id,
+        round,
+        breedingDate: breeding.breeding_date,
+      });
+      // Loaded here, not at the top (no require cycle at start).
+      const { notifyCaretaker } = require("./taskController");
+      for (const task of removed) {
+        if (!task.assigned_to) continue;
+        await notifyCaretaker(task.assigned_to, task.farm_id, "taskDeletedByOwner", {
+          taskTitle: task.title,
+          sowId: task.sow_id ?? null,
+          taskCategory: task.category,
+          taskAction: task.action ?? null,
+        });
+      }
+    } catch (removeError) {
+      console.error(removeError);
+    }
+  }
   if (done.length === 0) return saved;
   await pool.query(`UPDATE pregnancy_checks SET task_id = $1 WHERE id = $2`, [done[0].id, saved.id]);
   if (by.role === "Owner") {

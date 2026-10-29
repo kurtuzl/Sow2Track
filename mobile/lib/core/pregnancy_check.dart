@@ -349,6 +349,7 @@ class OpenHeatTask {
     this.assigneeName,
     required this.dueDate,
     this.dueTime,
+    this.round = 1,
   });
 
   final String taskId;
@@ -358,6 +359,9 @@ class OpenHeatTask {
   final String dueDate;
   final String? dueTime;
 
+  /// Which heat check it's for (1 / 2) — a sow can have one of each.
+  final int round;
+
   factory OpenHeatTask.fromJson(Map<String, dynamic> json) => OpenHeatTask(
     taskId: json['taskId'] as String? ?? '',
     sowId: json['sowId'] as String? ?? '',
@@ -365,6 +369,7 @@ class OpenHeatTask {
     assigneeName: json['assigneeName'] as String?,
     dueDate: json['dueDate'] as String? ?? '',
     dueTime: json['dueTime'] as String?,
+    round: json['round'] == 2 ? 2 : 1,
   );
 }
 

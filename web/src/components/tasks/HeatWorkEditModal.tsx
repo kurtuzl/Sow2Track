@@ -6,7 +6,7 @@ import { DateField } from '../ui/DateField'
 import { useLanguage } from '../../hooks/useLanguage'
 import { formatReadableDate, getTodayString, isPastTimeToday, nextFullHour } from '../../lib/dates'
 import { taskApi } from '../../lib/api/tasks'
-import { HEAT_CHECK_CATEGORY } from '../../lib/heatCheckTasks'
+import { HEAT_CHECK_CATEGORY, heatTaskTitle } from '../../lib/heatCheckTasks'
 import { dayOf, heatCheckTimeOf } from '../../lib/pregnancyCheck'
 import type { HeatWork } from '../../lib/ownerWork'
 import type { Caretaker } from '../../lib/types'
@@ -52,7 +52,7 @@ export function HeatWorkEditModal({ work, caretakers, onClose, onGiven }: Props)
     setSaving(true)
     try {
       await taskApi.create({
-        title: t('heatCheckTaskDefaultTitle', { sow: heat.sowNumber }),
+        title: heatTaskTitle(t, heat.sowNumber, heat.round),
         description: '',
         category: HEAT_CHECK_CATEGORY,
         dueDate,

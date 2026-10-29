@@ -5,6 +5,7 @@ import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../core/owner_work.dart';
 import '../../core/pregnancy_check.dart';
+import '../../pregnancy_check/heat_task_title.dart';
 import '../../i18n/t.dart';
 import '../../models/caretaker.dart';
 import '../../models/task.dart';
@@ -75,7 +76,7 @@ class _HeatWorkEditState extends State<_HeatWorkEdit> {
     final heat = widget.work.heat;
     try {
       await widget.tasks.taskApi.create(
-        title: context.tRead('heatCheckTaskDefaultTitle', {'sow': heat.sowNumber}),
+        title: heatTaskTitle(context, heat.sowNumber, heat.round),
         description: '',
         category: 'heat-check',
         dueDate: _dueDate,

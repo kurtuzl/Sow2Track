@@ -1430,7 +1430,7 @@ export function GestationPage() {
           breeding={assigningCheck}
           sow={sows.find((x) => x.id === assigningCheck.sowId)}
           checks={pregnancyChecks}
-          openTask={openHeatTasks.find((o) => o.sowId === assigningCheck.sowId) ?? null}
+          openTasks={openHeatTasks.filter((o) => o.sowId === assigningCheck.sowId)}
           onClose={() => setAssigningCheck(null)}
           onCreated={() => {
             loadPregnancyChecks()

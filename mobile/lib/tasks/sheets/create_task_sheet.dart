@@ -23,6 +23,7 @@ import '../widgets/auto_task_name.dart';
 import '../widgets/reminder_note.dart';
 import '../../services/user_api.dart';
 import '../../core/pregnancy_check.dart';
+import '../../pregnancy_check/heat_task_title.dart';
 import '../../models/breeding.dart';
 import '../../state/pregnancy_check_controller.dart';
 import '../../shared/widgets/form_notes.dart';
@@ -256,9 +257,12 @@ class _CreateTaskFormState extends State<_CreateTaskForm> {
         final sow = sows.where((s) => s.id == sowId).firstOrNull;
         await tasks.createTasks(
           title: _title.text.trim().isEmpty
-              ? context.tRead('heatCheckTaskDefaultTitle', {
-                  'sow': sow?.tagId ?? '',
-                })
+              ? heatTaskTitleForSow(
+                  context,
+                  sowId,
+                  sow?.tagId ?? '',
+                  _dueTouched ? _dueDate : (_heatDueOf(sowId, checks) ?? _dueDate),
+                )
               : _title.text.trim(),
           action: Task.heatCheckAction,
           dueDate: _dueTouched

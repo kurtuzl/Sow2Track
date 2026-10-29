@@ -104,6 +104,10 @@ class CaretakerTaskCard extends StatelessWidget {
     final showRed = !completed && overdue;
     // A Heat Check task: due any day in its window.
     final win = heatTaskWindowOf(context, task);
+    // Her heat check window isn't open yet: nothing to record — it says
+    // from when (same as Web).
+    final heatNotYet =
+        !completed && win != null && todayString().compareTo(win.from) < 0;
     final dueToday = win != null
         ? !overdue && isTaskDueToday(task, win)
         : !completed && !overdue && task.dueDate == todayString();
@@ -321,6 +325,22 @@ class CaretakerTaskCard extends StatelessWidget {
                       ],
                     ),
                   ),
+                if (heatNotYet)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      context.t('heatCalRecordFrom', {
+                        'date': context
+                            .fmtDate(win.from)
+                            .replaceFirst(RegExp(r',? \d{4}$'), ''),
+                      }),
+                      key: Key('caretakerHeatFrom-${task.id}'),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.neutral500,
+                      ),
+                    ),
+                  ),
                 // Footer: one button — record her heat check, or assess her
                 // (same as the circle).
                 if (!completed && (task.isHeatCheck || task.isHealthAssessment))
@@ -330,7 +350,7 @@ class CaretakerTaskCard extends StatelessWidget {
                             key: Key('caretakerDoHeatCheck-${task.id}'),
                             icon: Lucide.clipboardCheck,
                             label: context.t('doHeatCheckButton'),
-                            onPressed: busy ? null : onToggle,
+                            onPressed: busy || heatNotYet ? null : onToggle,
                           )
                         : FooterButton(
                             icon: healthGlyph,

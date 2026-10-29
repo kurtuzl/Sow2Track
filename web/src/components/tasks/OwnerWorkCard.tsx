@@ -5,6 +5,7 @@ import { AuthContext } from '../../context/auth-context'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { OwnerWork, WorkState } from '../../lib/ownerWork'
 import { isLockedPlan, isWeaningPlan } from '../../lib/vaccinationTimeline'
+import { heatTaskTitle } from '../../lib/heatCheckTasks'
 import { CardFooter, FooterButton, FooterLink, KindChip, SowTag, StatusPill } from './TaskCardParts'
 
 /** Card colours per state — the same as a task card's. */
@@ -216,7 +217,8 @@ export function OwnerWorkCard({ work, busy, highlighted = false, onTogglePlan, o
         {circleIcon}
       </button>
     ),
-    title: t(heat.round === 1 ? 'heatRowFirst' : 'heatRowSecond'),
+    // Named like a heat check task: "2nd heat check - Bella".
+    title: heatTaskTitle(t, heat.sowNumber, heat.round),
     below: done && heat.doneKey && <p className="mt-1 text-sm text-neutral-600">{t(heat.doneKey, { day: heat.doneDay ?? 0 })}</p>,
     chips: (
       <>

@@ -17,7 +17,7 @@ import {
   HEALTH_MONITORING_CATEGORY,
   healthAssessmentTaskError,
 } from '../../lib/healthAssessmentTasks'
-import { HEAT_CHECK_CATEGORY, heatCheckSowIneligibility } from '../../lib/heatCheckTasks'
+import { HEAT_CHECK_CATEGORY, heatCheckSowIneligibility, heatRoundOfDue, heatTaskTitle } from '../../lib/heatCheckTasks'
 import { HeatCheckTaskFields, type HeatWho } from './HeatCheckTaskFields'
 import { AutoTaskName } from './AutoTaskName'
 import { WhoPicker } from './WhoPicker'
@@ -269,11 +269,15 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
       ...(healthAssessment ? { action: 'health_assessment' as const } : {}),
       ...(heatCheck ? { action: 'heat_check' as const } : {}),
     }
-    const titleFor = (sowId: string) =>
-      base.title ||
-      t(heatCheck ? 'heatCheckTaskDefaultTitle' : 'healthAssessmentTaskDefaultTitle', {
-        sow: activeSows.find((s) => s.id === sowId)?.tagId ?? '',
-      })
+    const titleFor = (sowId: string) => {
+      if (base.title) return base.title
+      const sow = activeSows.find((s) => s.id === sowId)?.tagId ?? ''
+      if (!heatCheck) return t('healthAssessmentTaskDefaultTitle', { sow })
+      // "1st heat check - Bella" / "2nd …" — by the day it's due.
+      const b = waitingBreedingOf(sowId)
+      const due = dueTouched ? dueDate : (heatDueOf(sowId) ?? effectiveDueDate)
+      return heatTaskTitle(t, sow, b ? heatRoundOfDue(b.breedingDate, due) : 1)
+    }
 
     // Heat Check: whoever the Owner picked (or yourself), due on her own
     // window's first day unless the Owner picked a date.
@@ -667,9 +671,18 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
           {(heatCheck || healthAssessment) && (
             <AutoTaskName
               autoName={
-                t(heatCheck ? 'heatCheckTaskDefaultTitle' : 'healthAssessmentTaskDefaultTitle', {
-                  sow: activeSows.find((x) => x.id === selectedSowIds[0])?.tagId ?? '…',
-                }) + (selectedSowIds.length > 1 ? ' …' : '')
+                (heatCheck
+                  ? heatTaskTitle(
+                      t,
+                      activeSows.find((x) => x.id === selectedSowIds[0])?.tagId ?? '…',
+                      (() => {
+                        const b = selectedSowIds[0] ? waitingBreedingOf(selectedSowIds[0]) : null
+                        return b ? heatRoundOfDue(b.breedingDate, effectiveDueDate) : (firstWindow?.round ?? 1)
+                      })(),
+                    )
+                  : t('healthAssessmentTaskDefaultTitle', {
+                      sow: activeSows.find((x) => x.id === selectedSowIds[0])?.tagId ?? '…',
+                    })) + (selectedSowIds.length > 1 ? ' …' : '')
               }
               value={title}
               onChange={setTitle}

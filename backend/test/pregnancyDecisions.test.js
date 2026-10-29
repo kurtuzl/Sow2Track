@@ -169,7 +169,9 @@ test("recording a check completes the sow's open Heat Check task (linked to the 
   assert.equal(res.statusCode, 201);
   assert.equal(res.body.check.taskId, "t1");
   const complete = calls.find((c) => /UPDATE tasks SET completed = true/.test(c.sql));
-  assert.deepEqual(complete.params, ["farm-1", "s1", null]); // the Owner: completed_by NULL
+  // The Owner: completed_by NULL; only this heat check's task (its round, from her breeding date).
+  assert.deepEqual(complete.params.slice(0, 3), ["farm-1", "s1", null]);
+  assert.equal(complete.params[4], 1);
   assert.ok(calls.some((c) => /UPDATE pregnancy_checks SET task_id/.test(c.sql)));
   const notice = calls.find((c) => /taskCompletedByOwner/.test(c.sql));
   assert.ok(notice);
@@ -325,7 +327,7 @@ test("listChecks also returns each sow's open Heat Check task (who and when)", a
   ]);
   const res = makeRes();
   await listChecks({ farmId: "farm-1" }, res);
-  assert.deepEqual(res.body.openTasks, [{ taskId: "t1", sowId: "s1", assignedTo: "c1", assigneeName: "Juan", dueDate: "2026-10-19", dueTime: "07:00" }]);
+  assert.deepEqual(res.body.openTasks, [{ taskId: "t1", sowId: "s1", assignedTo: "c1", assigneeName: "Juan", dueDate: "2026-10-19", dueTime: "07:00", round: 1 }]);
 });
 
 // "Not pregnant": nobody can tell before Day 18 — unless heat was recorded.

@@ -17,6 +17,7 @@ import '../../shared/widgets/snack.dart';
 import '../../shared/widgets/time_field.dart';
 import '../../state/breeding_controller.dart';
 import '../../core/pregnancy_check.dart';
+import '../../pregnancy_check/heat_task_title.dart';
 import '../../state/pregnancy_check_controller.dart';
 import '../../models/breeding.dart';
 import '../../state/task_controller.dart';
@@ -270,10 +271,8 @@ class _CreateTaskForCaretakerFormState
                   .map((s) => s.tagId)
                   .firstOrNull ??
               '';
-          return context.tRead(
-            _heatCheck ? 'heatCheckTaskDefaultTitle' : 'healthTaskDefaultTitle',
-            {'sow': tag},
-          );
+          if (_heatCheck) return heatTaskTitleForSow(context, sowId, tag, _dueDate);
+          return context.tRead('healthTaskDefaultTitle', {'sow': tag});
         },
         dueDate: plan?.scheduledDate ?? _dueDate,
         dueTime: _dueTime,

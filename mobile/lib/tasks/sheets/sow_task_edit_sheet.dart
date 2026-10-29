@@ -17,6 +17,8 @@ import '../../state/caretaker_controller.dart';
 import '../../state/pregnancy_check_controller.dart';
 import '../../state/task_controller.dart';
 import '../widgets/auto_task_name.dart';
+import '../../pregnancy_check/heat_task_title.dart';
+import '../../pregnancy_check/assign_heat_check_sheet.dart' show HeatRoundBox;
 import '../widgets/task_form_fields.dart';
 
 /// Edit a Heat Check / Health Assessment task — only what can change: who
@@ -52,6 +54,25 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
 
   bool get _heat => widget.task.isHeatCheck;
 
+  bool _nameChecked = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // An automatic heat check name (the old "Heat check - Bella", or "1st /
+    // 2nd …") stays automatic — it follows the date; a typed name is kept.
+    if (_nameChecked || !_heat) return;
+    _nameChecked = true;
+    final tag =
+        context.read<TaskController>().sowById(widget.task.sowId)?.tagId ?? '';
+    final automatic = [
+      context.tRead('heatCheckTaskDefaultTitle', {'sow': tag}),
+      heatTaskTitle(context, tag, 1),
+      heatTaskTitle(context, tag, 2),
+    ];
+    if (automatic.contains(widget.task.title)) _title.text = '';
+  }
+
   @override
   void dispose() {
     _title.dispose();
@@ -59,10 +80,22 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
     super.dispose();
   }
 
-  Future<void> _save(String autoName) async {
+  /// "Also give the 2nd heat check" ticked (Edit, the other one still open).
+  bool _alsoOther = false;
+
+  Future<void> _save(String autoName, ({int round, String from})? other) async {
     setState(() => _saving = true);
     try {
-      await context.read<TaskController>().updateTask(
+      final tasks = context.read<TaskController>();
+      // Its name now, before the await.
+      final otherTitle = other == null
+          ? null
+          : heatTaskTitle(
+              context,
+              tasks.sowById(widget.task.sowId)?.tagId ?? '',
+              other.round,
+            );
+      await tasks.updateTask(
         widget.task.id,
         title: _title.text.trim().isEmpty ? autoName : _title.text.trim(),
         dueDate: _dueDate,
@@ -72,6 +105,18 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
         sowId: widget.task.sowId,
         assignedTo: _assignedTo,
       );
+      if (other != null && otherTitle != null) {
+        final today = todayString();
+        await tasks.createTasks(
+          title: otherTitle,
+          dueDate: other.from.compareTo(today) > 0 ? other.from : today,
+          dueTime: _dueTime,
+          category: TaskCategory.heatCheck,
+          sowIds: [widget.task.sowId!],
+          assignedTo: _assignedTo,
+          action: Task.heatCheckAction,
+        );
+      }
       if (!mounted) return;
       Navigator.of(context).pop();
       showSnack(context, context.tRead('taskUpdatedSuccess'));
@@ -87,15 +132,38 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
     final taskC = context.watch<TaskController>();
     final sow = taskC.sowById(widget.task.sowId);
     final caretakers = context.watch<CaretakerController>().caretakers;
-    final autoName = context.t(
-      _heat ? 'heatCheckTaskDefaultTitle' : 'healthTaskDefaultTitle',
-      {'sow': sow?.tagId ?? ''},
-    );
+    // A heat check's automatic name says which one ("1st heat check -
+    // Bella"), by the day it's due.
+    final bredOn = _heat
+        ? context
+              .watch<BreedingController>()
+              .breedings
+              .where(
+                (x) =>
+                    x.sowId == widget.task.sowId &&
+                    !x.completed &&
+                    x.pregnancyStatus == Breeding.statusPending,
+              )
+              .firstOrNull
+              ?.breedingDate
+        : null;
+    final autoName = _heat
+        ? heatTaskTitle(
+            context,
+            sow?.tagId ?? '',
+            bredOn == null ? 1 : heatRoundOfDue(bredOn, _dueDate),
+          )
+        : context.t('healthTaskDefaultTitle', {'sow': sow?.tagId ?? ''});
     // Me or any active caretaker (no sow assignment).
 
-    // Heat Check: her check window, for the hint and the warning.
+    // Heat Check: her two heat checks — each window, whether it can still be
+    // picked (not passed, not done), and who already has a task for it
+    // (another task); the one picked gives the hint and the warning.
     ({int round, String from, String to})? window;
     int? day;
+    final rounds =
+        <({int round, String from, String to, bool closed, String? takenBy})>[];
+    final today = todayString();
     if (_heat) {
       final checks = watchPregnancyChecks<PregnancyCheckController>(context);
       final b = context
@@ -109,15 +177,53 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
           )
           .firstOrNull;
       if (b != null) {
-        final today = todayString();
-        window = nextCheckWindow(
+        final status = statusOfChecks(
           b.breedingDate,
           attemptChecks(checks?.checks ?? const [], b.id, b.breedingDate),
           today,
         );
+        final ended = const [
+          'heat-seen',
+          'scan-pregnant',
+          'no-return',
+        ].contains(status.phase);
+        final others = [
+          for (final o
+              in checks?.openTasksFor(widget.task.sowId!) ??
+                  const <OpenHeatTask>[])
+            if (o.taskId != widget.task.id) o,
+        ];
+        for (final r in const [1, 2]) {
+          final w = r == 1 ? status.windows.first : status.windows.second;
+          final done = r == 1
+              ? !(status.phase == 'before-first' || status.phase == 'first-due')
+              : ended;
+          final other = others.where((o) => o.round == r).firstOrNull;
+          rounds.add((
+            round: r,
+            from: w.from,
+            to: w.to,
+            closed: done || w.to.compareTo(today) < 0,
+            // '' = the Owner's own task.
+            takenBy: other == null
+                ? null
+                : (other.assignedTo != null ? (other.assigneeName ?? '—') : ''),
+          ));
+        }
+        final picked = rounds.firstWhere(
+          (r) => r.round == heatRoundOfDue(b.breedingDate, _dueDate),
+        );
+        window = (round: picked.round, from: picked.from, to: picked.to);
         day = checkDayOf(b.breedingDate, today);
       }
     }
+    // The other heat check, while it's still open (not passed, not done, no
+    // task): "Also give …" makes its task on Save, for the same person.
+    final otherRound = rounds
+        .where(
+          (r) => r.round != window?.round && !r.closed && r.takenBy == null,
+        )
+        .firstOrNull;
     String short(String d) =>
         context.fmtDate(d).replaceFirst(RegExp(r',? \d{4}$'), '');
     final outside =
@@ -146,15 +252,102 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
           ),
         ),
         Text(context.t('taskSowLockedNote'), style: hint),
+        if (rounds.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(context.t('editHeatWhich'), style: label),
+          const SizedBox(height: 6),
+          for (final r in rounds) ...[
+            () {
+              final on = r.round == window?.round;
+              final can = on || (!r.closed && r.takenBy == null);
+              return HeatRoundBox(
+                key: Key('sowTaskRound-${r.round}'),
+                radio: true,
+                title: context.t(
+                  r.round == 2 ? 'heatRowSecond' : 'heatRowFirst',
+                ),
+                line: r.takenBy != null && !on
+                    ? context.t('assignHeatHasTask', {
+                        'name': r.takenBy!.isEmpty
+                            ? context.t('heatTaskYou')
+                            : r.takenBy!,
+                      })
+                    : r.closed && !on
+                    ? context.t('assignHeatPassed')
+                    : '${short(r.from)} – ${short(r.to)}',
+                enabled: can && !_saving,
+                checked: on,
+                onChanged: (_) => setState(
+                  () => _dueDate = r.from.compareTo(today) > 0 ? r.from : today,
+                ),
+              );
+            }(),
+            const SizedBox(height: 8),
+          ],
+          if (otherRound != null && _assignedTo != null)
+            InkWell(
+              key: const Key('sowTaskAlso'),
+              onTap: _saving
+                  ? null
+                  : () => setState(() => _alsoOther = !_alsoOther),
+              child: Row(
+                children: [
+                  Checkbox(
+                    value: _alsoOther,
+                    onChanged: _saving
+                        ? null
+                        : (v) => setState(() => _alsoOther = v ?? false),
+                    activeColor: AppColors.emerald600,
+                  ),
+                  Expanded(
+                    child: Text(
+                      '${context.t('editHeatAlsoTo', {'name': caretakers.where((c) => c.id == _assignedTo).firstOrNull?.name ?? '—', 'round': context.t(otherRound.round == 2 ? 'heatRowSecond' : 'heatRowFirst')})}'
+                      ' (${short(otherRound.from)} – ${short(otherRound.to)})',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.neutral700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
         const SizedBox(height: 16),
         Text(context.t('heatWhoLabel'), style: label),
         const SizedBox(height: 6),
+        // A heat check: you check her by default — only caretakers to give
+        // it to, and "Take it back". Same as Web.
         CaretakerAssigneeDropdown(
           caretakers: caretakers,
           value: _assignedTo,
           enabled: !_saving,
+          allowMe: !_heat,
           onChanged: (v) => setState(() => _assignedTo = v),
         ),
+        if (_heat)
+          _assignedTo != null
+              ? Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton(
+                    key: const Key('sowTaskTakeBack'),
+                    onPressed: _saving
+                        ? null
+                        : () => setState(() {
+                            _assignedTo = null;
+                            _alsoOther = false;
+                          }),
+                    child: Text(context.t('heatTakeBackLink')),
+                  ),
+                )
+              : Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                    context.t('heatYouCheckDefault'),
+                    key: const Key('sowTaskYouDefault'),
+                    style: hint,
+                  ),
+                ),
         const SizedBox(height: 16),
         Text(context.t('heatWhenLabel'), style: label),
         const SizedBox(height: 6),
@@ -248,7 +441,14 @@ class _SowTaskEditFormState extends State<SowTaskEditForm> {
         PrimaryButton(
           label: context.t('saveChanges'),
           loading: _saving,
-          onPressed: _pastTime ? null : () => _save(autoName),
+          onPressed: _pastTime
+              ? null
+              : () => _save(
+                  autoName,
+                  _alsoOther && otherRound != null && _assignedTo != null
+                      ? (round: otherRound.round, from: otherRound.from)
+                      : null,
+                ),
         ),
       ],
     );

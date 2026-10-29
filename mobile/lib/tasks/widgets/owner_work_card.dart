@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../shared/widgets/lucide_icons.dart';
+import '../../pregnancy_check/heat_task_title.dart';
 
 import 'package:provider/provider.dart';
 
@@ -168,7 +169,8 @@ class OwnerWorkCard extends StatelessWidget {
         }
       case HeatWork():
         final h = w.heat;
-        title = context.t(h.round == 1 ? 'heatRowFirst' : 'heatRowSecond');
+        // Named like a heat check task: "2nd heat check - Bella".
+        title = heatTaskTitle(context, h.sowNumber, h.round);
         kindChip = const KindChip(category: TaskCategory.heatCheck);
         sowLabel = h.sowNumber;
         final range = context.t('workCheckAnyDay', {

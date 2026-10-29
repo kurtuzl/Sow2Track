@@ -4,6 +4,8 @@
 // done: recording a heat check for its sow completes it (by whoever recorded
 // it), removing that check reopens it, and undoing the task removes the
 // check. Only for a sow waiting for her pregnancy check.
+// One per heat check: the 1st (Day 18–24) and the 2nd (Day 38–45) can each
+// have their own task — its round is its due day (Day 38 on = the 2nd).
 
 const { pool } = require("../config/postgres");
 const { manilaToday } = require("./gestation");
@@ -37,28 +39,52 @@ const waitingBreedingOf = async (sowId, today = manilaToday(), exec = pool) => {
   return rows[0] ?? null;
 };
 
-const DUPLICATE_MESSAGE = "This sow already has a heat check task.";
+const DUPLICATE_MESSAGE = "This sow already has a task for this heat check.";
 
-/** The sow's open Heat Check task (one per sow), or null. */
-const openHeatCheckTaskOf = async (sowId, exec = pool) => {
+/** Day 38 on is the 2nd heat check (same as utils/pregnancyCheck.js). */
+const SECOND_ROUND_FROM_DAY = 38;
+
+/** SQL: a task's round (1 / 2) from its due date and the breeding date. */
+const roundSql = (due, bred) => `(CASE WHEN (${due} - ${bred}::date) >= ${SECOND_ROUND_FROM_DAY} THEN 2 ELSE 1 END)`;
+
+/** Pure: the round of a task due on `dueDate` for a sow bred on `breedingDate`. */
+const roundOfDue = (breedingDate, dueDate) => {
+  const days = Math.round((Date.parse(`${dueDate}T00:00:00Z`) - Date.parse(`${breedingDate}T00:00:00Z`)) / 86400000);
+  return days >= SECOND_ROUND_FROM_DAY ? 2 : 1;
+};
+
+/** The sow's open Heat Check task for that round, or null (`round` and
+ *  `breedingDate` left out: any of hers). */
+const openHeatCheckTaskOf = async (sowId, exec = pool, { round, breedingDate } = {}) => {
   if (!sowId) return null;
+  const byRound = round && breedingDate;
   const { rows } = await exec.query(
-    `SELECT id FROM tasks WHERE sow_id = $1 AND action = 'heat_check' AND NOT completed LIMIT 1`,
-    [sowId]
+    `SELECT id FROM tasks WHERE sow_id = $1 AND action = 'heat_check' AND NOT completed
+       ${byRound ? `AND ${roundSql("due_date", "$2")} = $3` : ""}
+     LIMIT 1`,
+    byRound ? [sowId, breedingDate, round] : [sowId]
   );
   return rows[0] ?? null;
 };
 
-/** Every open Heat Check task on the farm (for the forms and cards): who
- *  and when. `caretakerId`: only the ones given to that caretaker. */
+/** Every open Heat Check task on the farm (for the forms and cards): who,
+ *  when and which heat check — earliest first, so a sow's first one is the
+ *  heat check she's on. `caretakerId`: only the ones given to that caretaker. */
 const listOpenHeatCheckTasks = async (farmId, caretakerId = null, exec = pool) => {
   const { rows } = await exec.query(
-    `SELECT t.id, t.sow_id, t.assigned_to, t.due_date::text AS due_date, t.due_time, c.email AS caretaker_email, u.display_name
+    `SELECT t.id, t.sow_id, t.assigned_to, t.due_date::text AS due_date, t.due_time, c.email AS caretaker_email, u.display_name,
+       CASE WHEN b.breeding_date IS NULL THEN 1 ELSE ${roundSql("t.due_date", "b.breeding_date")} END AS round
      FROM tasks t
      LEFT JOIN caretakers c ON c.id = t.assigned_to
      LEFT JOIN users u ON u.uid = c.caretaker_uid
+     LEFT JOIN LATERAL (
+       SELECT breeding_date FROM breedings
+       WHERE sow_id = t.sow_id AND NOT completed AND pregnancy_status = 'pending'
+       ORDER BY breeding_date DESC LIMIT 1
+     ) b ON true
      WHERE t.farm_id = $1 AND t.action = 'heat_check' AND NOT t.completed
-       AND ($2::text IS NULL OR t.assigned_to = $2)`,
+       AND ($2::text IS NULL OR t.assigned_to = $2)
+     ORDER BY t.due_date, t.due_time NULLS LAST`,
     [farmId, caretakerId]
   );
   return rows.map((r) => ({
@@ -68,18 +94,35 @@ const listOpenHeatCheckTasks = async (farmId, caretakerId = null, exec = pool) =
     assigneeName: r.assigned_to ? r.display_name || r.caretaker_email || "" : null,
     dueDate: r.due_date,
     dueTime: r.due_time ?? null,
+    round: Number(r.round) === 2 ? 2 : 1,
   }));
 };
 
-/** Completes every open Heat Check task of this sow — a check was recorded.
- *  `completedBy`: the caretaker's uid, or null for the Owner (the tasks
- *  convention). Returns the completed task ids. */
-const completeHeatCheckTasks = async (exec, { farmId, sowId, completedBy }) => {
+/** Completes the sow's open Heat Check task for this heat check (and an
+ *  earlier one still open) — a check was recorded. `round` + `breedingDate`
+ *  left out: all of hers. `completedBy`: the caretaker's uid, or null for
+ *  the Owner (the tasks convention). Returns the completed tasks. */
+const completeHeatCheckTasks = async (exec, { farmId, sowId, completedBy, round, breedingDate }) => {
+  const byRound = round && breedingDate;
   const { rows } = await exec.query(
     `UPDATE tasks SET completed = true, completed_at = now(), completed_by = $3, updated_at = now()
      WHERE farm_id = $1 AND sow_id = $2 AND action = 'heat_check' AND NOT completed
-     RETURNING id, assigned_to, title, sow_id`,
-    [farmId, sowId, completedBy]
+       ${byRound ? `AND ${roundSql("due_date", "$4")} <= $5` : ""}
+     RETURNING id, assigned_to, title, sow_id, category, action`,
+    byRound ? [farmId, sowId, completedBy, breedingDate, round] : [farmId, sowId, completedBy]
+  );
+  return rows;
+};
+
+/** Heat seen: her later heat check's task isn't needed — removed. Returns
+ *  the removed tasks (to tell their caretaker). */
+const removeLaterHeatCheckTasks = async (exec, { farmId, sowId, round, breedingDate }) => {
+  const { rows } = await exec.query(
+    `DELETE FROM tasks
+     WHERE farm_id = $1 AND sow_id = $2 AND action = 'heat_check' AND NOT completed
+       AND ${roundSql("due_date", "$3")} > $4
+     RETURNING id, assigned_to, title, sow_id, category, action, farm_id`,
+    [farmId, sowId, breedingDate, round]
   );
   return rows;
 };
@@ -106,7 +149,9 @@ module.exports = {
   NOT_WAITING_MESSAGE,
   DUPLICATE_MESSAGE,
   openHeatCheckTaskOf,
+  roundOfDue,
   listOpenHeatCheckTasks,
+  removeLaterHeatCheckTasks,
   isHeatCheckTask,
   validateHeatCheckTask,
   waitingBreedingOf,

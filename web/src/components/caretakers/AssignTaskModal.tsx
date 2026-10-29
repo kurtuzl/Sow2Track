@@ -11,7 +11,7 @@ import { formatDate, formatTimeString12h, getTodayString } from '../../lib/dates
 import { useLanguage } from '../../hooks/useLanguage'
 import { useSowStages } from '../../hooks/useSowStages'
 import { categoryConfig } from '../../lib/taskCategories'
-import { HEAT_CHECK_CATEGORY } from '../../lib/heatCheckTasks'
+import { HEAT_CHECK_CATEGORY, heatTaskTitle } from '../../lib/heatCheckTasks'
 import { heatCheckTimeOf } from '../../lib/pregnancyCheck'
 import { VACCINATION_RECORD_ACTION } from '../../lib/vaccinationRecordTasks'
 import { ownerHeatWork, ownerPlanWork, type HeatWork, type PlanWork } from '../../lib/ownerWork'
@@ -113,7 +113,7 @@ export function AssignTaskModal({ caretaker, sows = [], onClose, onAssigned }: P
     }
     const heat = item.work.heat
     return taskApi.create({
-      title: t('heatCheckTaskDefaultTitle', { sow: heat.sowNumber }),
+      title: heatTaskTitle(t, heat.sowNumber, heat.round),
       description: '',
       category: HEAT_CHECK_CATEGORY,
       dueDate: heat.from > today ? heat.from : today,
@@ -169,7 +169,7 @@ export function AssignTaskModal({ caretaker, sows = [], onClose, onAssigned }: P
       }
     }
     return {
-      title: t('heatCheckTaskDefaultTitle', { sow: item.work.heat.sowNumber }),
+      title: heatTaskTitle(t, item.work.heat.sowNumber, item.work.heat.round),
       when: formatDate(item.work.date),
       kind: t(categoryConfig(HEAT_CHECK_CATEGORY).labelKey),
       sowId: item.work.heat.sowId,

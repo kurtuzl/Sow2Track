@@ -889,6 +889,9 @@ export function TasksPage() {
                 // Figma card states: Overdue (red), Due Today (amber),
                 // Upcoming (neutral), Completed (green).
                 const heatWin = heatWinOf(task)
+                // Her heat check window isn't open yet: nothing to record (same
+                // as the Owner's own heat check card) — it says from when.
+                const heatNotYet = heatWin !== null && getTodayString() < heatWin.from
                 const state = cardStateOf(task, heatWin)
                 const stateStyle = CARD_STATE_STYLES[state]
                 const sow = task.sowId ? sows.find((s) => s.id === task.sowId) : null
@@ -1055,6 +1058,13 @@ export function TasksPage() {
                         </div>
 
                         {/* Line 3: a short note, only when needed. */}
+                        {!task.completed && heatWin && heatNotYet && (
+                          <p data-testid={`task-heat-from-${task.id}`} className="mt-1.5 text-xs text-neutral-500">
+                            {t('heatCalRecordFrom', {
+                              date: formatReadableDate(heatWin.from, language).replace(/,? \d{4}$/, ''),
+                            })}
+                          </p>
+                        )}
                         {!task.completed && isHeatCheckTask(task) && task.sowId &&
                           !(stageOf(task.sowId) === 'awaiting' || stageOf(task.sowId) === null) && (
                             <p data-testid={`task-not-needed-${task.id}`} className="mt-2 text-xs font-medium text-neutral-500">
@@ -1106,6 +1116,7 @@ export function TasksPage() {
                               <FooterButton
                                 testId={`task-do-heat-check-${task.id}`}
                                 onClick={() => doHeatCheck(task)}
+                                disabled={heatNotYet}
                                 icon={<ClipboardCheck className="size-3.5" />}
                               >
                                 {t('doHeatCheckButton')}

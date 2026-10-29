@@ -35,7 +35,6 @@ const BREEDS = [
   'Philippine Native Pig',
   OTHER_BREED,
 ]
-const STANDARD_GESTATION_DAYS = 114
 
 type Mode = 'single' | 'multiple'
 
@@ -273,17 +272,6 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
           onChange={(e) => update('weight', e.target.value)}
           placeholder="150"
         />
-
-        <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-neutral-700">
-              {t('standardGestation')}
-            </span>
-            <span className="text-sm text-neutral-500">
-              {t('daysLeftShort', { n: STANDARD_GESTATION_DAYS })}
-            </span>
-          </div>
-        </div>
 
         <TextArea
           label={`${t('notes')} (${t('optional')})`}

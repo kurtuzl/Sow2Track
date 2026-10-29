@@ -31,9 +31,6 @@ const BREEDS = [
 // expected, not a bug. They fall into "Other" below so the original value is
 // never lost.
 const PREDEFINED_BREEDS = BREEDS.slice(0, -1)
-const MIN_GESTATION_DAYS = 105
-const MAX_GESTATION_DAYS = 125
-const STANDARD_GESTATION_DAYS = 114
 
 interface EditSowModalProps {
   sow: Sow
@@ -46,7 +43,6 @@ interface EditSowModalProps {
 export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
   const { t } = useLanguage()
   const breedId = useId()
-  const previousGestationId = useId()
   const [tagId, setTagId] = useState(sow.tagId)
   const [idType, setIdType] = useState<IdType | null>(sow.idType ?? null)
   const [looks, setLooks] = useState(sow.looks ?? '')
@@ -57,38 +53,15 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
   const [otherBreedText, setOtherBreedText] = useState(isKnownBreed ? '' : sow.breed)
   const [weight, setWeight] = useState(sow.weight)
   const [notes, setNotes] = useState(sow.notes)
-  const [hasPreviousGestation, setHasPreviousGestation] = useState(
-    sow.previousGestationDays != null,
-  )
-  const [previousGestationDaysText, setPreviousGestationDaysText] = useState(
-    sow.previousGestationDays != null ? String(sow.previousGestationDays) : '',
-  )
   const [submitting, setSubmitting] = useState(false)
-
-  function toggleHasPreviousGestation(checked: boolean) {
-    setHasPreviousGestation(checked)
-    if (!checked) setPreviousGestationDaysText('')
-  }
-
-  // Typed "previous gestation days" outside 105–125 — said under the field.
-  const previousGestationBad =
-    hasPreviousGestation &&
-    previousGestationDaysText.trim() !== '' &&
-    (() => {
-      const days = Number(previousGestationDaysText)
-      return !Number.isInteger(days) || days < MIN_GESTATION_DAYS || days > MAX_GESTATION_DAYS
-    })()
 
   // What needs fixing — red on its field once Save is pressed (a used ID
   // or an out-of-range number is red right away).
   const check = useFormCheck()
   const idTaken = Boolean(tagId.trim()) && takenIds.has(tagId.trim().toLowerCase())
-  const gestationRange = t('previousGestationDaysRange', { min: MIN_GESTATION_DAYS, max: MAX_GESTATION_DAYS })
   const problems = {
     tagId: !tagId.trim() ? t('sowIdRequired') : idTaken && t('idAlreadyUsed', { id: tagId.trim() }),
     otherBreed: breed === OTHER_BREED && !otherBreedText.trim() && t('pleaseEnterBreed'),
-    previousGestation:
-      hasPreviousGestation && (!previousGestationDaysText.trim() || previousGestationBad) && gestationRange,
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -97,7 +70,6 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
     // "Other" saves the typed text as the actual breed — never the literal
     // word "Other".
     const finalBreed = breed === OTHER_BREED ? otherBreedText.trim() : breed
-    const previousGestationDays = hasPreviousGestation ? Number(previousGestationDaysText) : null
 
     setSubmitting(true)
     try {
@@ -109,7 +81,7 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
         breed: finalBreed,
         weight,
         notes,
-        previousGestationDays,
+        // Previous gestation isn't asked any more: a saved one is kept.
       })
       toast.success(t('sowUpdatedSuccess'))
       onUpdated(updated)
@@ -186,46 +158,6 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
           placeholder="150"
         />
 
-        <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-sm font-medium text-neutral-700">
-              {t('standardGestation')}
-            </span>
-            <span className="text-sm text-neutral-500">
-              {t('daysLeftShort', { n: STANDARD_GESTATION_DAYS })}
-            </span>
-          </div>
-
-          <label className="mt-3 flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={hasPreviousGestation}
-              onChange={(e) => toggleHasPreviousGestation(e.target.checked)}
-              className="size-4 rounded border-neutral-300 text-emerald-600 focus:ring-emerald-500"
-            />
-            <span className="text-sm font-medium text-neutral-700">
-              {t('hasPreviousGestation')}
-            </span>
-          </label>
-
-          {hasPreviousGestation && (
-            <div className="mt-3">
-              <TextField
-                id={previousGestationId}
-                label={t('previousGestationDays')}
-                type="number"
-                inputMode="numeric"
-                min={MIN_GESTATION_DAYS}
-                max={MAX_GESTATION_DAYS}
-                value={previousGestationDaysText}
-                onChange={(e) => setPreviousGestationDaysText(e.target.value)}
-                placeholder="116"
-                error={previousGestationBad ? gestationRange : check.show(problems.previousGestation)}
-              />
-            </div>
-          )}
-        </div>
-
         <TextArea
           label={`${t('notes')} (${t('optional')})`}
           rows={3}
@@ -239,7 +171,6 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
             items={[
               ...(tagId.trim() ? [] : [t('sowIdLabel')]),
               ...(breed === OTHER_BREED && !otherBreedText.trim() ? [t('otherBreed')] : []),
-              ...(hasPreviousGestation && !previousGestationDaysText.trim() ? [t('previousGestationDays')] : []),
             ]}
             tried={check.tried}
           />

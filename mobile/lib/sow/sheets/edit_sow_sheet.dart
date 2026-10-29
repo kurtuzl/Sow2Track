@@ -47,11 +47,6 @@ class _EditSowFormState extends State<_EditSowForm> {
 
   /// Null: not set yet (registered before this was asked).
   late String? _idType = widget.sow.idType;
-  late final TextEditingController _previousGestationDays =
-      TextEditingController(
-    text: widget.sow.previousGestationDays?.toString() ?? '',
-  );
-
   // A sow registered before the breed list changed (e.g. a plain "Yorkshire"
   // or "Large White") won't exact-match any predefined option — that's
   // expected, not a bug. It falls into "Other" so the original value is
@@ -62,7 +57,6 @@ class _EditSowFormState extends State<_EditSowForm> {
   late final TextEditingController _otherBreedText = TextEditingController(
     text: _isKnownBreed ? '' : widget.sow.breed.trim(),
   );
-  late bool _hasPreviousGestation = widget.sow.previousGestationDays != null;
 
   bool _saving = false;
 
@@ -74,7 +68,6 @@ class _EditSowFormState extends State<_EditSowForm> {
     _sowId.dispose();
     _weight.dispose();
     _notes.dispose();
-    _previousGestationDays.dispose();
     _otherBreedText.dispose();
     _looks.dispose();
     _pen.dispose();
@@ -88,25 +81,6 @@ class _EditSowFormState extends State<_EditSowForm> {
     if (!_formKey.currentState!.validate()) {
       goToFirstProblem(context);
       return;
-    }
-
-    int? previousGestationDays;
-    if (_hasPreviousGestation) {
-      final parsed = int.tryParse(_previousGestationDays.text.trim());
-      if (parsed == null ||
-          parsed < minGestationDays ||
-          parsed > maxGestationDays) {
-        showSnack(
-          context,
-          context.tRead('previousGestationDaysRange', {
-            'min': minGestationDays,
-            'max': maxGestationDays,
-          }),
-          isError: true,
-        );
-        return;
-      }
-      previousGestationDays = parsed;
     }
 
     // "Other" saves the typed text as the actual breed — never the literal
@@ -132,8 +106,7 @@ class _EditSowFormState extends State<_EditSowForm> {
             breed: finalBreed,
             weight: _weight.text.trim(),
             notes: _notes.text.trim(),
-            previousGestationDays: previousGestationDays,
-            clearPreviousGestationDays: !_hasPreviousGestation,
+            // Previous gestation isn't asked any more: a saved one is kept.
           );
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -156,7 +129,6 @@ class _EditSowFormState extends State<_EditSowForm> {
     final missing = [
       if (typed.isEmpty) context.t('sowIdLabel'),
       if (_breed == sowOtherBreedOption && _otherBreedText.text.trim().isEmpty) context.t('otherBreed'),
-      if (_hasPreviousGestation && _previousGestationDays.text.trim().isEmpty) context.t('previousGestationDays'),
     ];
     return Form(
       key: _formKey,
@@ -185,12 +157,6 @@ class _EditSowFormState extends State<_EditSowForm> {
             enabled: !_saving,
             onBreedChanged: (v) => setState(() => _breed = v),
             otherBreedText: _otherBreedText,
-            hasPreviousGestation: _hasPreviousGestation,
-            onHasPreviousGestationChanged: (v) => setState(() {
-              _hasPreviousGestation = v;
-              if (!v) _previousGestationDays.clear();
-            }),
-            previousGestationDays: _previousGestationDays,
           ),
           const SizedBox(height: 24),
           StillNeeded(items: missing, tried: _tried),

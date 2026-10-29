@@ -183,7 +183,7 @@ describe('GestationPage — one switch: In Gestation | Awaiting Check | Needs Re
     expect(screen.queryByTestId('card-heat-chip')).toBeNull()
   })
 
-  it('Needs Rebreeding: only unsuccessful breedings, bred longest ago first, with the return-to-heat chip', async () => {
+  it('Needs Rebreeding: only unsuccessful breedings, bred longest ago first — no heat day count', async () => {
     renderPage()
     fireEvent.click(await screen.findByTestId('gestation-tab-rebreed'))
     const group = screen.getByTestId('awaiting-group-needs-rebreeding')
@@ -191,10 +191,7 @@ describe('GestationPage — one switch: In Gestation | Awaiting Check | Needs Re
     expect(within(group).getByText('SOW-u1')).toBeTruthy()
     expect(within(group).getByText('SOW-u2')).toBeTruthy()
     expect(screen.queryByText('SOW-p1')).toBeNull()
-    expect(screen.getAllByTestId('card-heat-chip').map((c) => c.textContent)).toEqual([
-      `Day 20 · ${en.heatChipWindow}`,
-      `Day 2 · ${en.heatChipBefore}`,
-    ])
+    expect(screen.queryByTestId('card-heat-chip')).toBeNull()
   })
 
   it('an empty list says so', async () => {

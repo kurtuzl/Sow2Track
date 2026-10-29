@@ -1,4 +1,4 @@
-import { getManilaToday, getTodayString, parseISODate, toISODate } from './dates'
+import { getManilaToday, parseISODate, toISODate } from './dates'
 import type { TranslationKey } from './i18n/translations'
 
 /** Default gestation length used by the Figma prototype. */
@@ -95,11 +95,6 @@ export function farrowingCountdownLabel(
   return t('farrowCountdown', { n: daysLeft })
 }
 
-/** Sows commonly return to heat about this many days after an unsuccessful
- *  breeding — guidance shown in the Rebreed form, never enforced. */
-export const RETURN_TO_HEAT_MIN_DAYS = 18
-export const RETURN_TO_HEAT_MAX_DAYS = 24
-
 /** Whole calendar days from one `YYYY-MM-DD` date to another. */
 export function daysBetweenDates(from: string, to: string): number {
   return Math.round((parseISODate(to).getTime() - parseISODate(from).getTime()) / MS_PER_DAY)
@@ -175,46 +170,6 @@ export function nursingDayOf(
   if (!last) return null
   const day = daysBetweenDates(last, breedingDate)
   return day < NURSING_WARNING_DAYS ? day : null
-}
-
-export type ReturnToHeatPhase = 'before' | 'window' | 'beyond'
-
-export interface ReturnToHeatStatus {
-  /** Whole days from the unsuccessful breeding to today (Philippine time), ≥ 0. */
-  daysElapsed: number
-  /** Unsuccessful breeding date + 18 and + 24 days (`YYYY-MM-DD`). */
-  windowStart: string
-  windowEnd: string
-  phase: ReturnToHeatPhase
-  /** 0–100 progress toward the end of the usual window (day 24). */
-  progress: number
-}
-
-/**
- * Return-to-heat indicator for the Rebreed form — informational only, it
- * never blocks a rebreeding date. Measured from the unsuccessful breeding
- * date to TODAY (Philippine time), independent of the date being entered.
- * Before day 18 → 'before'; days 18–24 → 'window'; after day 24 → 'beyond'.
- * Same as Mobile's `returnToHeatStatus`.
- */
-export function returnToHeatStatus(
-  failedBreedingDate: string,
-  today: string = getTodayString(),
-): ReturnToHeatStatus {
-  const daysElapsed = Math.max(0, daysBetweenDates(failedBreedingDate, today))
-  const phase: ReturnToHeatPhase =
-    daysElapsed < RETURN_TO_HEAT_MIN_DAYS
-      ? 'before'
-      : daysElapsed <= RETURN_TO_HEAT_MAX_DAYS
-        ? 'window'
-        : 'beyond'
-  return {
-    daysElapsed,
-    windowStart: expectedFarrowingDate(failedBreedingDate, RETURN_TO_HEAT_MIN_DAYS),
-    windowEnd: expectedFarrowingDate(failedBreedingDate, RETURN_TO_HEAT_MAX_DAYS),
-    phase,
-    progress: Math.min(100, Math.round((daysElapsed / RETURN_TO_HEAT_MAX_DAYS) * 100)),
-  }
 }
 
 export type FarrowingUrgency = 'overdue' | 'near' | 'onTrack'

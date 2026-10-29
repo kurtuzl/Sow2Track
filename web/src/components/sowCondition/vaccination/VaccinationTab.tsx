@@ -5,9 +5,8 @@ import { cycleNumbersOf } from '../../../lib/cycles'
 import { toast } from 'sonner'
 import { vaccinationRecordApi } from '../../../lib/api/vaccinationRecords'
 import { caretakerApi } from '../../../lib/api/caretakers'
-import { formatDate, formatDisplayDate, getTodayString } from '../../../lib/dates'
+import { formatDate, getTodayString } from '../../../lib/dates'
 import { breedingApi, type LitterEndInput } from '../../../lib/api/breedings'
-import { heatAfterLitter } from '../../../lib/litterEnd'
 import { LitterEndWindow } from '../../gestation/LitterEndWindow'
 import { taskApi } from '../../../lib/api/tasks'
 import {
@@ -139,7 +138,7 @@ interface VaxSectionData {
 }
 
 export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange, focused = false, initialRecordId }: Props) {
-  const { t, language } = useLanguage()
+  const { t } = useLanguage()
   const today = getTodayString()
 
   const [records, setRecords] = useState<VaccinationRecord[]>([])
@@ -709,14 +708,7 @@ export function VaccinationTab({ sows, breedings, initialSowId, onBreedingChange
       await loadRecords(true)
       showRecords([record.id], 'flashDone')
       const tag = sows.find((s) => s.id === litter.sowId)?.tagId ?? litter.sowNumber
-      const heat = heatAfterLitter(
-        input.weanedOn,
-        Math.max(0, daysBetween(litter.farrowingDate!, input.weanedOn)),
-        (iso) => formatDisplayDate(iso, language).replace(/,? \d{4}$/, ''),
-      )
-      toast.success(
-        `${t('litterSavedFor', { sow: tag })} ${heat.soon ? t('litterHeatLine', { date: heat.date }) : t('litterHeatSecondLine', { date: heat.date })}`,
-      )
+      toast.success(`${t('litterSavedFor', { sow: tag })} ${t('litterHeatLine')}`)
       return true
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotRecordWeaning'))

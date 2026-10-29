@@ -10,10 +10,6 @@ import {
 import { ConfirmPregnantDialog, NotPregnantDialog } from './PregnancyDecisionDialogs'
 import { RebreedHeatBox } from './BreedingFormParts'
 import { formatDisplayDate, formatReadableDate, getTodayString } from '../../lib/dates'
-import {
-  daysBetweenDates,
-  returnToHeatStatus,
-} from '../../lib/gestation'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding } from '../../lib/types'
 import type { NotPregnantReason, RebreedInput } from '../../lib/api/breedings'
@@ -21,7 +17,6 @@ import { PregnancyCheckPanel } from './PregnancyCheckPanel'
 import { RebreedModal } from './RebreedModal'
 import { SowDiedLink } from './SowDiedLink'
 import { LOST_REASON_KEYS, confirmFromDate } from '../../lib/gestation'
-import { addDaysToDate } from '../../lib/vaccinationTimeline'
 import {
   attemptChecks,
   checkStatusOf,
@@ -139,15 +134,9 @@ export function PendingBreedingCard({
     setMarkingNotPregnant(true)
   }
 
-  // Return-to-heat guidance (informational only — never blocks the date).
-  // Two different values: days elapsed since the failed attempt as of TODAY
-  // (the indicator), and the gap to the SELECTED rebreeding date (below).
-  const heat = returnToHeatStatus(failedAttemptDate, today)
   // Lost because she came back into heat: she was in heat the day it was
-  // noticed — no "too early" from then; her next heat is ~3 weeks later.
+  // noticed — no "too early" from then; no date for her next heat.
   const seenInHeat = lost?.lostReason === 'returned-to-heat'
-  const nextHeat = addDaysToDate(failedAttemptDate, 21)
-  const heatDaysToGo = daysBetweenDates(today, heat.windowStart)
   /** "Nov 13" — a date without its year. */
   const shortDate = (iso: string) => formatReadableDate(iso, language).replace(/,? \d{4}$/, '')
 
@@ -252,7 +241,7 @@ export function PendingBreedingCard({
             )}
             </div>
             )}
-            {/* At-a-glance return-to-heat status (counted to today). */}
+            {/* Her heat checks. */}
             {showChecks && onRecordCheck && (
               <PregnancyCheckPanel
                 breeding={breeding}
@@ -285,30 +274,13 @@ export function PendingBreedingCard({
                 body={
                   today <= failedAttemptDate
                     ? t('heatSeenNowBody')
-                    : t('heatSeenNextBody', { date: shortDate(nextHeat) })
+                    : t('heatSeenNextBody')
                 }
               />
             )}
             {isUnsuccessful && !seenInHeat && (
-              <RebreedHeatBox
-                phase={heat.phase}
-                title={
-                  heat.phase === 'window'
-                    ? t('heatNowTitle')
-                    : heat.phase === 'before'
-                      ? t('heatSoonTitle', { from: shortDate(heat.windowStart), to: shortDate(heat.windowEnd) })
-                      : t('heatPastTitle')
-                }
-                body={
-                  heat.phase === 'window'
-                    ? t('heatNowBody', { from: shortDate(heat.windowStart), to: shortDate(heat.windowEnd) })
-                    : heat.phase === 'before'
-                      ? heatDaysToGo === 1
-                        ? t('heatSoonBodyOne')
-                        : t('heatSoonBody', { n: heatDaysToGo })
-                      : t('heatPastBody', { from: shortDate(heat.windowStart), to: shortDate(heat.windowEnd) })
-                }
-              />
+              // No day count or dates for her heat: every farm and sow differs.
+              <RebreedHeatBox phase="before" title={t('nowBreedWhenHeat')} body={t('sbHeatSigns')} />
             )}
             </div>
             <div /><div /><div /><div /><div /><div />

@@ -22,7 +22,6 @@ import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/caretaker_controller.dart';
 import '../../home/widgets/litter_end_sheet.dart';
-import '../../home/widgets/litter_end_words.dart';
 import '../../state/auth_controller.dart';
 import '../../state/breeding_controller.dart';
 import '../../state/my_home_controller.dart';
@@ -305,14 +304,9 @@ class _VaccinationTabState extends State<VaccinationTab> {
       startWeaned: true,
     );
     if (picked == null || !mounted) return;
-    final heat = heatAfterLitter(
-      picked.weanedOn,
-      vaxDaysBetween(litter.farrowingDate!, picked.weanedOn).clamp(0, 999),
-      (iso) => context.fmtDateRead(iso).replaceFirst(RegExp(r',? \d{4}$'), ''),
-    );
     final message =
         '${context.tRead('litterSavedFor', {'sow': sowTag})} '
-        '${context.tRead(heat.soon ? 'litterHeatLine' : 'litterHeatSecondLine', {'date': heat.date})}';
+        '${context.tRead('litterHeatLine')}';
     final caretaker = context.read<AuthController?>()?.isCaretaker ?? false;
     final mine = context.read<MyHomeController?>();
     final breedings = context.read<BreedingController?>();

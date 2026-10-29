@@ -4,7 +4,7 @@ import type { Breeding, LitterEndReason, LitterEndWhy } from '../../lib/types'
 import type { LitterEndInput } from '../../lib/api/breedings'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
 import { addDaysToDate, daysBetween, PLANNED_WEANING_DAYS } from '../../lib/vaccinationTimeline'
-import { heatAfterLitter, LITTER_DIED_WHY, LITTER_END_CHOICES, LITTER_GONE_WHY, LITTER_NOTE_MAX } from '../../lib/litterEnd'
+import { LITTER_DIED_WHY, LITTER_END_CHOICES, LITTER_GONE_WHY, LITTER_NOTE_MAX } from '../../lib/litterEnd'
 import { useLanguage } from '../../hooks/useLanguage'
 import { Modal, ModalFooter } from '../ui/Modal'
 import { DateField } from '../ui/DateField'
@@ -79,8 +79,6 @@ export function LitterEndWindow({
   const countNumber = count.trim() === '' ? null : Number(count)
   const lost = countNumber != null && Number.isInteger(countNumber) ? bornAlive - countNumber : 0
   const early = reason === 'weaned' && date < weaning
-  // When her heat comes after this date (first, or better her second).
-  const heat = heatAfterLitter(date, Math.max(0, daysBetween(farrowed, date)), short)
   // Save waits for a choice and a date; Weaned also needs how many (a
   // survival count for every weaning).
   const blocked = !reason || !date || (reason === 'weaned' && (countNumber == null || !Number.isInteger(countNumber)))
@@ -264,7 +262,7 @@ export function LitterEndWindow({
         {reason && (
           <p className="rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-xs leading-[1.55] text-neutral-700">
             {reason === 'weaned' ? t('litterSumWeaned') : t('litterSumEnded')}{' '}
-            {heat.soon ? t('litterHeatSoon', { date: heat.date }) : t('litterHeatSecond', { date: heat.date })}
+            {t('litterHeatSoon')}
           </p>
         )}
 

@@ -40,63 +40,9 @@ String farrowingCountdownText(
   return t('farrowCountdown', {'n': daysRemaining});
 }
 
-/// Sows commonly return to heat about this many days after an unsuccessful
-/// breeding — guidance shown in the Rebreed form, never enforced. Same as
-/// Web's `RETURN_TO_HEAT_MIN_DAYS` / `RETURN_TO_HEAT_MAX_DAYS`.
-const int returnToHeatMinDays = 18;
-const int returnToHeatMaxDays = 24;
-
+/// The heat box colours (RebreedHeatBox): green = in heat now, blue = the
+/// calm "breed her when she shows heat" note.
 enum ReturnToHeatPhase { before, window, beyond }
-
-/// Return-to-heat indicator for the Rebreed form — see [returnToHeatStatus].
-class ReturnToHeatStatus {
-  const ReturnToHeatStatus({
-    required this.daysElapsed,
-    required this.windowStart,
-    required this.windowEnd,
-    required this.phase,
-    required this.progress,
-  });
-
-  /// Whole days from the unsuccessful breeding to today (Philippine time), ≥ 0.
-  final int daysElapsed;
-
-  /// Unsuccessful breeding date + 18 and + 24 days (`yyyy-MM-dd`).
-  final String windowStart;
-  final String windowEnd;
-  final ReturnToHeatPhase phase;
-
-  /// 0–100 progress toward the end of the usual window (day 24).
-  final int progress;
-}
-
-/// Informational only — never blocks a rebreeding date. Measured from the
-/// unsuccessful breeding date to [today] (defaults to today in Philippine
-/// time), independent of the date being entered. Before day 18 → before;
-/// days 18–24 → window; after day 24 → beyond. Same as Web's
-/// `returnToHeatStatus`.
-ReturnToHeatStatus returnToHeatStatus(String failedBreedingDate, [String? today]) {
-  final failed = parseDate(failedBreedingDate) ?? parseDate(todayString())!;
-  final now = parseDate(today ?? todayString())!;
-  // UTC calendar dates, so a device timezone with DST can't shift the count.
-  final elapsed = DateTime.utc(now.year, now.month, now.day)
-      .difference(DateTime.utc(failed.year, failed.month, failed.day))
-      .inDays;
-  final days = elapsed < 0 ? 0 : elapsed;
-  String plus(int n) => dateString(DateTime(failed.year, failed.month, failed.day + n));
-  final pct = (days / returnToHeatMaxDays * 100).round();
-  return ReturnToHeatStatus(
-    daysElapsed: days,
-    windowStart: plus(returnToHeatMinDays),
-    windowEnd: plus(returnToHeatMaxDays),
-    phase: days < returnToHeatMinDays
-        ? ReturnToHeatPhase.before
-        : days <= returnToHeatMaxDays
-            ? ReturnToHeatPhase.window
-            : ReturnToHeatPhase.beyond,
-    progress: pct > 100 ? 100 : pct,
-  );
-}
 
 /// A sow bred within this many days of farrowing is still nursing her
 /// piglets — New Breeding warns first (sows usually come into heat 3–7 days

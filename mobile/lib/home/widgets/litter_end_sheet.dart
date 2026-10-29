@@ -349,18 +349,11 @@ class _LitterEndFormState extends State<_LitterEndForm> {
         ],
         if (_reason != null) ...[
           const SizedBox(height: 12),
-          // When her heat comes after this date (first, or better her second).
-          () {
-            final heat = heatAfterLitter(
-              _date,
-              vaxDaysBetween(_farrowed, _date).clamp(0, 999),
-              _short,
-            );
-            return _Note(
-              '${context.t(_reason == 'weaned' ? 'litterSumWeaned' : 'litterSumEnded')} '
-              '${context.t(heat.soon ? 'litterHeatSoon' : 'litterHeatSecond', {'date': heat.date})}',
-            );
-          }(),
+          // Breed her by her heat signs — no days or dates. Same as Web.
+          _Note(
+            '${context.t(_reason == 'weaned' ? 'litterSumWeaned' : 'litterSumEnded')} '
+            '${context.t('litterHeatSoon')}',
+          ),
         ],
         const SizedBox(height: 16),
         PrimaryButton(

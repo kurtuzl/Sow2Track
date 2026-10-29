@@ -49,8 +49,8 @@ describe('LitterEndWindow', () => {
   it('All died → Other opens a box to type; Save sends why "other" with the typed text', async () => {
     const { onSave, onClose } = open(1)
     fireEvent.click(screen.getByTestId('after-farrowing-reason-b1-died'))
-    // Day 1: watch for her heat signs; her next heat comes about 3 weeks after the first.
-    expect(screen.getByText(`${en.litterSumEnded} ${en.litterHeatSecond}`)).toBeTruthy()
+    // Day 1: watch for her heat signs (no days or dates).
+    expect(screen.getByText(`${en.litterSumEnded} ${en.litterHeatSoon}`)).toBeTruthy()
     expect(screen.queryByTestId('litter-died-other-text')).toBeNull()
     fireEvent.click(screen.getByTestId('litter-died-why-other'))
     fireEvent.change(screen.getByTestId('litter-died-other-text'), { target: { value: '  crushed  ' } })

@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
 
-import '../../core/vaccination_timeline.dart' show vaxAddDays;
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 
@@ -59,25 +58,6 @@ const litterGoneWhy = [
 
 /// The typed "Other" reason / Gone early note.
 const litterNoteMax = 120;
-
-/// Her heat after her piglets are done (ended [endDate], after [nursedDays]
-/// of nursing): nursed 21+ days → her first heat, 4–7 days after; less →
-/// better to wait for her second heat, 25–28 days after. [short] writes a
-/// date ("Nov 23"); the range reads "Nov 23–26" within a month. Same as
-/// Web's `heatAfterLitter`.
-({bool soon, String date}) heatAfterLitter(
-  String endDate,
-  int nursedDays,
-  String Function(String iso) short,
-) {
-  final soon = nursedDays >= 21;
-  final from = vaxAddDays(endDate, soon ? 4 : 25);
-  final to = vaxAddDays(endDate, soon ? 7 : 28);
-  final date = from.substring(0, 7) == to.substring(0, 7)
-      ? '${short(from)}–${int.parse(to.substring(8))}'
-      : '${short(from)}–${short(to)}';
-  return (soon: soon, date: date);
-}
 
 /// The small line under it: "10 of 12 weaned", "Crushed", "Sold", the typed
 /// "Other" in quotes, or (older records) where they went and why ("to Bella ·

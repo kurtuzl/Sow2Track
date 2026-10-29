@@ -65,27 +65,6 @@ export const LITTER_GONE_WHY: { value: LitterEndWhy; key: TranslationKey }[] = [
 /** The typed "Other" reason / Gone early note. */
 export const LITTER_NOTE_MAX = 120
 
-/** Her heat after her piglets are done (ended [endDate], after [nursedDays]
- *  of nursing): nursed 21+ days → her first heat, 4–7 days after; less →
- *  better to wait for her second heat, 25–28 days after. [short] writes a
- *  date ("Nov 23"); the range reads "Nov 23–26" within a month. */
-export function heatAfterLitter(
-  endDate: string,
-  nursedDays: number,
-  short: (iso: string) => string,
-): { soon: boolean; date: string } {
-  const soon = nursedDays >= 21
-  const shift = (n: number) => {
-    const d = new Date(`${endDate}T00:00:00Z`)
-    d.setUTCDate(d.getUTCDate() + n)
-    return d.toISOString().slice(0, 10)
-  }
-  const from = shift(soon ? 4 : 25)
-  const to = shift(soon ? 7 : 28)
-  const date = from.slice(0, 7) === to.slice(0, 7) ? `${short(from)}–${Number(to.slice(8))}` : `${short(from)}–${short(to)}`
-  return { soon, date }
-}
-
 /** The small line under it: "10 of 12 weaned", "Crushed", "Sold", the typed
  *  "Other" in quotes, or (older records) where they went and why. */
 export function litterEndDetails(b: Breeding, t: (key: TranslationKey, vars?: Record<string, string | number>) => string): string {

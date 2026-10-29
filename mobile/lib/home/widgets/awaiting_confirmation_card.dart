@@ -7,7 +7,6 @@ import '../../core/app_colors.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../core/gestation.dart';
-import '../../core/vaccination_timeline.dart' show vaxAddDays;
 import '../../core/pregnancy_check.dart';
 import '../../pregnancy_check/assign_heat_check_sheet.dart';
 import '../../pregnancy_check/pregnancy_check_panel.dart';
@@ -301,8 +300,8 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
   }
 
   Widget _heatBox(BuildContext context) {
-    // Came back into heat: "In heat now" that day, then her next heat in
-    // about 3 weeks — not "too early" 18 days later. Same as Web.
+    // Came back into heat: "In heat now" that day, then keep watching — no
+    // date for her next heat. Same as Web.
     if (_seenInHeat) {
       final seen = _short(context, _failedAttemptDate);
       final now = todayString().compareTo(_failedAttemptDate) <= 0;
@@ -313,43 +312,14 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
             : context.t('heatSeenTitle', {'date': seen}),
         body: now
             ? context.t('heatSeenNowBody')
-            : context.t('heatSeenNextBody', {
-                'date': _short(context, vaxAddDays(_failedAttemptDate, 21)),
-              }),
+            : context.t('heatSeenNextBody'),
       );
     }
-    final heat = returnToHeatStatus(_failedAttemptDate);
-    final from = _short(context, heat.windowStart);
-    final to = _short(context, heat.windowEnd);
-    final today = parseDate(todayString());
-    final start = parseDate(heat.windowStart);
-    final toGo = today == null || start == null
-        ? 0
-        : calendarDaysBetween(today, start);
+    // No day count or dates for her heat: every farm and sow differs.
     return RebreedHeatBox(
-      phase: heat.phase,
-      title: switch (heat.phase) {
-        ReturnToHeatPhase.window => context.t('heatNowTitle'),
-        ReturnToHeatPhase.before => context.t('heatSoonTitle', {
-          'from': from,
-          'to': to,
-        }),
-        ReturnToHeatPhase.beyond => context.t('heatPastTitle'),
-      },
-      body: switch (heat.phase) {
-        ReturnToHeatPhase.window => context.t('heatNowBody', {
-          'from': from,
-          'to': to,
-        }),
-        ReturnToHeatPhase.before =>
-          toGo == 1
-              ? context.t('heatSoonBodyOne')
-              : context.t('heatSoonBody', {'n': toGo}),
-        ReturnToHeatPhase.beyond => context.t('heatPastBody', {
-          'from': from,
-          'to': to,
-        }),
-      },
+      phase: ReturnToHeatPhase.before,
+      title: context.t('nowBreedWhenHeat'),
+      body: context.t('sbHeatSigns'),
     );
   }
 
@@ -859,21 +829,6 @@ class _RebreedForm extends StatelessWidget {
         : context.t('sameAsBefore');
     String short(String iso) =>
         context.fmtDate(iso).replaceFirst(RegExp(r',? \d{4}$'), '');
-    // Her heat days, and where the picked date falls — guidance only, it
-    // never blocks a date (same as before).
-    final heat = returnToHeatStatus(minDate);
-    final from = parseDate(minDate);
-    final to = parseDate(date);
-    final gap = from == null || to == null
-        ? null
-        : calendarDaysBetween(from, to);
-    final early =
-        !seenInHeat && gap != null && gap >= 0 && gap < returnToHeatMinDays;
-    final inHeat =
-        !seenInHeat &&
-        gap != null &&
-        gap >= returnToHeatMinDays &&
-        gap <= returnToHeatMaxDays;
     const label = TextStyle(
       fontSize: 13,
       fontWeight: FontWeight.w600,
@@ -890,12 +845,9 @@ class _RebreedForm extends StatelessWidget {
           ],
           BreedingInfoLine(
             seenInHeat
-                ? context.t('rebreedSeenInHeat', {
-                    'date': short(minDate),
-                    'next': short(vaxAddDays(minDate, 21)),
-                  })
+                ? context.t('rebreedSeenInHeat', {'date': short(minDate)})
                 : '${context.t(lost ? 'rebreedLostOn' : 'rebreedLastBredOn', {'date': short(minDate)})} '
-                      '${context.t('rebreedHeatLine', {'from': short(heat.windowStart), 'to': short(heat.windowEnd)})}',
+                      '${context.t('rebreedHeatLine')}',
             key: const Key('rebreedHeatInfo'),
           ),
           const SizedBox(height: 14),
@@ -907,19 +859,7 @@ class _RebreedForm extends StatelessWidget {
             maxDate: todayString(),
             onChanged: onDate,
           ),
-          if (early)
-            BreedingDateNote(
-              context.t('rebreedEarlyNote', {'from': short(heat.windowStart)}),
-              key: const Key('rebreedGap'),
-              tone: BreedingNoteTone.warn,
-            )
-          else if (inHeat)
-            BreedingDateNote(
-              context.t('rebreedInHeatDays'),
-              key: const Key('rebreedGap'),
-              tone: BreedingNoteTone.ok,
-            )
-          else if (seenInHeat && date == minDate)
+          if (seenInHeat && date == minDate)
             BreedingDateNote(
               context.t('rebreedSeenThatDay'),
               key: const Key('rebreedGap'),

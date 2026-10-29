@@ -21,10 +21,8 @@ import { PregnancyLostModal } from '../../components/gestation/PregnancyLostModa
 import { RebreedAskDialog } from '../../components/gestation/RebreedAskDialog'
 import { breedingApi, type LitterEndInput, type NotPregnantReason, type RebreedInput } from '../../lib/api/breedings'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
-import { heatAfterLitter } from '../../lib/litterEnd'
 import {
   addDaysToDate,
-  daysBetween,
   farrowingDayPlanOf,
   PEN_CLEANING,
   PEN_TRANSFER,
@@ -549,12 +547,7 @@ export function GestationPage() {
       setTimeout(leave, 300)
     }, FLASH_MS)
     const tag = afterFarrowing.find((a) => a.breeding.id === breeding.id)?.sow.tagId ?? breeding.sowNumber
-    const heat = heatAfterLitter(
-      input.weanedOn,
-      Math.max(0, daysBetween(breeding.farrowingDate!, input.weanedOn)),
-      (iso) => formatDisplayDate(iso, language).replace(/,? \d{4}$/, ''),
-    )
-    const heatLine = heat.soon ? t('litterHeatLine', { date: heat.date }) : t('litterHeatSecondLine', { date: heat.date })
+    const heatLine = t('litterHeatLine')
     toast.success(`${t('litterSavedFor', { sow: tag })} ${heatLine}`, {
       duration: 10000,
       // Undo: nursing again, her Weaning plan back — her card stays.

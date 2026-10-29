@@ -16,7 +16,6 @@ import { FieldError, FieldNote, StillNeeded } from '../ui/FormNotes'
 import { REQUIRED_MARK, selectClass } from '../../lib/formStyles'
 import { useFormCheck } from '../../hooks/useFormCheck'
 import { breedBlockOf } from '../../lib/litterCare'
-import { heatAfterLitter } from '../../lib/litterEnd'
 
 interface BreedingFormModalProps {
   open: boolean
@@ -73,11 +72,9 @@ export function BreedingFormModal({
         .sort((x, y) => (x.farrowingDate! < y.farrowingDate! ? 1 : -1))[0]
     : undefined
   const weanedOnDate = weanedLitter?.weanedOn ?? null
-  // Her heat after her piglets were done (weaned / all died / gone — or, 0
-  // born alive, the day she farrowed), until she's bred again: nursed 21+
-  // days → her heat comes 4–7 days after; less → bred at her first heat she
-  // may give a smaller litter, many farmers wait for her second (a warning
-  // only).
+  // Her piglets were done (weaned / all died / gone — or, 0 born alive, the
+  // day she farrowed) and she isn't bred again yet: the heat note adds "soon
+  // after weaning" — no days or dates.
   const litterEndedOn =
     weanedLitter?.weanedOn ?? (weanedLitter?.bornAlive === 0 ? weanedLitter.farrowingDate! : null)
   const nursedDays =
@@ -85,10 +82,7 @@ export function BreedingFormModal({
   const bredSince =
     nursedDays !== null &&
     breedings.some((b) => b.sowId === weanedLitter!.sowId && b.breedingDate > weanedLitter!.farrowingDate!)
-  const heat =
-    nursedDays !== null && !bredSince
-      ? heatAfterLitter(litterEndedOn!, nursedDays, (iso) => formatDisplayDate(iso, language).replace(/,? \d{4}$/, ''))
-      : null
+  const endedNotBred = nursedDays !== null && !bredSince
   // The earliest breeding date: after her farrowing, and on or after her weaning.
   const minBreedDate = [canBreedFrom, weanedOnDate].filter(Boolean).sort().pop() ?? undefined
   /** The note under Breeding Date: a date too early (the only hard rule), or
@@ -360,7 +354,7 @@ export function BreedingFormModal({
             her heat usually comes soon [52]. */}
         {pickedSow && !block && (
           <FieldNote tone="tip" testId="breed-heat-soon">
-            {heat && weanedOnDate ? `${t('breedHeatAfterWeaning')} ${t('breedHeatSoon')}` : t('breedHeatSoon')}
+            {endedNotBred && weanedOnDate ? `${t('breedHeatAfterWeaning')} ${t('breedHeatSoon')}` : t('breedHeatSoon')}
           </FieldNote>
         )}
         {block?.reason === 'BEFORE_WEANING' && weanedOnDate && (

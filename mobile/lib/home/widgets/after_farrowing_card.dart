@@ -25,7 +25,6 @@ import '../../state/my_home_controller.dart';
 import '../../state/vaccination_controller.dart';
 import 'care_row.dart';
 import 'litter_end_sheet.dart';
-import 'litter_end_words.dart';
 import 'sow_died_link.dart';
 
 typedef _Tone = ({Color strip, Color box, Color boxBorder, Color big});
@@ -101,14 +100,9 @@ class AfterFarrowingCard extends StatelessWidget {
     // Taken now: her card (and this context) leaves the list after the save.
     final overlay = Overlay.of(context, rootOverlay: true);
     final weanedTag = context.tRead('flashWeaned');
-    final heat = heatAfterLitter(
-      picked.weanedOn,
-      vaxDaysBetween(breeding.farrowingDate!, picked.weanedOn).clamp(0, 999),
-      (iso) => context.fmtDateRead(iso).replaceFirst(RegExp(r',? \d{4}$'), ''),
-    );
     final message =
         '${context.tRead('litterSavedFor', {'sow': sow.tagId})} '
-        '${context.tRead(heat.soon ? 'litterHeatLine' : 'litterHeatSecondLine', {'date': heat.date})}';
+        '${context.tRead('litterHeatLine')}';
     final undoLabel = context.tRead('undoAction');
     final undone = context.tRead('weanUndone', {'sow': sow.tagId});
     final moved = context.tRead('flashMovedHere');

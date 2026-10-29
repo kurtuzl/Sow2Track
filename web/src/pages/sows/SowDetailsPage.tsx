@@ -36,7 +36,7 @@ import { getMyProfile } from '../../lib/api/users'
 import type { OpenHeatTask } from '../../lib/pregnancyCheck'
 import { CareRecordsModal } from '../../components/sows/CareRecordsModal'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
-import { daysBetween, isWeanedBy, sowLifecycleOf, sowStageOf } from '../../lib/vaccinationTimeline'
+import { sowLifecycleOf, sowStageOf } from '../../lib/vaccinationTimeline'
 import {
   LOST_REASON_KEYS,
   attemptOutcomeOf,
@@ -50,6 +50,7 @@ import type { ArchiveReason, Boar, Breeding, Caretaker, HealthAssessment, Sow, V
 import { ARCHIVE_REASON_KEY } from '../../lib/archiveReason'
 import { ArchiveSowDialog } from '../../components/sows/ArchiveSowDialog'
 import { compareChronology } from '../../lib/cycles'
+import { cycleStatusOf } from '../../lib/cycleStatus'
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { IdTypeBadge } from '../../components/sows/IdentificationFields'
 import { useFlash } from '../../hooks/useFlash'
@@ -60,20 +61,6 @@ import { LitterFixDialog } from '../../components/gestation/LitterFixDialog'
 // Cycle numbers: lib/cycles.ts compareChronology (when each cycle was entered,
 // breeding date as tie-breaker) — the same rule on every page. The list is
 // displayed strictly by that number, highest first.
-
-// One status name per cycle, everywhere (Awaiting Check / In Gestation /
-// Unsuccessful / Nursing / Weaned / Farrowed).
-function cycleStatusOf(breeding: Breeding, today: string): { key: TranslationKey; cls: string; dot: string } {
-  if (!breeding.completed) {
-    if (breeding.pregnancyStatus === 'pending') return { key: 'cycleStatusAwaiting', cls: 'bg-amber-100 text-amber-800', dot: 'bg-amber-600' }
-    if (breeding.pregnancyStatus === 'unsuccessful') return { key: 'unsuccessful', cls: 'bg-red-100 text-red-800', dot: 'bg-red-600' }
-    return { key: 'inGestation', cls: 'bg-emerald-100 text-emerald-800', dot: 'bg-emerald-600' }
-  }
-  if (breeding.weanedOn) return { key: 'cycleStatusWeaned', cls: 'bg-neutral-100 text-neutral-700', dot: 'bg-neutral-500' }
-  if (breeding.farrowingDate && !isWeanedBy(breeding, today) && daysBetween(breeding.farrowingDate, today) <= 37)
-    return { key: 'cycleStatusNursing', cls: 'bg-pink-100 text-pink-800', dot: 'bg-pink-600' }
-  return { key: 'cycleStatusFarrowed', cls: 'bg-neutral-100 text-neutral-700', dot: 'bg-neutral-500' }
-}
 
 export function SowDetailsPage() {
   const { id = '' } = useParams()

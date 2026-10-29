@@ -7,6 +7,7 @@ import { TextField } from '../ui/TextField'
 import { useAuth } from '../../hooks/useAuth'
 import { useLanguage } from '../../hooks/useLanguage'
 import { getMyProfile, updateMyProfile } from '../../lib/api/users'
+import { ApiError } from '../../lib/api/client'
 import { friendlyAuthError, isWrongCurrentPassword } from '../../lib/authErrors'
 import { StillNeeded } from '../ui/FormNotes'
 import { useFormCheck } from '../../hooks/useFormCheck'
@@ -38,6 +39,8 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
   const [savedRecovery, setSavedRecovery] = useState('')
   const [phone, setPhone] = useState('')
   const [recoveryEmail, setRecoveryEmail] = useState('')
+  const [recoveryError, setRecoveryError] = useState('')
+  const [phoneError, setPhoneError] = useState('')
   useEffect(() => {
     let alive = true
     getMyProfile()
@@ -74,10 +77,27 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
         await updateDisplayName(trimmedName)
       }
       if (phoneChanged || recoveryChanged) {
-        await updateMyProfile({
-          ...(phoneChanged ? { phone: phone.trim() } : {}),
-          ...(recoveryChanged ? { recoveryEmail: recoveryEmail.trim() } : {}),
-        })
+        try {
+          await updateMyProfile({
+            ...(phoneChanged ? { phone: phone.trim() } : {}),
+            ...(recoveryChanged ? { recoveryEmail: recoveryEmail.trim() } : {}),
+          })
+        } catch (error) {
+          // Someone else's login can't be the recovery email: say so on the field.
+          if (error instanceof ApiError && error.reason === 'RECOVERY_IS_CARETAKER') {
+            setRecoveryError(t('recoveryIsCaretaker'))
+            return
+          }
+          if (error instanceof ApiError && error.reason === 'RECOVERY_IS_ANOTHER_LOGIN') {
+            setRecoveryError(t('recoveryIsAnotherLogin'))
+            return
+          }
+          if (error instanceof ApiError && error.reason === 'PHONE_IN_USE') {
+            setPhoneError(t('phoneInUse'))
+            return
+          }
+          throw error
+        }
         setSavedPhone(phone.trim())
         setSavedRecovery(recoveryEmail.trim())
       }
@@ -138,9 +158,13 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
           name="phone"
           autoComplete="tel"
           value={phone}
-          onChange={(e) => setPhone(e.target.value)}
+          onChange={(e) => {
+            setPhone(e.target.value)
+            setPhoneError('')
+          }}
           placeholder="0917 123 4567"
           hint={t('phoneOwnerHint')}
+          error={phoneError || undefined}
         />
 
         <TextField
@@ -148,9 +172,13 @@ export function AccountSettingsModal({ onClose }: AccountSettingsModalProps) {
           type="email"
           name="recoveryEmail"
           value={recoveryEmail}
-          onChange={(e) => setRecoveryEmail(e.target.value)}
+          onChange={(e) => {
+            setRecoveryEmail(e.target.value)
+            setRecoveryError('')
+          }}
           placeholder="backup@example.com"
           hint={t('recoveryEmailHint')}
+          error={recoveryError || undefined}
         />
 
         {emailChanged && (

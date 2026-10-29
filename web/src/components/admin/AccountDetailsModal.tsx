@@ -17,6 +17,7 @@ import {
   issueAdminCode,
   recordResetLink,
   type AdminAccountDetails,
+  type AdminSharer,
   type ConfirmMethod,
   type HelpRequest,
 } from '../../lib/api/admin'
@@ -357,6 +358,26 @@ export function AccountDetailsModal({ uid, onClose, onChanged, request = null }:
   )
 }
 
+/** Amber note: someone else can open the place the team confirms with. */
+function SharedWarning({
+  testId,
+  what,
+  sharers,
+  advice,
+}: {
+  testId: string
+  what: string
+  sharers: AdminSharer[]
+  advice: string
+}) {
+  const names = sharers.map((s) => `${s.role} ${s.name ?? '(no name)'}`).join(', ')
+  return (
+    <p data-testid={testId} className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
+      <span className="font-semibold">Heads up:</span> this {what} of {names}. {advice}
+    </p>
+  )
+}
+
 /** Owners only: confirm it's really them, then move the same account (farm
  *  and records stay) to an email they can open, and send a setup link there
  *  so they pick their own password.
@@ -393,9 +414,12 @@ function ChangeEmailModal({
   const [changedTo, setChangedTo] = useState<string | null>(null)
 
   const typed = newEmail.trim().toLowerCase()
+  const sameAsNow = typed !== '' && typed === account.email.trim().toLowerCase()
   const mismatch = again.trim() !== '' && again.trim().toLowerCase() !== typed
   const confirmed = method === 'recoveryEmailCode' ? codeOk : notes.trim() !== ''
-  const ready = confirmed && typed !== '' && again.trim().toLowerCase() === typed
+  const ready = confirmed && typed !== '' && !sameAsNow && again.trim().toLowerCase() === typed
+  const emailSharers = account.sharedWith?.recoveryEmail ?? []
+  const phoneSharers = account.sharedWith?.phone ?? []
   const firstName = account.displayName.split(' ')[0] || account.displayName
 
   const codeMessage = issued
@@ -559,6 +583,14 @@ function ChangeEmailModal({
                     <span className="text-neutral-500">Saved recovery email · </span>
                     <span className="font-medium">{account.recoveryEmail}</span>
                   </div>
+                  {emailSharers.length > 0 && (
+                    <SharedWarning
+                      testId="admin-shared-email"
+                      what="recovery email is also the login"
+                      sharers={emailSharers}
+                      advice="Make sure it's really the Owner replying — ask something only they know, or use the call."
+                    />
+                  )}
                   {!issued ? (
                     <Button size="sm" onClick={() => void makeCode()} loading={working} data-testid="admin-make-code">
                       Make a code
@@ -646,6 +678,14 @@ function ChangeEmailModal({
                   <p className="text-xs text-neutral-500">
                     Call this number. Change the email only if the Owner answers and asks for it.
                   </p>
+                  {phoneSharers.length > 0 && (
+                    <SharedWarning
+                      testId="admin-shared-phone"
+                      what="number is also saved on"
+                      sharers={phoneSharers}
+                      advice="Ask something only the Owner knows, or use the code instead."
+                    />
+                  )}
                 </div>
               )}
             </section>
@@ -674,6 +714,7 @@ function ChangeEmailModal({
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
                   autoComplete="off"
+                  error={sameAsNow ? 'That is already their login email.' : undefined}
                 />
                 <TextField
                   label="Type it again"

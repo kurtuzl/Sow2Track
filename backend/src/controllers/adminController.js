@@ -204,10 +204,37 @@ const getAccount = async (req, res) => {
       [row.uid]
     );
 
+    // Owners: other accounts that log in with this recovery email, or saved
+    // the same phone — whoever answers there might not be the Owner.
+    const sharedWith = { recoveryEmail: [], phone: [] };
+    if (row.role === "Owner" && (row.recovery_email || row.phone)) {
+      const { rows: shareRows } = await pool.query(
+        `SELECT display_name, role,
+                ($2 <> '' AND lower(email) = $2) AS by_email,
+                ($3 <> '' AND regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') = $3) AS by_phone
+           FROM users
+          WHERE uid <> $1
+            AND (($2 <> '' AND lower(email) = $2)
+              OR ($3 <> '' AND regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') = $3))
+          LIMIT 10`,
+        [
+          row.uid,
+          String(row.recovery_email || "").trim().toLowerCase(),
+          String(row.phone || "").replace(/\D/g, ""),
+        ]
+      );
+      for (const s of shareRows) {
+        const who = { name: s.display_name || null, role: s.role };
+        if (s.by_email) sharedWith.recoveryEmail.push(who);
+        if (s.by_phone) sharedWith.phone.push(who);
+      }
+    }
+
     res.json({
       success: true,
       account: {
         ...serializeAccount(row, facts.get(row.uid)),
+        ...(row.role === "Owner" ? { sharedWith } : {}),
         farmDetails: farmRows.map((f) => ({
           name: f.name,
           ...(row.role === "Owner"

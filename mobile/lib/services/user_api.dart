@@ -65,20 +65,21 @@ class NotificationPreferences {
         taskReminderMinutes:
             (json['taskReminderMinutes'] as num?)?.toInt() ?? 15,
         heatCheckReminders: json['heatCheckReminders'] as bool? ?? true,
-        heatCheckReminderHour: (json['heatCheckReminderHour'] as num?)?.toInt() ?? 6,
+        heatCheckReminderHour:
+            (json['heatCheckReminderHour'] as num?)?.toInt() ?? 6,
       );
 
   Map<String, dynamic> toJson() => {
-        'farrowingReminders': farrowingReminders,
-        'taskReminders': taskReminders,
-        'sowAttentionAlerts': sowAttentionAlerts,
-        'caretakerActivity': caretakerActivity,
-        'farrowingPrepDays': farrowingPrepDays,
-        'taskReminderDays': taskReminderDays,
-        'taskReminderMinutes': taskReminderMinutes,
-        'heatCheckReminders': heatCheckReminders,
-        'heatCheckReminderHour': heatCheckReminderHour,
-      };
+    'farrowingReminders': farrowingReminders,
+    'taskReminders': taskReminders,
+    'sowAttentionAlerts': sowAttentionAlerts,
+    'caretakerActivity': caretakerActivity,
+    'farrowingPrepDays': farrowingPrepDays,
+    'taskReminderDays': taskReminderDays,
+    'taskReminderMinutes': taskReminderMinutes,
+    'heatCheckReminders': heatCheckReminders,
+    'heatCheckReminderHour': heatCheckReminderHour,
+  };
 
   NotificationPreferences copyWith({
     bool? farrowingReminders,
@@ -90,18 +91,17 @@ class NotificationPreferences {
     int? taskReminderMinutes,
     bool? heatCheckReminders,
     int? heatCheckReminderHour,
-  }) =>
-      NotificationPreferences(
-        farrowingReminders: farrowingReminders ?? this.farrowingReminders,
-        taskReminders: taskReminders ?? this.taskReminders,
-        sowAttentionAlerts: sowAttentionAlerts ?? this.sowAttentionAlerts,
-        caretakerActivity: caretakerActivity ?? this.caretakerActivity,
-        farrowingPrepDays: farrowingPrepDays ?? this.farrowingPrepDays,
-        taskReminderDays: taskReminderDays ?? this.taskReminderDays,
-        taskReminderMinutes: taskReminderMinutes ?? this.taskReminderMinutes,
-        heatCheckReminders: heatCheckReminders ?? this.heatCheckReminders,
-        heatCheckReminderHour: heatCheckReminderHour ?? this.heatCheckReminderHour,
-      );
+  }) => NotificationPreferences(
+    farrowingReminders: farrowingReminders ?? this.farrowingReminders,
+    taskReminders: taskReminders ?? this.taskReminders,
+    sowAttentionAlerts: sowAttentionAlerts ?? this.sowAttentionAlerts,
+    caretakerActivity: caretakerActivity ?? this.caretakerActivity,
+    farrowingPrepDays: farrowingPrepDays ?? this.farrowingPrepDays,
+    taskReminderDays: taskReminderDays ?? this.taskReminderDays,
+    taskReminderMinutes: taskReminderMinutes ?? this.taskReminderMinutes,
+    heatCheckReminders: heatCheckReminders ?? this.heatCheckReminders,
+    heatCheckReminderHour: heatCheckReminderHour ?? this.heatCheckReminderHour,
+  );
 }
 
 /// Phase 2 Preferences (`language`/`notificationSettings`), read from
@@ -125,7 +125,8 @@ class UserPreferences {
   /// Owners only, optional: used only to confirm it's them if locked out.
   final String? recoveryEmail;
 
-  factory UserPreferences.fromJson(Map<String, dynamic> json) => UserPreferences(
+  factory UserPreferences.fromJson(Map<String, dynamic> json) =>
+      UserPreferences(
         language: json['language'] as String? ?? 'en',
         phone: json['phone'] as String?,
         recoveryEmail: json['recoveryEmail'] as String?,
@@ -172,11 +173,7 @@ class UserApi {
     return _client.post(
       '/api/auth/register',
       authenticated: false,
-      body: {
-        'email': email,
-        'password': password,
-        'displayName': displayName,
-      },
+      body: {'email': email, 'password': password, 'displayName': displayName},
     );
   }
 
@@ -223,14 +220,18 @@ class UserApi {
     String? language,
     NotificationPreferences? notificationSettings,
   }) async {
-    await _client.patch('/api/users/me', body: {
-      'displayName': ?displayName,
-      'email': ?email,
-      'language': ?language,
-      if (notificationSettings != null)
-        'notificationSettings': notificationSettings.toJson(),
-    });
-    if (language != null || notificationSettings != null) onPreferencesSaved?.call();
+    await _client.patch(
+      '/api/users/me',
+      body: {
+        'displayName': ?displayName,
+        'email': ?email,
+        'language': ?language,
+        if (notificationSettings != null)
+          'notificationSettings': notificationSettings.toJson(),
+      },
+    );
+    if (language != null || notificationSettings != null)
+      onPreferencesSaved?.call();
   }
 
   /// `POST /api/help-requests` — login help, "Request help from the team".
@@ -257,11 +258,11 @@ class UserApi {
 
   /// `PATCH /api/users/me` — contact: phone, and the Owner's recovery email
   /// ("" clears one; null leaves it).
-  Future<void> updateContact({String? phone, String? recoveryEmail}) {
-    return _client.patch('/api/users/me', body: {
-      'phone': ?phone,
-      'recoveryEmail': ?recoveryEmail,
-    });
+  Future<void> updateContact({String? phone, String? recoveryEmail}) async {
+    await _client.patch(
+      '/api/users/me',
+      body: {'phone': ?phone, 'recoveryEmail': ?recoveryEmail},
+    );
   }
 
   /// `POST /api/auth/reset-check` — Forgot password asks first whether the

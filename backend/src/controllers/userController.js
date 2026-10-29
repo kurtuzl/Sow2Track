@@ -335,6 +335,23 @@ const updateMyProfile = async (req, res) => {
           message: "Check the phone number — e.g. 0917 123 4567 or +63 917 123 4567."
         });
       }
+      // One number, one account: whoever else answers it could pass as this
+      // person when the team calls to confirm who's asking for help.
+      if (tidy) {
+        const { rows: phoneRows } = await pool.query(
+          `SELECT 1 FROM users
+            WHERE uid <> $1 AND regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') = $2
+            LIMIT 1`,
+          [uid, tidy.replace(/\D/g, "")]
+        );
+        if (phoneRows.length) {
+          return res.status(400).json({
+            success: false,
+            reason: "PHONE_IN_USE",
+            message: "This number is saved on another Sow2Track account. Use a number only you answer."
+          });
+        }
+      }
       values.push(tidy || null);
       setClauses.push(`phone = $${values.length}`);
       result.phone = tidy || null;
@@ -360,6 +377,38 @@ const updateMyProfile = async (req, res) => {
           reason: "SAME_AS_LOGIN_EMAIL",
           message: "Use a different email from the one you log in with."
         });
+      }
+      // A caretaker of this Owner's farm could open it and pass as the Owner
+      // when the team confirms who's asking for help.
+      if (tidy) {
+        const { rows: careRows } = await pool.query(
+          `SELECT 1 FROM caretakers c
+             JOIN farms f ON f.id = c.farm_id
+             LEFT JOIN users cu ON cu.uid = c.caretaker_uid
+            WHERE f.owner_id = $1 AND c.status IN ('active', 'pending')
+              AND (lower(c.email) = $2 OR lower(COALESCE(cu.email, '')) = $2)
+            LIMIT 1`,
+          [uid, tidy]
+        );
+        if (careRows.length) {
+          return res.status(400).json({
+            success: false,
+            reason: "RECOVERY_IS_CARETAKER",
+            message: "This is your caretaker's login email. Use an email only you can open."
+          });
+        }
+        // Someone else's login (another Owner, any role): they could open it.
+        const { rows: loginRows } = await pool.query(
+          `SELECT 1 FROM users WHERE uid <> $1 AND lower(email) = $2 LIMIT 1`,
+          [uid, tidy]
+        );
+        if (loginRows.length) {
+          return res.status(400).json({
+            success: false,
+            reason: "RECOVERY_IS_ANOTHER_LOGIN",
+            message: "This email is used to log in to another Sow2Track account. Use an email only you can open."
+          });
+        }
       }
       values.push(tidy || null);
       setClauses.push(`recovery_email = $${values.length}`);

@@ -10,6 +10,7 @@ import '../../shared/widgets/primary_button.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/auth_controller.dart';
 import '../../services/user_api.dart';
+import '../../core/api_exception.dart';
 import '../../core/errors.dart';
 import '../../shared/widgets/form_notes.dart';
 import '../../shared/widgets/verify_email_banner.dart';
@@ -42,8 +43,9 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
   late final TextEditingController _name = TextEditingController(
     text: context.read<AuthController>().user?.displayName ?? '',
   );
-  late final TextEditingController _email =
-      TextEditingController(text: _originalEmail);
+  late final TextEditingController _email = TextEditingController(
+    text: _originalEmail,
+  );
   final _emailPassword = TextEditingController();
   bool _savingAccount = false;
 
@@ -55,6 +57,8 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
   final _recovery = TextEditingController();
   String _savedPhone = '';
   String _savedRecovery = '';
+  String? _recoveryError;
+  String? _phoneError;
   late final bool _isOwner = !context.read<AuthController>().isCaretaker;
 
   @override
@@ -63,19 +67,24 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
     // "Still needed" follows what's typed.
     _name.addListener(_rebuild);
     _emailPassword.addListener(_rebuild);
-    context.read<UserApi>().fetchPreferences().then((p) {
-      if (!mounted) return;
-      setState(() {
-        _savedPhone = p.phone ?? '';
-        _savedRecovery = p.recoveryEmail ?? '';
-        _phone.text = _savedPhone;
-        _recovery.text = _savedRecovery;
-      });
-    }).catchError((_) {});
+    context
+        .read<UserApi>()
+        .fetchPreferences()
+        .then((p) {
+          if (!mounted) return;
+          setState(() {
+            _savedPhone = p.phone ?? '';
+            _savedRecovery = p.recoveryEmail ?? '';
+            _phone.text = _savedPhone;
+            _recovery.text = _savedRecovery;
+          });
+        })
+        .catchError((_) {});
   }
 
   bool get _phoneChanged => _phone.text.trim() != _savedPhone;
-  bool get _recoveryChanged => _recovery.text.trim().toLowerCase() != _savedRecovery.toLowerCase();
+  bool get _recoveryChanged =>
+      _recovery.text.trim().toLowerCase() != _savedRecovery.toLowerCase();
 
   void _rebuild() {
     if (mounted) setState(() {});
@@ -114,9 +123,29 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
         try {
           await userApi.updateContact(
             phone: _phoneChanged ? _phone.text.trim() : null,
-            recoveryEmail: _isOwner && _recoveryChanged ? _recovery.text.trim() : null,
+            recoveryEmail: _isOwner && _recoveryChanged
+                ? _recovery.text.trim()
+                : null,
           );
         } catch (error) {
+          // Someone else's login or number: say so on the field.
+          final reason = error is ApiException ? error.reason : null;
+          final recoveryKey = const {
+            'RECOVERY_IS_CARETAKER': 'recoveryIsCaretaker',
+            'RECOVERY_IS_ANOTHER_LOGIN': 'recoveryIsAnotherLogin',
+          }[reason];
+          if (recoveryKey != null || reason == 'PHONE_IN_USE') {
+            if (mounted) {
+              setState(() {
+                if (recoveryKey != null) {
+                  _recoveryError = context.tRead(recoveryKey);
+                } else {
+                  _phoneError = context.tRead('phoneInUse');
+                }
+              });
+            }
+            return;
+          }
           if (mounted) showSnack(context, describeError(error), isError: true);
           return;
         }
@@ -138,7 +167,9 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
       if (!mounted) return;
       showSnack(
         context,
-        isWrongCurrentPassword(error) ? context.tRead('currentPasswordWrong') : authErrorMessage(error, context.read<AuthController>().language),
+        isWrongCurrentPassword(error)
+            ? context.tRead('currentPasswordWrong')
+            : authErrorMessage(error, context.read<AuthController>().language),
         isError: true,
       );
     } finally {
@@ -161,7 +192,9 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
             onChanged: (_) => setState(() {}),
             decoration: InputDecoration(
               hintText: 'Your name',
-              errorText: _tried && _name.text.trim().isEmpty ? context.t('nameRequired') : null,
+              errorText: _tried && _name.text.trim().isEmpty
+                  ? context.t('nameRequired')
+                  : null,
             ),
           ),
         ),
@@ -180,7 +213,9 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
           keyboardType: TextInputType.emailAddress,
           onChanged: (_) => setState(() {}),
           decoration: InputDecoration(
-            helperText: _emailChanged ? context.t('verificationLinkHint') : null,
+            helperText: _emailChanged
+                ? context.t('verificationLinkHint')
+                : null,
             helperMaxLines: 2,
           ),
         ),
@@ -197,10 +232,17 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
           controller: _phone,
           enabled: !_savingAccount,
           keyboardType: TextInputType.phone,
+          onChanged: (_) {
+            if (_phoneError != null) setState(() => _phoneError = null);
+          },
           decoration: InputDecoration(
             hintText: '0917 123 4567',
-            helperText: context.t(_isOwner ? 'phoneOwnerHint' : 'phoneCaretakerHint'),
+            helperText: context.t(
+              _isOwner ? 'phoneOwnerHint' : 'phoneCaretakerHint',
+            ),
             helperMaxLines: 2,
+            errorText: _phoneError,
+            errorMaxLines: 2,
           ),
         ),
         if (_isOwner) ...[
@@ -212,10 +254,15 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
             controller: _recovery,
             enabled: !_savingAccount,
             keyboardType: TextInputType.emailAddress,
+            onChanged: (_) {
+              if (_recoveryError != null) setState(() => _recoveryError = null);
+            },
             decoration: InputDecoration(
               hintText: 'backup@example.com',
               helperText: context.t('recoveryEmailHint'),
               helperMaxLines: 2,
+              errorText: _recoveryError,
+              errorMaxLines: 2,
             ),
           ),
         ],
@@ -229,7 +276,11 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
               enabled: !_savingAccount,
             ),
           ),
-          FieldError(_tried && _emailPassword.text.isEmpty ? context.t('enterPasswordForEmailChange') : null),
+          FieldError(
+            _tried && _emailPassword.text.isEmpty
+                ? context.t('enterPasswordForEmailChange')
+                : null,
+          ),
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: Text(
@@ -239,10 +290,14 @@ class _AccountSettingsFormState extends State<_AccountSettingsForm> {
           ),
         ],
         const SizedBox(height: 24),
-        StillNeeded(tried: _tried, items: [
-          if (_name.text.trim().isEmpty) context.t('fullNameLabel'),
-          if (_emailChanged && _emailPassword.text.isEmpty) context.t('currentPasswordLabel'),
-        ]),
+        StillNeeded(
+          tried: _tried,
+          items: [
+            if (_name.text.trim().isEmpty) context.t('fullNameLabel'),
+            if (_emailChanged && _emailPassword.text.isEmpty)
+              context.t('currentPasswordLabel'),
+          ],
+        ),
         PrimaryButton(
           label: context.t('saveChanges'),
           loading: _savingAccount,
@@ -258,13 +313,11 @@ class _Label extends StatelessWidget {
   final String text;
   @override
   Widget build(BuildContext context) => Align(
-        alignment: Alignment.centerLeft,
-        child: Text(
-          text,
-          style: Theme.of(context)
-              .textTheme
-              .bodyMedium
-              ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
-        ),
-      );
+    alignment: Alignment.centerLeft,
+    child: Text(
+      text,
+      style: Theme.of(context).textTheme.bodyMedium
+          ?.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
+    ),
+  );
 }

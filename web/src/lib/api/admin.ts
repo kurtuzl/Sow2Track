@@ -70,6 +70,17 @@ export interface AdminAccountDetails extends AdminAccount {
     ownerName?: string | null
   }[]
   actions: AdminAction[]
+  /** Owners: other accounts that log in with this recovery email, or saved
+   *  the same phone — whoever answers there might not be the Owner. */
+  sharedWith?: {
+    recoveryEmail: AdminSharer[]
+    phone: AdminSharer[]
+  }
+}
+
+export interface AdminSharer {
+  name: string | null
+  role: string
 }
 
 /** How the team confirms an Owner is really them: something only the

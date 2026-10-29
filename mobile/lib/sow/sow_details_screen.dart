@@ -31,11 +31,10 @@ import 'widgets/archive_sow_flow.dart';
 import 'widgets/reproductive_history.dart';
 import '../core/date_utils.dart';
 import '../core/live_refresh.dart';
-import '../core/vaccination_timeline.dart';
-import '../shared/widgets/sow_stage_chip.dart';
 import '../breeding/sheets/farrowing_result_sheet.dart';
 import '../shared/widgets/lucide_icons.dart';
 import 'widgets/identification_fields.dart';
+import 'widgets/sow_now_card.dart';
 import '../shared/widgets/highlight_frame.dart';
 import '../home/widgets/litter_fix_sheet.dart';
 
@@ -411,100 +410,132 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
           return RefreshIndicator(
             onRefresh: _pullRefresh,
             child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              SliverToBoxAdapter(
-                child: _Header(
-                  sow: sow,
-                  isOwner: isOwner,
-                  onBack: _back,
-                  onEdit: () => _edit(sow),
-                  onArchive: () => _archive(sow),
-                  onRestore: () => _restore(sow),
-                  onDelete: () => _delete(sow, history),
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: _TopBar(
+                    sow: sow,
+                    isOwner: isOwner,
+                    onBack: _back,
+                    onEdit: () => _edit(sow),
+                    onArchive: () => _archive(sow),
+                    onSowDied: () => _archive(sow, preset: 'died'),
+                    onDelete: () => _delete(sow, history),
+                  ),
                 ),
-              ),
-              SliverList(
-                delegate: SliverChildListDelegate([
-                  Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        HighlightFrame(
-                          markKey: JustDone.sow(sow.id),
-                          child: _InfoCard(
-                            sow: sow,
-                            totalFarrowings: history
-                                .where((b) => b.completed)
-                                .length,
-                            stage: sowStageOf(history, todayString()),
-                          ),
-                        ),
-                        const SizedBox(height: 24),
-                        // Her care for the stage she's in now.
-                        if (vax != null)
-                          SowStageCare(
-                            sowBreedings: history,
-                            records: care,
-                            controller: vax,
-                            dayOf: c.gestationDay,
-                            onOpenHealth: () => context.push(
-                              '/care',
-                              extra: HealthVaccinationLaunch(sowId: sow.id),
+                SliverList(
+                  delegate: SliverChildListDelegate([
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          // Name, breed, how she's identified.
+                          Text(
+                            sow.tagId,
+                            style: const TextStyle(
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.neutral900,
                             ),
                           ),
-                        ReproductiveHistory(
-                          onEditFarrowing: (b) =>
-                              openFarrowingResultSheet(context, b, edit: true),
-                          onFixLitter: isOwner && !sow.archived
-                              ? (b) => openLitterFixSheet(
-                                  context,
-                                  breeding: b,
-                                  sowTag: sow.tagId,
-                                )
-                              : null,
-                          onDeleteCycle: isOwner
-                              ? (b, n) => _deleteCycle(b, n, care)
-                              : null,
-                          checksOf: (b) =>
-                              watchPregnancyChecks<PregnancyCheckController>(
-                                context,
-                              )?.forBreeding(b.id) ??
-                              const [],
-                          breedings: history,
-                          dayOf: c.gestationDay,
-                          progressOf: c.progressPercent,
-                          boarLabel: context.watch<BoarController>().labelFor,
-                          onViewAssessments: (breeding, cycleNumber) =>
-                              openGestationAssessmentsSheet(
-                                context,
-                                breeding: breeding,
-                                cycleNumber: cycleNumber,
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                sow.breed.isEmpty ? '—' : sow.breed,
+                                style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
                               ),
-                          careOf: (b) => careItemsOf(
-                            care,
-                            b,
-                            todayString(),
-                            past: b.id != currentCareId,
+                              IdChip(
+                                type: sow.idType,
+                                looks: sow.looks,
+                                pen: sow.pen,
+                                boar: false,
+                                onSet: isOwner ? () => _edit(sow) : null,
+                              ),
+                            ],
                           ),
-                          onViewCare: (b, n) => openCareRecordsSheet(
-                            context,
-                            cycleNumber: n,
-                            items: careItemsOf(
+                          const SizedBox(height: 14),
+                          // Archived: no "now" — the banner, with Restore.
+                          if (sow.archived)
+                            _ArchivedBanner(sow: sow, onRestore: isOwner ? () => _restore(sow) : null)
+                          else
+                            SowNowCard(sow: sow, history: history, care: care),
+                          const SizedBox(height: 14),
+                          HighlightFrame(
+                            markKey: JustDone.sow(sow.id),
+                            child: _Facts(sow: sow, history: history),
+                          ),
+                          const SizedBox(height: 14),
+                          // Her care for the stage she's in now (the Now card
+                          // already says care starts once she's confirmed).
+                          if (vax != null)
+                            SowStageCare(
+                              sowBreedings: history,
+                              records: care,
+                              controller: vax,
+                              dayOf: c.gestationDay,
+                              showAwaitingNote: false,
+                              onOpenHealth: () => context.push(
+                                '/care',
+                                extra: HealthVaccinationLaunch(sowId: sow.id),
+                              ),
+                            ),
+                          ReproductiveHistory(
+                            onEditFarrowing: isOwner
+                                ? (b) => openFarrowingResultSheet(context, b, edit: true)
+                                : null,
+                            onFixLitter: isOwner && !sow.archived
+                                ? (b) => openLitterFixSheet(
+                                    context,
+                                    breeding: b,
+                                    sowTag: sow.tagId,
+                                  )
+                                : null,
+                            onDeleteCycle: isOwner
+                                ? (b, n) => _deleteCycle(b, n, care)
+                                : null,
+                            checksOf: (b) =>
+                                watchPregnancyChecks<PregnancyCheckController>(
+                                  context,
+                                )?.forBreeding(b.id) ??
+                                const [],
+                            breedings: history,
+                            dayOf: c.gestationDay,
+                            progressOf: c.progressPercent,
+                            boarLabel: context.watch<BoarController>().labelFor,
+                            onViewAssessments: (breeding, cycleNumber) =>
+                                openGestationAssessmentsSheet(
+                                  context,
+                                  breeding: breeding,
+                                  cycleNumber: cycleNumber,
+                                ),
+                            careOf: (b) => careItemsOf(
                               care,
                               b,
                               todayString(),
                               past: b.id != currentCareId,
                             ),
+                            onViewCare: (b, n) => openCareRecordsSheet(
+                              context,
+                              cycleNumber: n,
+                              items: careItemsOf(
+                                care,
+                                b,
+                                todayString(),
+                                past: b.id != currentCareId,
+                              ),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ]),
-              ),
-            ],
+                  ]),
+                ),
+              ],
             ),
           );
         },
@@ -572,14 +603,16 @@ class _BackButton extends StatelessWidget {
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header({
+/// "← Sow details", then Edit and ⋮ (Archive / Sow died? / Delete). Same as
+/// Web's header, as a phone top bar.
+class _TopBar extends StatelessWidget {
+  const _TopBar({
     required this.sow,
     required this.isOwner,
     required this.onBack,
     required this.onEdit,
     required this.onArchive,
-    required this.onRestore,
+    required this.onSowDied,
     required this.onDelete,
   });
 
@@ -588,225 +621,71 @@ class _Header extends StatelessWidget {
   final VoidCallback onBack;
   final VoidCallback onEdit;
   final VoidCallback onArchive;
-  final VoidCallback onRestore;
+  final VoidCallback onSowDied;
   final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Container(
-          color: AppColors.white,
-          padding: const EdgeInsets.fromLTRB(24, 12, 16, 24),
-          child: SafeArea(
-            bottom: false,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _BackButton(onTap: onBack),
-                const SizedBox(height: 16),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            sow.tagId,
-                            style: const TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.neutral900,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            sow.breed.isEmpty ? '—' : sow.breed,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              color: AppColors.neutral600,
-                            ),
-                          ),
-                          IdDetailsLine(
-                            type: sow.idType,
-                            looks: sow.looks,
-                            pen: sow.pen,
-                            boar: false,
-                            onSet: isOwner ? onEdit : null,
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (isOwner) ...[
-                      const SizedBox(width: 8),
-                      _Actions(
-                        archived: sow.archived,
-                        onEdit: onEdit,
-                        onArchive: onArchive,
-                        onRestore: onRestore,
-                        onDelete: onDelete,
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        const Divider(height: 1, color: AppColors.neutral200),
-        if (sow.archived)
-          Container(
-            width: double.infinity,
-            color: AppColors.amber50,
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-            child: Row(
-              children: [
-                const LucideIcon(
-                  Lucide.archive,
-                  size: 16,
-                  color: AppColors.amber600,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    context.t('thisSowIsArchived') +
-                        (sow.archivedAt != null
-                            ? ' · ${context.fmtDate(sow.archivedAt!.toIso8601String())}'
-                            : '') +
-                        (sow.archiveReason != null
-                            ? ' · ${context.t(archiveReasonKey(sow.archiveReason!))}'
-                            : '') +
-                        (sow.archiveReason == 'other' &&
-                                (sow.archiveNote ?? '').isNotEmpty
-                            ? ': ${sow.archiveNote}'
-                            : ''),
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.amber900,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _Actions extends StatelessWidget {
-  const _Actions({
-    required this.archived,
-    required this.onEdit,
-    required this.onArchive,
-    required this.onRestore,
-    required this.onDelete,
-  });
-
-  final bool archived;
-  final VoidCallback onEdit;
-  final VoidCallback onArchive;
-  final VoidCallback onRestore;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _PillButton(
-          icon: Lucide.pencil,
-          label: context.t('edit'),
-          color: AppColors.emerald600,
-          onTap: onEdit,
-        ),
-        const SizedBox(width: 8),
-        if (archived)
-          _PillButton(
-            icon: Lucide.archiveRestore,
-            label: context.t('restore'),
-            color: AppColors.blue600,
-            onTap: onRestore,
-          )
-        else
-          _PillButton(
-            icon: Lucide.archive,
-            label: context.t('archive'),
-            color: AppColors.amber500,
-            onTap: onArchive,
-          ),
-        PopupMenuButton<String>(
-          icon: const LucideIcon(Lucide.ellipsisVertical, color: AppColors.neutral600),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          onSelected: (value) {
-            if (value == 'delete') onDelete();
-          },
-          itemBuilder: (menuContext) => [
-            PopupMenuItem<String>(
-              value: 'delete',
-              child: Row(
-                children: [
-                  const LucideIcon(
-                    Lucide.trash2,
-                    size: 18,
-                    color: AppColors.red600,
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    context.tRead('deleteSowMenuItem'),
-                    style: const TextStyle(color: AppColors.red600),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _PillButton extends StatelessWidget {
-  const _PillButton({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.onTap,
-  });
-
-  final LucideGlyph icon;
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    PopupMenuItem<String> item(String value, LucideGlyph icon, String label, {Color color = AppColors.neutral700}) =>
+        PopupMenuItem<String>(
+          value: value,
           child: Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
-              LucideIcon(icon, size: 16, color: AppColors.white),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: AppColors.white,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
+              LucideIcon(icon, size: 18, color: color),
+              const SizedBox(width: 12),
+              Text(label, style: TextStyle(color: color)),
+            ],
+          ),
+        );
+    return Container(
+      color: AppColors.white,
+      child: SafeArea(
+        bottom: false,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          decoration: const BoxDecoration(
+            border: Border(bottom: BorderSide(color: AppColors.neutral200)),
+          ),
+          child: Row(
+            children: [
+              IconButton(
+                key: const Key('sowBack'),
+                tooltip: context.t('back'),
+                onPressed: onBack,
+                icon: const LucideIcon(Lucide.arrowLeft, size: 22, color: AppColors.neutral900),
+              ),
+              Expanded(
+                child: Text(
+                  context.t('sowDetailsTitle'),
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.neutral900),
                 ),
               ),
+              if (isOwner) ...[
+                _SquareButton(
+                  key: const Key('sowEdit'),
+                  tooltip: context.t('edit'),
+                  icon: Lucide.pencil,
+                  onTap: onEdit,
+                ),
+                const SizedBox(width: 6),
+                PopupMenuButton<String>(
+                  key: const Key('sowMoreMenu'),
+                  tooltip: context.t('moreActions'),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  onSelected: (value) => switch (value) {
+                    'archive' => onArchive(),
+                    'died' => onSowDied(),
+                    'delete' => onDelete(),
+                    _ => null,
+                  },
+                  itemBuilder: (_) => [
+                    if (!sow.archived) item('archive', Lucide.archive, context.tRead('archive')),
+                    if (!sow.archived) item('died', Lucide.circleX, context.tRead('sowDiedLink')),
+                    item('delete', Lucide.trash2, context.tRead('deleteSowMenuItem'), color: AppColors.red600),
+                  ],
+                  child: const _SquareButton(icon: Lucide.ellipsisVertical),
+                ),
+              ],
             ],
           ),
         ),
@@ -815,104 +694,183 @@ class _PillButton extends StatelessWidget {
   }
 }
 
-class _InfoCard extends StatelessWidget {
-  const _InfoCard({
-    required this.sow,
-    required this.totalFarrowings,
-    required this.stage,
-  });
+/// A 40×40 rounded button with a thin border (Edit, ⋮).
+class _SquareButton extends StatelessWidget {
+  const _SquareButton({super.key, required this.icon, this.onTap, this.tooltip});
 
-  final Sow sow;
-  final int totalFarrowings;
-  final SowStage stage;
+  final LucideGlyph icon;
+  final VoidCallback? onTap;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
-    final registered = sow.createdAt == null
-        ? '—'
-        : context.fmtDate(sow.createdAt!.toIso8601String());
+    final box = Container(
+      width: 40,
+      height: 40,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral200),
+      ),
+      child: LucideIcon(icon, size: 18, color: AppColors.neutral700),
+    );
+    if (onTap == null) return box;
+    return Tooltip(
+      message: tooltip ?? '',
+      child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(12), child: box),
+    );
+  }
+}
 
+/// Archived: why and when, with Restore.
+class _ArchivedBanner extends StatelessWidget {
+  const _ArchivedBanner({required this.sow, this.onRestore});
+
+  final Sow sow;
+  final VoidCallback? onRestore;
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
+      key: const Key('sowArchivedBanner'),
+      padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+      decoration: BoxDecoration(
+        color: AppColors.amber50,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.amber200),
+      ),
+      child: Row(
+        children: [
+          const LucideIcon(Lucide.archive, size: 16, color: AppColors.amber600),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              context.t('thisSowIsArchived') +
+                  (sow.archivedAt != null ? ' · ${context.fmtDate(sow.archivedAt!.toIso8601String())}' : '') +
+                  (sow.archiveReason != null ? ' · ${context.t(archiveReasonKey(sow.archiveReason!))}' : '') +
+                  (sow.archiveReason == 'other' && (sow.archiveNote ?? '').isNotEmpty ? ': ${sow.archiveNote}' : ''),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.amber900),
+            ),
+          ),
+          if (onRestore != null)
+            TextButton(
+              key: const Key('sowRestore'),
+              onPressed: onRestore,
+              style: TextButton.styleFrom(
+                backgroundColor: AppColors.blue600,
+                foregroundColor: AppColors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+              child: Text(context.t('restore')),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Her facts, a 2×2 grid: Registered · Weight · Farrowings · Last gestation
+/// (her latest farrowing, else what was typed at registration), then Notes.
+class _Facts extends StatelessWidget {
+  const _Facts({required this.sow, required this.history});
+
+  final Sow sow;
+  final List<Breeding> history;
+
+  @override
+  Widget build(BuildContext context) {
+    final farrowings = history.where((b) => b.completed).length;
+    final done = [
+      for (final b in history)
+        if (b.completed && (b.farrowingDate ?? '').isNotEmpty) b,
+    ]..sort((a, b) => b.farrowingDate!.compareTo(a.farrowingDate!));
+    final last = done.firstOrNull;
+    final (String lastGestation, bool muted, String? note) = last?.actualGestationDays != null
+        ? (context.t('daysLeftShort', {'n': last!.actualGestationDays!}), false, null)
+        : sow.previousGestationDays != null
+        ? (context.t('daysLeftShort', {'n': sow.previousGestationDays!}), false, context.t('factFromRegistration'))
+        : (context.t('factFirstPregnancy'), true, null);
+    return Container(
+      key: const Key('sowFacts'),
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.neutral100),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.neutral200),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            context.t('sowInformation'),
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: AppColors.neutral900,
-            ),
-          ),
-          const SizedBox(height: 16),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: _Kv(
-                  label: context.t('registrationDate'),
-                  value: registered,
+                child: _Fact(
+                  label: context.t('factRegistered'),
+                  value: sow.createdAt == null ? '—' : context.fmtDate(sow.createdAt!.toIso8601String()),
                 ),
               ),
               Expanded(
-                child: _Kv(
-                  label: context.t('weight'),
-                  value: sow.weight.isEmpty ? '—' : sow.weight,
-                ),
+                child: sow.weight.isEmpty
+                    ? _Fact(label: context.t('weight'), value: context.t('factNotAdded'), muted: true)
+                    : _Fact(label: context.t('weight'), value: sow.weight),
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Expanded(child: _Fact(label: context.t('factFarrowings'), value: '$farrowings')),
               Expanded(
-                child: _Kv(
-                  label: context.t('status'),
-                  // Same stage words as the sow card chip.
-                  value: context.t(sowStageLabelKey(stage)),
+                child: _Fact(
+                  key: const Key('factLastGestation'),
+                  label: context.t('factLastGestation'),
+                  value: lastGestation,
+                  muted: muted,
+                  note: note,
                 ),
               ),
-              Expanded(
-                child: _Kv(
-                  label: context.t('totalFarrowings'),
-                  value: '$totalFarrowings',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _Kv(
-                  label: context.t('previousGestation'),
-                  value: sow.previousGestationDays != null
-                      ? context.t('daysLeftShort', {
-                          'n': sow.previousGestationDays!,
-                        })
-                      : context.t('noPreviousGestationRecord'),
-                ),
-              ),
-              const Expanded(child: SizedBox.shrink()),
             ],
           ),
           if (sow.notes.trim().isNotEmpty) ...[
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             const Divider(height: 1, color: AppColors.neutral100),
             const SizedBox(height: 12),
             _Kv(label: context.t('notes'), value: sow.notes.trim()),
           ],
         ],
       ),
+    );
+  }
+}
+
+class _Fact extends StatelessWidget {
+  const _Fact({super.key, required this.label, required this.value, this.muted = false, this.note});
+
+  final String label;
+  final String value;
+  final bool muted;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+        const SizedBox(height: 4),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: muted ? FontWeight.w500 : FontWeight.w600,
+            color: muted ? AppColors.neutral400 : AppColors.neutral900,
+          ),
+        ),
+        if (note != null) Text(note!, style: const TextStyle(fontSize: 11, color: AppColors.neutral500)),
+      ],
     );
   }
 }

@@ -154,7 +154,7 @@ void main() {
     });
   });
 
-  testWidgets('After Farrowing card: Sow + Piglets, Mark done, Undo, Open in Health', (tester) async {
+  testWidgets('After Farrowing card: Sow + Piglets care, the count in the title, Mark done, Undo, Open in Health', (tester) async {
     final api = _FakeVaxApi();
     final vax = VaccinationController(api: api);
     await vax.load();
@@ -173,10 +173,15 @@ void main() {
       ),
     );
 
-    expect(find.text(_en('careAfterTitle')), findsOneWidget);
-    expect(find.text(_en('careSowGroup')), findsOneWidget);
-    expect(find.text(_en('vaxPigletViewLabel')), findsOneWidget);
-    expect(find.text('${_en('careDoneCount', {'done': 1, 'total': 3})} · ${_en('careOverdueCount', {'n': 1})}'), findsOneWidget);
+    final title = find.byKey(const Key('care-summary'));
+    expect(find.textContaining(_en('careTitleAfter'), findRichText: true), findsOneWidget);
+    expect(
+      tester.widget<Text>(title).textSpan!.toPlainText(),
+      '${_en('careDoneCount', {'done': 1, 'total': 3})} · ${_en('careOverdueCount', {'n': 1})}',
+    );
+    // Only 3: all shown (Sow and Piglets), no "Show all".
+    expect(find.byKey(const Key('care-row-pig')), findsOneWidget);
+    expect(find.byKey(const Key('care-show-all')), findsNothing);
     // Before-farrowing care isn't part of this stage.
     expect(find.text('Deworming'), findsNothing);
 
@@ -189,38 +194,41 @@ void main() {
     await tester.tap(find.descendant(of: find.byKey(const Key('care-row-af2')), matching: find.text(_en('markDone'))));
     await tester.pumpAndSettle();
     expect(api.completed, ['af2']);
-    expect(find.text(_en('careDoneCount', {'done': 2, 'total': 3})), findsOneWidget);
+    expect(
+      find.textContaining(_en('careDoneCount', {'done': 2, 'total': 3}), findRichText: true),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('${_en('careOpenInHealth')} →'));
     expect(openedHealth, isTrue);
   });
 
-  testWidgets('folds: the whole card, and each group; a group with nothing left starts folded', (tester) async {
+  testWidgets('shows the next 3 (still to do first); Show all opens the rest by group, Show less folds it', (tester) async {
     final vax = VaccinationController(api: _FakeVaxApi());
-    // Sow-after care all done; piglets still to do.
-    final records = [_records[1], _records[3]];
+    final many = [
+      for (var n = 1; n <= 5; n++) _rec('n$n', 'Plan $n', '2w-af', n),
+      _rec('pig', 'PRRS Vaccine', 'd21', 9, type: 'piglet'),
+    ];
     await _pump(
       tester,
-      SowStageCare(sowBreedings: [_farrowed()], records: records, controller: vax, dayOf: (_) => 0, onOpenHealth: () {}),
+      SowStageCare(sowBreedings: [_farrowed()], records: many, controller: vax, dayOf: (_) => 0, onOpenHealth: () {}),
     );
-    expect(find.byKey(const Key('care-row-af1')), findsNothing);
-    expect(find.byKey(const Key('care-row-pig')), findsOneWidget);
+    expect(find.byKey(const Key('care-row-n1')), findsOneWidget);
+    expect(find.byKey(const Key('care-row-n3')), findsOneWidget);
+    expect(find.byKey(const Key('care-row-n4')), findsNothing);
+    expect(find.text(_en('careShowAll', {'n': 6})), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('care-group-after')));
+    await tester.ensureVisible(find.byKey(const Key('care-show-all')));
+    await tester.tap(find.byKey(const Key('care-show-all')));
     await tester.pump();
-    expect(find.byKey(const Key('care-row-af1')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('care-group-piglets')));
-    await tester.pump();
-    expect(find.byKey(const Key('care-row-pig')), findsNothing);
-
-    // Card folded: only the summary stays.
-    await tester.tap(find.byKey(const Key('care-card-toggle')));
-    await tester.pump();
-    expect(find.byKey(const Key('care-group-after')), findsNothing);
-    expect(find.text(_en('careDoneCount', {'done': 1, 'total': 2})), findsOneWidget);
-    await tester.tap(find.byKey(const Key('care-card-toggle')));
-    await tester.pump();
+    expect(find.byKey(const Key('care-row-n5')), findsOneWidget);
     expect(find.byKey(const Key('care-group-after')), findsOneWidget);
+    expect(find.byKey(const Key('care-group-piglets')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('care-show-all')));
+    await tester.tap(find.byKey(const Key('care-show-all')));
+    await tester.pump();
+    expect(find.byKey(const Key('care-row-n5')), findsNothing);
   });
 
   testWidgets('Open sow: no card; bred and awaiting a check: a note', (tester) async {
@@ -273,7 +281,8 @@ void main() {
       ),
     );
     expect(
-      find.text('${_en('careCycleSummary', {'done': 1, 'total': 4})} · ${_en('careMissedCount', {'n': 3})}'),
+      // The count is on the button now: View care records · 1 of 4 · 3 missed.
+      find.text('${_en('viewCareCount', {'done': 1, 'total': 4})} · ${_en('careMissedCount', {'n': 3})}'),
       findsOneWidget,
     );
     await tester.tap(find.byKey(const Key('view-care-b1')));

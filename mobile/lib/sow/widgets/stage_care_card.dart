@@ -42,19 +42,9 @@ class StageCareCard extends StatefulWidget {
 }
 
 class _StageCareCardState extends State<StageCareCard> {
-  // Foldable: the whole card, and each group. A group with nothing left to do
-  // starts folded.
-  bool _open = true;
-  late final Set<CareGroup> _folded = {
-    for (final g in CareGroup.values)
-      if (!widget.items.any(
-        (i) =>
-            i.group == g &&
-            i.status.kind != VaxStatusKind.done &&
-            i.status.kind != VaxStatusKind.missed,
-      ))
-        g,
-  };
+  /// How many rows show before "Show all". Same as Web.
+  static const _preview = 3;
+  bool _showAll = false;
 
   Future<void> _run(Future<void> Function() action, String successKey) async {
     try {
@@ -71,14 +61,22 @@ class _StageCareCardState extends State<StageCareCard> {
     }
   }
 
-  void _toggleGroup(CareGroup g) => setState(() {
-    if (!_folded.remove(g)) _folded.add(g);
-  });
+  Widget _row(CareItem item) {
+    final controller = widget.controller;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) => _CareRow(
+        item: item,
+        busy: controller.busyId == item.record.id,
+        onDone: () => _run(() => controller.complete(item.record), 'recordMarkedDone'),
+        onUndo: () => _run(() => controller.undo(item.record), 'recordUndone'),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final items = widget.items;
-    final controller = widget.controller;
     final counts = careCountsOf(items);
     final gestation = widget.stage == SowLifecycle.gestation;
     final groups = gestation
@@ -87,18 +85,14 @@ class _StageCareCardState extends State<StageCareCard> {
             (context.t('careSowGroup'), CareGroup.after),
             (context.t('vaxPigletViewLabel'), CareGroup.piglets),
           ];
-    final summary = Text(
-      key: const Key('care-summary'),
-      [
-        context.t('careDoneCount', {'done': counts.done, 'total': counts.total}),
-        if (counts.overdue > 0) context.t('careOverdueCount', {'n': counts.overdue}),
-      ].join(' · '),
-      style: TextStyle(
-        fontSize: 13,
-        fontWeight: FontWeight.w500,
-        color: counts.overdue > 0 ? AppColors.red600 : AppColors.neutral600,
-      ),
-    );
+    // What's next first (by date), then what's done or missed.
+    final open = [
+      for (final i in items)
+        if (!i.record.completed && i.status.kind != VaxStatusKind.missed) i,
+    ]..sort((x, y) => (x.date ?? '9999').compareTo(y.date ?? '9999'));
+    final ordered = [...open, for (final i in items) if (!open.contains(i)) i];
+    final preview = ordered.take(_preview).toList();
+    final hidden = ordered.skip(_preview).toList();
 
     return Container(
       key: const Key('stage-care-card'),
@@ -106,76 +100,45 @@ class _StageCareCardState extends State<StageCareCard> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.neutral100),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.neutral200),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // The title on the left, the count on the right (the mockup).
               Expanded(
-                child: InkWell(
-                  key: const Key('care-card-toggle'),
-                  onTap: () => setState(() => _open = !_open),
-                  borderRadius: BorderRadius.circular(8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      AnimatedRotation(
-                        turns: _open ? 0 : -0.25,
-                        duration: const Duration(milliseconds: 150),
-                        child: const LucideIcon(
-                          Lucide.chevronDown,
-                          size: 22,
-                          color: AppColors.neutral400,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              context.t(gestation ? 'careBeforeTitle' : 'careAfterTitle'),
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.neutral900,
-                              ),
-                            ),
-                            if (widget.stageLine.isNotEmpty) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                widget.stageLine,
-                                style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
+                child: Text(
+                  context.t(gestation ? 'careTitleBefore' : 'careTitleAfter'),
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+                ),
+              ),
+              if (items.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(text: context.t('careDoneCount', {'done': counts.done, 'total': counts.total})),
+                        if (counts.overdue > 0)
+                          TextSpan(
+                            text: ' · ${context.t('careOverdueCount', {'n': counts.overdue})}',
+                            style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.red600),
+                          ),
+                      ],
+                    ),
+                    key: const Key('care-summary'),
+                    style: const TextStyle(fontSize: 13, color: AppColors.neutral600),
                   ),
                 ),
-              ),
-              TextButton(
-                onPressed: widget.onOpenHealth,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.emerald700,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: const Size(0, 32),
-                ),
-                child: Text('${context.t('careOpenInHealth')} →', style: const TextStyle(fontSize: 13)),
-              ),
+              ],
             ],
           ),
-          if (!_open) ...[
-            if (items.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Padding(padding: const EdgeInsets.only(left: 28), child: summary),
-            ],
-          ] else if (items.isEmpty) ...[
+          if (items.isEmpty) ...[
             const SizedBox(height: 12),
             Text(
               context.t('careNothingPlanned'),
@@ -193,85 +156,87 @@ class _StageCareCardState extends State<StageCareCard> {
                 ),
               ),
             ),
-          ] else ...[
-            const SizedBox(height: 12),
-            summary,
+          ] else if (_showAll) ...[
             for (final (label, group) in groups)
               if (items.any((i) => i.group == group)) ...[
-                const SizedBox(height: 12),
-                _GroupHeader(
-                  key: Key('care-group-${group.name}'),
-                  label: label,
-                  counts: careCountsOf([for (final i in items) if (i.group == group) i]),
-                  folded: _folded.contains(group),
-                  onTap: () => _toggleGroup(group),
-                ),
-                if (!_folded.contains(group))
-                  for (final item in items)
-                    if (item.group == group)
-                      ListenableBuilder(
-                        listenable: controller,
-                        builder: (context, _) => _CareRow(
-                          item: item,
-                          busy: controller.busyId == item.record.id,
-                          onDone: () => _run(() => controller.complete(item.record), 'recordMarkedDone'),
-                          onUndo: () => _run(() => controller.undo(item.record), 'recordUndone'),
-                        ),
-                      ),
+                if (groups.length > 1) ...[
+                  const SizedBox(height: 12),
+                  _GroupHeader(
+                    key: Key('care-group-${group.name}'),
+                    label: label,
+                    counts: careCountsOf([for (final i in items) if (i.group == group) i]),
+                  ),
+                ],
+                for (final item in items)
+                  if (item.group == group) _row(item),
               ],
+            _ShowAllButton(label: context.t('careShowLess'), onTap: () => setState(() => _showAll = false)),
+          ] else ...[
+            for (final item in preview) _row(item),
+            if (hidden.isNotEmpty)
+              _ShowAllButton(
+                label: context.t('careShowAll', {'n': items.length}),
+                onTap: () => setState(() => _showAll = true),
+              ),
           ],
+          // Planning stays on Vaccination & Care: a small link under the list.
+          if (items.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: widget.onOpenHealth,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.emerald700,
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  minimumSize: const Size(0, 36),
+                ),
+                child: Text('${context.t('careOpenInHealth')} →', style: const TextStyle(fontSize: 13)),
+              ),
+            ),
         ],
       ),
     );
   }
 }
 
-/// A foldable group label ("Sow", "Piglets", "Before Farrowing") with its
-/// done count.
-class _GroupHeader extends StatelessWidget {
-  const _GroupHeader({
-    super.key,
-    required this.label,
-    required this.counts,
-    required this.folded,
-    required this.onTap,
-  });
+/// The dashed "Show all 7" / "Show less" button under the rows.
+class _ShowAllButton extends StatelessWidget {
+  const _ShowAllButton({required this.label, required this.onTap});
 
   final String label;
-  final CareCounts counts;
-  final bool folded;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Row(
-          children: [
-            AnimatedRotation(
-              turns: folded ? -0.25 : 0,
-              duration: const Duration(milliseconds: 150),
-              child: const LucideIcon(Lucide.chevronDown, size: 18, color: AppColors.neutral400),
-            ),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.neutral500,
-              ),
-            ),
-            Text(
-              ' · ${context.t('careDoneCount', {'done': counts.done, 'total': counts.total})}',
-              style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
-            ),
-          ],
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: OutlinedButton(
+        key: const Key('care-show-all'),
+        onPressed: onTap,
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size.fromHeight(44),
+          foregroundColor: AppColors.neutral700,
+          side: const BorderSide(color: AppColors.neutral300),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
+        child: Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
       ),
+    );
+  }
+}
+
+/// A group label ("Sow", "Piglets") with its done count.
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader({super.key, required this.label, required this.counts});
+
+  final String label;
+  final CareCounts counts;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      '${label.toUpperCase()} · ${context.t('careDoneCount', {'done': counts.done, 'total': counts.total})}',
+      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.5, color: AppColors.neutral500),
     );
   }
 }
@@ -296,9 +261,12 @@ class _CareRow extends StatelessWidget {
     final r = item.record;
     final s = item.status;
     final canDone = !r.completed && s.blockedKey == null && s.kind != VaxStatusKind.missed;
+    // One grey line: when, and who added it ("4 weeks before · Dec 22,
+    // 2026 · Added by you") — same as Web.
     final details = [
       if (item.timingLabel != null) item.timingLabel!,
       if (item.date != null) context.fmtDate(item.date),
+      ?careAddedByText(context, r),
     ].join(' · ');
     final assignee = r.task == null || r.completed
         ? null
@@ -306,11 +274,9 @@ class _CareRow extends StatelessWidget {
 
     return Container(
       key: Key('care-row-${r.id}'),
-      margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.neutral50,
-        borderRadius: BorderRadius.circular(12),
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.neutral100)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -350,10 +316,6 @@ class _CareRow extends StatelessWidget {
               style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
             ),
           ],
-          if (careAddedByText(context, r) case final addedBy?) ...[
-            const SizedBox(height: 2),
-            Text(addedBy, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
-          ],
           if ((r.completionNotes ?? '').trim().isNotEmpty) ...[
             const SizedBox(height: 2),
             Text(
@@ -389,7 +351,8 @@ class _CareRow extends StatelessWidget {
                 label: Text(context.t('undoCompletion'), style: const TextStyle(fontSize: 13)),
               ),
             ),
-          ] else if (!r.completed && s.blockedKey != null) ...[
+            // Planned: the pill already says when ("Planned · in 54 days").
+          ] else if (!r.completed && s.blockedKey != null && s.kind != VaxStatusKind.planned) ...[
             const SizedBox(height: 4),
             Text(
               context.t(s.blockedKey!, s.blockedValues),
@@ -656,9 +619,14 @@ class SowStageCare extends StatelessWidget {
     required this.controller,
     required this.dayOf,
     required this.onOpenHealth,
+    this.showAwaitingNote = true,
   });
 
   final List<Breeding> sowBreedings;
+
+  /// The amber "care starts once she's confirmed" box — off where her Now
+  /// card already says it.
+  final bool showAwaitingNote;
 
   /// This sow's records (all cycles).
   final List<VaccinationRecord> records;
@@ -670,6 +638,7 @@ class SowStageCare extends StatelessWidget {
   Widget build(BuildContext context) {
     final today = todayString();
     if (sowStageOf(sowBreedings, today) == SowStage.awaiting) {
+      if (!showAwaitingNote) return const SizedBox.shrink();
       return const Padding(
         padding: EdgeInsets.only(bottom: 24),
         child: CareAwaitingNote(),

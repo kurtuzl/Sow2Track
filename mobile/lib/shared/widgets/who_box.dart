@@ -243,3 +243,8 @@ class WhoBox extends StatelessWidget {
     );
   }
 }
+
+/// Who has a job, for a screen that draws it its own way (her Sow page's
+/// Now card): the name, whether it was given to a caretaker, and the button
+/// (null: nothing to give). Same as Web's WhoView.
+typedef WhoBuilder = Widget Function(BuildContext context, String name, bool given, WhoBoxButton? button);

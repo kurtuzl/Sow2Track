@@ -438,6 +438,13 @@ abstract final class Lucide {
     LucidePart.path('m15 5 4 4'),
   ]);
 
+  /// Lucide `ellipsis` (the same dots, side by side).
+  static const ellipsis = LucideGlyph([
+    LucidePart.circle(12, 12, 1),
+    LucidePart.circle(19, 12, 1),
+    LucidePart.circle(5, 12, 1),
+  ]);
+
   /// Lucide `ellipsis-vertical`.
   static const ellipsisVertical = LucideGlyph([
     LucidePart.circle(12, 12, 1),

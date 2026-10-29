@@ -367,3 +367,70 @@ class IdDetailsLine extends StatelessWidget {
     );
   }
 }
+
+/// The header's ID chip (Sow / Boar page): how she's identified, in a
+/// rounded chip — or a grey "+ Add ID type" that opens Edit. Same as Web.
+class IdChip extends StatelessWidget {
+  const IdChip({
+    super.key,
+    required this.type,
+    required this.looks,
+    required this.pen,
+    required this.boar,
+    this.onSet,
+  });
+
+  final String? type;
+  final String looks;
+  final String pen;
+  final bool boar;
+  final VoidCallback? onSet;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = type == idTypeName ? looks.trim() : '';
+    if (type == null && pen.trim().isEmpty) {
+      if (onSet == null) return const SizedBox.shrink();
+      return InkWell(
+        key: const Key('idTypeSet'),
+        onTap: onSet,
+        borderRadius: BorderRadius.circular(999),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+          decoration: BoxDecoration(
+            color: AppColors.neutral100,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: AppColors.neutral400),
+          ),
+          child: Text(
+            context.t('idTypeAddChip'),
+            style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
+          ),
+        ),
+      );
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: AppColors.neutral300),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(child: IdTypeBadge(type: type, pen: pen, boar: boar)),
+          if (look.isNotEmpty)
+            Flexible(
+              child: Text(
+                ' · $look',
+                key: const Key('idLooksLine'),
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

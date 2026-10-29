@@ -34,14 +34,17 @@ abstract final class AppColors {
   static const Color red50 = Color(0xFFFEF2F2);
   static const Color red100 = Color(0xFFFEE2E2);
   static const Color red200 = Color(0xFFFECACA);
+  static const Color red300 = Color(0xFFFCA5A5);
   static const Color red500 = Color(0xFFEF4444);
   static const Color red600 = Color(0xFFDC2626);
   static const Color red700 = Color(0xFFB91C1C);
+  static const Color red800 = Color(0xFF991B1B);
 
   // Amber — warning / archived
   static const Color amber50 = Color(0xFFFFFBEB);
   static const Color amber100 = Color(0xFFFEF3C7);
   static const Color amber200 = Color(0xFFFDE68A);
+  static const Color amber300 = Color(0xFFFCD34D);
   static const Color amber500 = Color(0xFFF59E0B);
   static const Color amber600 = Color(0xFFD97706);
   static const Color amber700 = Color(0xFFB45309);
@@ -69,6 +72,7 @@ abstract final class AppColors {
   static const Color blue50 = Color(0xFFEFF6FF);
   static const Color blue100 = Color(0xFFDBEAFE);
   static const Color blue200 = Color(0xFFBFDBFE);
+  static const Color blue300 = Color(0xFF93C5FD);
   static const Color blue500 = Color(0xFF3B82F6);
   static const Color blue600 = Color(0xFF2563EB);
   static const Color blue700 = Color(0xFF1D4ED8);
@@ -107,9 +111,11 @@ abstract final class AppColors {
   static const Color pink50 = Color(0xFFFDF2F8);
   static const Color pink100 = Color(0xFFFCE7F3);
   static const Color pink200 = Color(0xFFFBCFE8);
+  static const Color pink300 = Color(0xFFF9A8D4);
   static const Color pink500 = Color(0xFFEC4899);
   static const Color pink600 = Color(0xFFDB2777);
   static const Color pink700 = Color(0xFFBE185D);
+  static const Color pink800 = Color(0xFF9D174D);
 
   static const Color white = Color(0xFFFFFFFF);
 }

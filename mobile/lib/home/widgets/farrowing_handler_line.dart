@@ -21,9 +21,12 @@ import '../../shared/widgets/who_box.dart';
 /// "Change ›") opens the same "Who will do it?" list as everywhere else;
 /// picking Me takes it back. With no caretakers it's just yours. Same as Web.
 class FarrowingSwitch extends StatelessWidget {
-  const FarrowingSwitch({super.key, required this.breeding});
+  const FarrowingSwitch({super.key, required this.breeding, this.whoBuilder});
 
   final Breeding breeding;
+
+  /// A different look (her Sow page's Now card); the sheet stays the same.
+  final WhoBuilder? whoBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -37,6 +40,22 @@ class FarrowingSwitch extends StatelessWidget {
     // The shared "who" box: white = yours, green = given to a caretaker.
     // Green "Give to caretaker" (something to do); calm grey "Change" once
     // given — like the heat check and Next check.
+    final button = farrower == null && active.isEmpty
+        ? null
+        : WhoBoxButton(
+            buttonKey: Key('farrowingSwitch-${breeding.id}'),
+            give: farrower == null,
+            label: context.t(farrower != null ? 'changeLink' : 'heatWhoChoose'),
+            onPressed: () => showAppBottomSheet<void>(
+              context,
+              title: '${context.tRead('farrowingWhoTitle')} · ${breeding.sowNumber}',
+              child: _FarrowingWhoSheet(breeding: breeding, caretakers: caretakers),
+            ),
+          );
+    final builder = whoBuilder;
+    if (builder != null) {
+      return builder(context, farrower?.name ?? context.t('heatWhoNobody'), farrower != null, button);
+    }
     final compact = CompactCardRows.of(context);
     return Padding(
       padding: EdgeInsets.symmetric(vertical: compact ? 2 : 6),
@@ -54,18 +73,7 @@ class FarrowingSwitch extends StatelessWidget {
         note: farrower != null
             ? context.t('farrowGivenNote', {'name': farrower.name})
             : context.t('farrowMineNote'),
-        button: farrower == null && active.isEmpty
-            ? null
-            : WhoBoxButton(
-                buttonKey: Key('farrowingSwitch-${breeding.id}'),
-                give: farrower == null,
-                label: context.t(farrower != null ? 'changeLink' : 'heatWhoChoose'),
-                onPressed: () => showAppBottomSheet<void>(
-                  context,
-                  title: '${context.tRead('farrowingWhoTitle')} · ${breeding.sowNumber}',
-                  child: _FarrowingWhoSheet(breeding: breeding, caretakers: caretakers),
-                ),
-              ),
+        button: button,
       ),
     );
   }

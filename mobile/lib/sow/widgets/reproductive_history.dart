@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/care_summary.dart';
+import '../../core/cycle_status.dart';
+import '../../core/date_utils.dart';
 import '../../i18n/t.dart';
 import '../../core/pregnancy_check.dart';
 import '../../models/breeding.dart';
@@ -113,32 +115,36 @@ class ReproductiveHistory extends StatelessWidget {
             )
           else
             for (var i = 0; i < ordered.length; i++) ...[
-              _CycleBlock(
-                breeding: ordered[i],
-                cycleNumber: cycleNumbers[ordered[i].id] ?? (ordered.length - i),
-                dayOf: dayOf,
-                progressOf: progressOf,
-                onViewAssessments: onViewAssessments,
-                boarLabel: boarLabel,
-                care: careOf?.call(ordered[i]),
-                onViewCare: onViewCare,
-                checks: checksOf?.call(ordered[i]) ?? const [],
-                onEditFarrowing: onEditFarrowing,
-                onDeleteCycle: onDeleteCycle,
-                // Her latest litter, before she's bred again: fixable.
-                onFixLitter:
-                    breedings.any(
-                      (x) =>
-                          x.id != ordered[i].id &&
-                          x.breedingDate.compareTo(
-                                ordered[i].farrowingDate ?? '',
-                              ) >
-                              0,
-                    )
-                    ? null
-                    : onFixLitter,
+              _CycleEntry(
+                latest: i == 0,
+                block: _CycleBlock(
+                  latest: i == 0,
+                  breeding: ordered[i],
+                  cycleNumber: cycleNumbers[ordered[i].id] ?? (ordered.length - i),
+                  dayOf: dayOf,
+                  progressOf: progressOf,
+                  onViewAssessments: onViewAssessments,
+                  boarLabel: boarLabel,
+                  care: careOf?.call(ordered[i]),
+                  onViewCare: onViewCare,
+                  checks: checksOf?.call(ordered[i]) ?? const [],
+                  onEditFarrowing: onEditFarrowing,
+                  onDeleteCycle: onDeleteCycle,
+                  // Her latest litter, before she's bred again: fixable.
+                  onFixLitter:
+                      breedings.any(
+                        (x) =>
+                            x.id != ordered[i].id &&
+                            x.breedingDate.compareTo(
+                                  ordered[i].farrowingDate ?? '',
+                                ) >
+                                0,
+                      )
+                      ? null
+                      : onFixLitter,
+                ),
               ),
-              if (i != ordered.length - 1) const SizedBox(height: 12),
+              if (i != ordered.length - 1) const SizedBox(height: 10),
             ],
         ],
       ),
@@ -146,8 +152,65 @@ class ReproductiveHistory extends StatelessWidget {
   }
 }
 
+/// Her latest cycle shows open; an older one is one line until tapped.
+class _CycleEntry extends StatefulWidget {
+  const _CycleEntry({required this.latest, required this.block});
+
+  final bool latest;
+  final _CycleBlock block;
+
+  @override
+  State<_CycleEntry> createState() => _CycleEntryState();
+}
+
+class _CycleEntryState extends State<_CycleEntry> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.latest || _open) return widget.block;
+    final b = widget.block.breeding;
+    final st = cycleStatusOf(b, todayString());
+    final status = context.t(st.key);
+    final line = !b.completed
+        ? '${context.t('nowBredTick', {'date': context.fmtDate(b.breedingDate)})} · $status'
+        : [
+            if (b.farrowingDate != null) context.t('nowFarrowedTick', {'date': context.fmtDate(b.farrowingDate)}),
+            if (b.bornAlive != null) context.t('factBornAlive', {'n': b.bornAlive!}),
+            status[0].toLowerCase() + status.substring(1),
+          ].join(' · ');
+    return InkWell(
+      key: Key('cycleLine-${b.id}'),
+      onTap: () => setState(() => _open = true),
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: AppColors.neutral50,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.neutral100),
+        ),
+        child: Row(
+          children: [
+            Text(
+              context.t('cycleNumber', {'n': widget.block.cycleNumber}),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(line, style: const TextStyle(fontSize: 13, color: AppColors.neutral600)),
+            ),
+            const LucideIcon(Lucide.chevronRight, size: 18, color: AppColors.neutral400),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _CycleBlock extends StatelessWidget {
   const _CycleBlock({
+    this.latest = false,
     required this.breeding,
     required this.cycleNumber,
     required this.dayOf,
@@ -162,6 +225,8 @@ class _CycleBlock extends StatelessWidget {
     this.onFixLitter,
   });
 
+  /// Her newest cycle: "Cycle #3 · now" / "· latest".
+  final bool latest;
   final void Function(Breeding breeding)? onFixLitter;
   final void Function(Breeding breeding)? onEditFarrowing;
   final void Function(Breeding breeding, int cycleNumber)? onDeleteCycle;
@@ -179,7 +244,7 @@ class _CycleBlock extends StatelessWidget {
   Widget build(BuildContext context) {
     final b = breeding;
     final isActive = !b.completed;
-    final badge = _badge(context, b);
+    final st = cycleStatusOf(b, todayString());
     final notes = _notes(b).trim();
     final myUid = context.watch<AuthController>().user?.uid;
 
@@ -238,7 +303,7 @@ class _CycleBlock extends StatelessWidget {
         // How her litter ended: weaned, all died, gone early (or, older, moved).
         if ((b.weanedOn ?? '').isNotEmpty)
           _Cell(
-            label: context.t('litterEndedLabel'),
+            label: context.t('cycleWeaningLabel'),
             value: context.t(litterEndSummaryKey(b.litterEndReason), {
               'date': context.fmtDate(b.weanedOn!),
             }),
@@ -264,13 +329,34 @@ class _CycleBlock extends StatelessWidget {
       ],
     ];
 
+    PopupMenuItem<String> item(String value, Key key, LucideGlyph icon, String label, {Color color = AppColors.neutral700}) =>
+        PopupMenuItem<String>(
+          key: key,
+          value: value,
+          child: Row(
+            children: [
+              LucideIcon(icon, size: 16, color: color),
+              const SizedBox(width: 12),
+              Text(label, style: TextStyle(color: color)),
+            ],
+          ),
+        );
+    final menu = <PopupMenuItem<String>>[
+      if (onEditFarrowing != null && b.completed && b.farrowingDate != null)
+        item('edit', Key('editFarrowing-${b.id}'), Lucide.pencil, context.t('editFarrowingShort')),
+      if (onFixLitter != null && (b.weanedOn ?? '').isNotEmpty)
+        item('fix', Key('litterFix-${b.id}'), Lucide.pencil, context.t('litterFixLink')),
+      if (onDeleteCycle != null)
+        item('delete', Key('deleteCycle-${b.id}'), Lucide.trash2, context.t('deleteCycleButton'), color: AppColors.red600),
+    ];
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: isActive ? AppColors.white : AppColors.neutral50,
+        color: latest ? AppColors.white : AppColors.neutral50,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isActive ? AppColors.neutral200 : AppColors.neutral100,
+          color: latest ? AppColors.neutral200 : AppColors.neutral100,
         ),
       ),
       child: Column(
@@ -280,73 +366,59 @@ class _CycleBlock extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  context.t('cycleNumber', {'n': cycleNumber}),
+                  latest
+                      ? context.t(
+                          (isActive && b.pregnancyStatus != Breeding.statusUnsuccessful) || st.key == 'cycleStatusNursing'
+                              ? 'cycleNow'
+                              : 'cycleLatest',
+                          {'n': cycleNumber},
+                        )
+                      : context.t('cycleNumber', {'n': cycleNumber}),
                   style: const TextStyle(
-                    fontSize: 14,
+                    fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.neutral700,
+                    color: AppColors.neutral900,
                   ),
                 ),
               ),
-              if (onEditFarrowing != null && b.completed && b.farrowingDate != null)
-                TextButton.icon(
-                  key: Key('editFarrowing-${b.id}'),
-                  onPressed: () => onEditFarrowing!(b),
-                  icon: const LucideIcon(Lucide.pencil, size: 14),
-                  label: Text(context.t('editFarrowingShort')),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.neutral500,
-                    textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 32),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-              if (badge != null)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: badge.background,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    badge.label,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: badge.foreground,
-                    ),
-                  ),
+              if (menu.isNotEmpty)
+                PopupMenuButton<String>(
+                  key: Key('cycleMenu-${b.id}'),
+                  tooltip: context.t('cycleActions'),
+                  icon: const LucideIcon(Lucide.ellipsis, size: 18, color: AppColors.neutral600),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  onSelected: (value) => switch (value) {
+                    'edit' => onEditFarrowing!(b),
+                    'fix' => onFixLitter!(b),
+                    'delete' => onDeleteCycle!(b, cycleNumber),
+                    _ => null,
+                  },
+                  itemBuilder: (_) => menu,
                 ),
             ],
           ),
-          const SizedBox(height: 12),
-          _CellGrid(cells: cells),
-          if (onFixLitter != null && (b.weanedOn ?? '').isNotEmpty)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                key: Key('litterFix-${b.id}'),
-                onPressed: () => onFixLitter!(b),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.neutral500,
-                  textStyle: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    decoration: TextDecoration.underline,
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Container(
+              key: Key('cycleStatus-${b.id}'),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(color: st.background, borderRadius: BorderRadius.circular(999)),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(width: 7, height: 7, decoration: BoxDecoration(color: st.dot, shape: BoxShape.circle)),
+                  const SizedBox(width: 6),
+                  Text(
+                    context.t(st.key),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: st.foreground),
                   ),
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(0, 32),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-                child: Text(context.t('litterFixLink')),
+                ],
               ),
             ),
-          if (isActive && b.pregnancyStatus == Breeding.statusConfirmed) ...[
-            const SizedBox(height: 12),
-            _Progress(day: dayOf(b), total: b.gestationDays, percent: progressOf(b)),
-          ],
+          ),
+          const SizedBox(height: 12),
+          _CellGrid(cells: cells),
           if (b.breedingAttempts.length > 1 ||
               b.breedingAttempts.any((a) => a.result == Breeding.statusUnsuccessful)) ...[
             const SizedBox(height: 12),
@@ -383,11 +455,6 @@ class _CycleBlock extends StatelessWidget {
               style: const TextStyle(fontSize: 14, color: AppColors.neutral700),
             ),
           ],
-          // This cycle's care, at a glance.
-          if (care != null && care!.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            _CareSummaryLine(key: Key('cycle-care-${b.id}'), counts: careCountsOf(care!)),
-          ],
           const SizedBox(height: 12),
           const Divider(height: 1, color: AppColors.neutral100),
           const SizedBox(height: 12),
@@ -400,25 +467,8 @@ class _CycleBlock extends StatelessWidget {
             const SizedBox(height: 8),
             _ViewCareButton(
               key: Key('view-care-${b.id}'),
+              counts: care == null || care!.isEmpty ? null : careCountsOf(care!),
               onTap: () => onViewCare!(b, cycleNumber),
-            ),
-          ],
-          if (onDeleteCycle != null) ...[
-            const SizedBox(height: 4),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                key: Key('deleteCycle-${b.id}'),
-                onPressed: () => onDeleteCycle!(b, cycleNumber),
-                icon: const LucideIcon(Lucide.trash2, size: 16),
-                label: Text(context.t('deleteCycleButton')),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.red600,
-                  textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  minimumSize: const Size(0, 36),
-                ),
-              ),
             ),
           ],
         ],
@@ -428,36 +478,6 @@ class _CycleBlock extends StatelessWidget {
 
   String _notes(Breeding b) => b.completed ? (b.farrowingNotes ?? '') : b.notes;
 
-  _Badge? _badge(BuildContext context, Breeding b) {
-    if (b.completed) return null;
-    switch (b.pregnancyStatus) {
-      case Breeding.statusPending:
-        return _Badge(
-          context.t('pendingConfirmation'),
-          AppColors.amber700,
-          AppColors.amber50,
-        );
-      case Breeding.statusUnsuccessful:
-        return _Badge(
-          context.t('unsuccessful'),
-          AppColors.red700,
-          AppColors.red50,
-        );
-      default:
-        return _Badge(
-          context.t('inGestation'),
-          AppColors.emerald700,
-          AppColors.emerald50,
-        );
-    }
-  }
-}
-
-class _Badge {
-  const _Badge(this.label, this.foreground, this.background);
-  final String label;
-  final Color foreground;
-  final Color background;
 }
 
 /// Full-width `bg-emerald-50 border-emerald-200 text-emerald-700` button —
@@ -503,37 +523,15 @@ class _ViewAssessmentsButton extends StatelessWidget {
   }
 }
 
-class _CareSummaryLine extends StatelessWidget {
-  const _CareSummaryLine({super.key, required this.counts});
-
-  final CareCounts counts;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: [
-        const LucideIcon(Lucide.syringe, size: 14, color: AppColors.neutral400),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            [
-              context.t('careCycleSummary', {'done': counts.done, 'total': counts.total}),
-              if (counts.missed > 0) context.t('careMissedCount', {'n': counts.missed}),
-            ].join(' · '),
-            style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// Outlined "View Care Records" — this cycle's vaccines / medications /
 /// practices, view only.
 class _ViewCareButton extends StatelessWidget {
-  const _ViewCareButton({super.key, required this.onTap});
+  const _ViewCareButton({super.key, required this.onTap, this.counts});
 
   final VoidCallback onTap;
+
+  /// "View care records · 1 of 2" (and missed) when she has care.
+  final CareCounts? counts;
 
   @override
   Widget build(BuildContext context) {
@@ -547,7 +545,12 @@ class _ViewCareButton extends StatelessWidget {
       ),
       icon: const LucideIcon(Lucide.syringe, size: 16),
       label: Text(
-        context.t('viewCareRecords'),
+        counts == null
+            ? context.t('viewCareRecords')
+            : [
+                context.t('viewCareCount', {'done': counts!.done, 'total': counts!.total}),
+                if (counts!.missed > 0) context.t('careMissedCount', {'n': counts!.missed}),
+              ].join(' · '),
         style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
       ),
     );
@@ -657,58 +660,6 @@ class _Cell extends StatelessWidget {
   }
 }
 
-class _Progress extends StatelessWidget {
-  const _Progress({
-    required this.day,
-    required this.total,
-    required this.percent,
-  });
-
-  final int day;
-  final int total;
-  final int percent;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                context.t('dayXofY', {'day': day, 'total': total}),
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: AppColors.neutral600,
-                ),
-              ),
-            ),
-            Text(
-              '$percent%',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.emerald600,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(999),
-          child: LinearProgressIndicator(
-            value: (percent / 100).clamp(0, 1).toDouble(),
-            minHeight: 8,
-            backgroundColor: AppColors.neutral200,
-            valueColor:
-                const AlwaysStoppedAnimation<Color>(AppColors.emerald600),
-          ),
-        ),
-      ],
-    );
-  }
-}
 
 class _Attempts extends StatelessWidget {
   const _Attempts({required this.attempts, this.boarLabel});

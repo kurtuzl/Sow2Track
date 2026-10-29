@@ -35,10 +35,13 @@ VaccinationRecord? weaningPlanOf(List<VaccinationRecord> records, String breedin
 /// "Farrows her"; underneath it's the Weaning plan's task, the same as
 /// "Assign to caretaker" in Vaccination & Care. Same as Web.
 class WeaningHandlerLine extends StatelessWidget {
-  const WeaningHandlerLine({super.key, required this.breeding, required this.sowTag});
+  const WeaningHandlerLine({super.key, required this.breeding, required this.sowTag, this.whoBuilder});
 
   final Breeding breeding;
   final String sowTag;
+
+  /// A different look (her Sow page's Now card); the sheet stays the same.
+  final WhoBuilder? whoBuilder;
 
   @override
   Widget build(BuildContext context) {
@@ -57,6 +60,28 @@ class WeaningHandlerLine extends StatelessWidget {
         : active.where((c) => c.id == task.assignedTo).firstOrNull?.name ??
             task.assigneeName ??
             context.t('caretakerRoleWord');
+    final button = task == null && active.isEmpty
+        ? null
+        : WhoBoxButton(
+            buttonKey: Key('weaningSwitch-${breeding.id}'),
+            give: task == null,
+            label: context.t(task != null ? 'changeLink' : 'heatWhoChoose'),
+            onPressed: () => showAppBottomSheet<void>(
+              context,
+              title: '${context.tRead('weaningWhoTitle')} · $sowTag',
+              child: _WeaningWhoSheet(
+                breeding: breeding,
+                sowTag: sowTag,
+                plan: plan,
+                current: task,
+                caretakers: caretakers,
+              ),
+            ),
+          );
+    final builder = whoBuilder;
+    if (builder != null) {
+      return builder(context, weaner ?? context.t('heatWhoNobody'), task != null, button);
+    }
     final compact = CompactCardRows.of(context);
     return Padding(
       padding: EdgeInsets.symmetric(vertical: compact ? 2 : 6),
@@ -67,24 +92,7 @@ class WeaningHandlerLine extends StatelessWidget {
         given: task != null,
         valueKey: Key('weaningWhoValue-${breeding.id}'),
         value: weaner ?? context.t('heatWhoNobody'),
-        button: task == null && active.isEmpty
-            ? null
-            : WhoBoxButton(
-                buttonKey: Key('weaningSwitch-${breeding.id}'),
-                give: task == null,
-                label: context.t(task != null ? 'changeLink' : 'heatWhoChoose'),
-                onPressed: () => showAppBottomSheet<void>(
-                  context,
-                  title: '${context.tRead('weaningWhoTitle')} · $sowTag',
-                  child: _WeaningWhoSheet(
-                    breeding: breeding,
-                    sowTag: sowTag,
-                    plan: plan,
-                    current: task,
-                    caretakers: caretakers,
-                  ),
-                ),
-              ),
+        button: button,
       ),
     );
   }

@@ -4,6 +4,9 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
+import '../core/boar_stats.dart';
+import '../core/cycle_status.dart';
+import '../core/gestation.dart' show lostReasonKeys;
 import '../core/date_utils.dart';
 import '../core/errors.dart';
 import '../shared/widgets/delete_with_code_dialog.dart';
@@ -1027,236 +1030,330 @@ class _BoarDetailBody extends StatefulWidget {
 }
 
 class _BoarDetailBodyState extends State<_BoarDetailBody> {
-  // null = "All Sows". Breeding History groups by sow below; this narrows
-  // that grouped list down to one sow's section at a time.
+  // null = "All sows"; else one sow's breedings.
   String? _sowFilter;
+
+  // The lines opened by tap.
+  final Set<String> _open = {};
 
   @override
   Widget build(BuildContext context) {
     final boar = widget.boar;
     final history = widget.history;
-    final attemptCount = widget.attemptCount;
     final isOwner = widget.isOwner;
-    final onBack = widget.onBack;
-    final onEdit = widget.onEdit;
-    final onArchive = widget.onArchive;
-    final onRestore = widget.onRestore;
-    final onDelete = widget.onDelete;
+    final stats = boarStatsOf(widget.allBreedings, boar.id);
+    final today = todayString();
 
     final sowGroups = _groupBoarHistoryBySow(history, widget.allBreedings);
-    final visibleGroups = _sowFilter == null
-        ? sowGroups
-        : sowGroups.where((g) => g.sowId == _sowFilter).toList();
+    final entries = [
+      for (final g in sowGroups)
+        if (_sowFilter == null || g.sowId == _sowFilter) ...g.entries,
+    ];
+
+    PopupMenuItem<String> item(String value, LucideGlyph icon, String label, {Color color = AppColors.neutral700}) =>
+        PopupMenuItem<String>(
+          value: value,
+          child: Row(
+            children: [
+              LucideIcon(icon, size: 18, color: color),
+              const SizedBox(width: 12),
+              Text(label, style: TextStyle(color: color)),
+            ],
+          ),
+        );
 
     return ListView(
       padding: EdgeInsets.zero,
       children: [
+        // "← Boar details", Edit and ⋮ (Archive / Delete). Same as her Sow page.
         Container(
-          width: double.infinity,
-          color: AppColors.white,
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+          decoration: const BoxDecoration(
+            color: AppColors.white,
+            border: Border(bottom: BorderSide(color: AppColors.neutral200)),
+          ),
+          child: Row(
             children: [
-              _BackButton(onBack: onBack),
-              const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          boar.boarNumber,
-                          style: const TextStyle(
-                            fontSize: 24,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.neutral900,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          boar.breed.isEmpty ? '—' : boar.breed,
-                          style: const TextStyle(color: AppColors.neutral600),
-                        ),
-                        IdDetailsLine(
-                          type: boar.idType,
-                          looks: boar.looks,
-                          pen: boar.pen,
-                          boar: true,
-                          onSet: isOwner ? onEdit : null,
-                        ),
-                      ],
-                    ),
-                  ),
-                  if (isOwner) ...[
-                    const SizedBox(width: 8),
-                    _DetailActions(
-                      archived: boar.archived,
-                      onEdit: onEdit,
-                      onArchive: onArchive,
-                      onRestore: onRestore,
-                      onDelete: onDelete,
-                    ),
-                  ],
-                ],
+              IconButton(
+                tooltip: context.t('back'),
+                onPressed: widget.onBack,
+                icon: const LucideIcon(Lucide.arrowLeft, size: 22, color: AppColors.neutral900),
               ),
+              Expanded(
+                child: Text(
+                  context.t('boarDetailsTitle'),
+                  style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+                ),
+              ),
+              if (isOwner) ...[
+                _BoarSquareButton(key: const Key('boarEdit'), icon: Lucide.pencil, onTap: widget.onEdit),
+                const SizedBox(width: 6),
+                PopupMenuButton<String>(
+                  key: const Key('boarMoreMenu'),
+                  tooltip: context.t('moreActions'),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                  onSelected: (value) => switch (value) {
+                    'archive' => widget.onArchive(),
+                    'delete' => widget.onDelete(),
+                    _ => null,
+                  },
+                  itemBuilder: (_) => [
+                    if (!boar.archived) item('archive', Lucide.archive, context.tRead('archive')),
+                    item('delete', Lucide.trash2, context.tRead('deleteBoarMenuItem'), color: AppColors.red600),
+                  ],
+                  child: const _BoarSquareButton(icon: Lucide.ellipsisVertical),
+                ),
+              ],
             ],
           ),
         ),
-        if (boar.archived)
-          Container(
-            width: double.infinity,
-            color: AppColors.amber50,
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-            child: Row(
-              children: [
-                const LucideIcon(
-                  Lucide.archive,
-                  size: 16,
-                  color: AppColors.amber600,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    context.t('thisBoarIsArchived') +
-                        (boar.archivedAt != null
-                            ? ' · ${context.fmtDate(boar.archivedAt!.toIso8601String())}'
-                            : ''),
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.amber900,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
         Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              HighlightFrame(markKey: JustDone.boar(boar.id), child: _Card(
-                title: context.t('boarInformation'),
+              Text(
+                boar.boarNumber,
+                style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: AppColors.neutral900),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    '${boar.breed.isEmpty ? '—' : boar.breed} · ${context.t('boarKindWord')}',
+                    style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
+                  ),
+                  IdChip(
+                    type: boar.idType,
+                    looks: boar.looks,
+                    pen: boar.pen,
+                    boar: true,
+                    onSet: isOwner ? widget.onEdit : null,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              if (boar.archived) ...[
+                Container(
+                  padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+                  decoration: BoxDecoration(
+                    color: AppColors.amber50,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppColors.amber200),
+                  ),
+                  child: Row(
+                    children: [
+                      const LucideIcon(Lucide.archive, size: 16, color: AppColors.amber600),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          context.t('thisBoarIsArchived') +
+                              (boar.archivedAt != null ? ' · ${context.fmtDate(boar.archivedAt!.toIso8601String())}' : ''),
+                          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.amber900),
+                        ),
+                      ),
+                      if (isOwner)
+                        TextButton(
+                          onPressed: widget.onRestore,
+                          style: TextButton.styleFrom(
+                            backgroundColor: AppColors.blue600,
+                            foregroundColor: AppColors.white,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          child: Text(context.t('restore')),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
+              // How he performs (core/boar_stats.dart — same rules as Web).
+              Container(
+                key: const Key('boarPerformance'),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: AppColors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: AppColors.emerald300, width: 2),
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _KV(
-                            label: context.t('breed'),
-                            value: boar.breed.isEmpty ? '—' : boar.breed,
-                          ),
-                        ),
-                        Expanded(
-                          child: _KV(
-                            label: context.t('registrationDate'),
-                            value: context.fmtDate(boar.registrationDate),
-                          ),
-                        ),
-                      ],
+                    Text(
+                      context.t('boarPerfLabel').toUpperCase(),
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 0.9, color: AppColors.neutral500),
                     ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _KV(
-                            label: context.t('weight'),
-                            value: boar.weight.isEmpty
-                                ? '—'
-                                : '${boar.weight} kg',
-                          ),
-                        ),
-                        Expanded(
-                          child: _KV(
-                            label: context.t('totalBreedingAttempts'),
-                            value: '$attemptCount',
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (boar.notes.isNotEmpty) ...[
-                      const SizedBox(height: 16),
-                      const Divider(height: 1, color: AppColors.neutral100),
-                      const SizedBox(height: 16),
-                      _KV(label: context.t('notes'), value: ''),
+                    if (stats.attempts > 0) ...[
+                      const SizedBox(height: 2),
                       Text(
-                        boar.notes,
-                        style: const TextStyle(color: AppColors.neutral900),
+                        stats.attempts == 1
+                            ? context.t('boarPerfFromOne')
+                            : context.t('boarPerfFrom', {'n': stats.attempts, 's': stats.sows}),
+                        style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
                       ),
                     ],
+                    const SizedBox(height: 12),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: _PerfCell(
+                            key: const Key('boarTook'),
+                            label: context.t('boarTook'),
+                            value: stats.decided > 0
+                                ? context.t('boarTookValue', {'took': stats.took, 'total': stats.decided})
+                                : context.t('boarNoneDecided'),
+                            sub: stats.tookPct == null
+                                ? null
+                                : context.t('boarTookPct', {'pct': stats.tookPct!}) +
+                                      (stats.lostLater > 0 ? ' · ${context.t('boarLostLater', {'n': stats.lostLater})}' : ''),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _PerfCell(
+                            key: const Key('boarAvgBorn'),
+                            label: context.t('boarAvgBornAlive'),
+                            value: stats.avgBornAlive == null
+                                ? context.t('boarNoLitters')
+                                : context.t('boarPiglets', {
+                                    'n': stats.avgBornAlive! == stats.avgBornAlive!.roundToDouble()
+                                        ? stats.avgBornAlive!.round()
+                                        : stats.avgBornAlive!,
+                                  }),
+                            sub: stats.avgBornAlive == null ? null : context.t('boarPerLitter'),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: _PerfCell(
+                            key: const Key('boarLastUsed'),
+                            label: context.t('boarLastUsed'),
+                            value: stats.lastUsed == null
+                                ? context.t('boarNotUsedYet')
+                                : context.fmtDate(stats.lastUsed!.date).replaceFirst(RegExp(r',? \d{4}$'), ''),
+                            sub: stats.lastUsed == null ? null : context.t('boarWithSow', {'sow': stats.lastUsed!.sowNumber}),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _PerfCell(
+                            key: const Key('boarWaiting'),
+                            amber: stats.waiting.isNotEmpty,
+                            label: context.t('boarWaitingNow'),
+                            value: stats.waiting.isEmpty
+                                ? context.t('boarNobodyWaiting')
+                                : stats.waiting.length == 1
+                                ? context.t('boarWaitingOne')
+                                : context.t('boarWaitingMany', {'n': stats.waiting.length}),
+                            sub: stats.waiting.isEmpty ? null : stats.waiting.join(', '),
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
-              )),
-              const SizedBox(height: 24),
+              ),
+              const SizedBox(height: 14),
+              // His facts: Registered · Weight · Breedings.
+              HighlightFrame(
+                markKey: JustDone.boar(boar.id),
+                child: Container(
+                  key: const Key('boarFacts'),
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.white,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppColors.neutral200),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _KV(label: context.t('factRegistered'), value: context.fmtDate(boar.registrationDate))),
+                          Expanded(
+                            child: _KV(
+                              label: context.t('weight'),
+                              value: boar.weight.isEmpty ? context.t('factNotAdded') : '${boar.weight} kg',
+                            ),
+                          ),
+                          Expanded(child: _KV(label: context.t('factBreedings'), value: '${stats.attempts}')),
+                        ],
+                      ),
+                      if (boar.notes.isNotEmpty) ...[
+                        const SizedBox(height: 14),
+                        const Divider(height: 1, color: AppColors.neutral100),
+                        const SizedBox(height: 12),
+                        _KV(label: context.t('notes'), value: boar.notes),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              // Breeding history: sow chips (side-scroll), one line per breeding.
               _Card(
                 title: context.t('breedingHistory'),
                 child: history.isEmpty
                     ? Text(
                         context.t('noBreedingRecordsForBoar'),
-                        style: const TextStyle(
-                          fontSize: 14,
-                          color: AppColors.neutral500,
-                        ),
+                        style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
                       )
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          // Sow filter — "All Sows" plus one chip per sow
-                          // this boar has bred, each with its own record
-                          // count. Only worth showing once there's more
-                          // than one sow to tell apart.
                           if (sowGroups.length > 1) ...[
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
-                              children: [
-                                _SowFilterChip(
-                                  label:
-                                      '${context.t('allSowsFilterLabel')} (${history.length})',
-                                  selected: _sowFilter == null,
-                                  onTap: () =>
-                                      setState(() => _sowFilter = null),
-                                ),
-                                for (final group in sowGroups)
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
                                   _SowFilterChip(
-                                    label:
-                                        '${group.sowNumber} (${group.entries.length})',
-                                    selected: _sowFilter == group.sowId,
-                                    onTap: () => setState(
-                                      () => _sowFilter = group.sowId,
-                                    ),
+                                    label: '${context.t('allSowsFilterLabel')} · ${sowGroups.length}',
+                                    selected: _sowFilter == null,
+                                    onTap: () => setState(() => _sowFilter = null),
                                   ),
-                              ],
-                            ),
-                            const SizedBox(height: 14),
-                          ],
-                          for (var g = 0; g < visibleGroups.length; g++) ...[
-                            if (g != 0) ...[
-                              const SizedBox(height: 14),
-                              const Divider(height: 1, color: AppColors.neutral100),
-                              const SizedBox(height: 14),
-                            ],
-                            // Sow section header — shown once per sow (even
-                            // when there's only one) so its name/breed never
-                            // has to repeat on every card below.
-                            _BoarSowGroupHeader(group: visibleGroups[g]),
-                            for (var i = 0;
-                                i < visibleGroups[g].entries.length;
-                                i++) ...[
-                              const SizedBox(height: 10),
-                              _BoarHistoryEntry(
-                                breeding: visibleGroups[g].entries[i].breeding,
-                                cycleNumber:
-                                    visibleGroups[g].entries[i].cycleNumber,
-                                boarId: boar.id,
+                                  for (final group in sowGroups) ...[
+                                    const SizedBox(width: 6),
+                                    _SowFilterChip(
+                                      label: group.sowNumber,
+                                      selected: _sowFilter == group.sowId,
+                                      onTap: () => setState(() => _sowFilter = group.sowId),
+                                    ),
+                                  ],
+                                ],
                               ),
-                            ],
+                            ),
+                            const SizedBox(height: 10),
                           ],
+                          for (final e in entries) ...[
+                            _BoarLine(
+                              breeding: e.breeding,
+                              status: cycleStatusOf(e.breeding, today),
+                              open: _open.contains(e.breeding.id),
+                              onTap: () => setState(() {
+                                if (!_open.remove(e.breeding.id)) _open.add(e.breeding.id);
+                              }),
+                            ),
+                            if (_open.contains(e.breeding.id)) ...[
+                              const SizedBox(height: 6),
+                              _BoarHistoryEntry(breeding: e.breeding, cycleNumber: e.cycleNumber, boarId: boar.id),
+                            ],
+                            const SizedBox(height: 8),
+                          ],
+                          Text(
+                            context.t('boarLineHint'),
+                            style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+                          ),
                         ],
                       ),
               ),
@@ -1268,126 +1365,122 @@ class _BoarDetailBodyState extends State<_BoarDetailBody> {
   }
 }
 
-class _DetailActions extends StatelessWidget {
-  const _DetailActions({
-    required this.archived,
-    required this.onEdit,
-    required this.onArchive,
-    required this.onRestore,
-    required this.onDelete,
-  });
+/// A 40×40 rounded button with a thin border (Edit, ⋮).
+class _BoarSquareButton extends StatelessWidget {
+  const _BoarSquareButton({super.key, required this.icon, this.onTap});
 
-  final bool archived;
-  final VoidCallback onEdit;
-  final VoidCallback onArchive;
-  final VoidCallback onRestore;
-  final VoidCallback onDelete;
+  final LucideGlyph icon;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _PillButton(
-          icon: Lucide.pencil,
-          label: context.t('edit'),
-          color: AppColors.emerald600,
-          onTap: onEdit,
+    final box = Container(
+      width: 40,
+      height: 40,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.neutral200),
+      ),
+      child: LucideIcon(icon, size: 18, color: AppColors.neutral700),
+    );
+    if (onTap == null) return box;
+    return InkWell(onTap: onTap, borderRadius: BorderRadius.circular(12), child: box);
+  }
+}
+
+/// One box of "How he performs".
+class _PerfCell extends StatelessWidget {
+  const _PerfCell({super.key, required this.label, required this.value, this.sub, this.amber = false});
+
+  final String label;
+  final String value;
+  final String? sub;
+  final bool amber;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: amber ? AppColors.amber50 : AppColors.neutral50,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: amber ? AppColors.amber200 : AppColors.neutral100),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
+          const SizedBox(height: 2),
+          Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.neutral900)),
+          if (sub != null) ...[
+            const SizedBox(height: 2),
+            Text(sub!, style: const TextStyle(fontSize: 12, color: AppColors.neutral600)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// One breeding with him: sow · when · one status. Tap to open it.
+class _BoarLine extends StatelessWidget {
+  const _BoarLine({required this.breeding, required this.status, required this.open, required this.onTap});
+
+  final Breeding breeding;
+  final CycleStatus status;
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final b = breeding;
+    final when = (b.farrowingDate ?? '').isNotEmpty
+        ? context.t('boarLineBredFarrowed', {'bred': context.fmtDate(b.breedingDate), 'farrowed': context.fmtDate(b.farrowingDate)})
+        : !b.completed && b.pregnancyStatus != Breeding.statusUnsuccessful
+        ? context.t('boarLineBredDue', {'bred': context.fmtDate(b.breedingDate), 'due': context.fmtDate(b.expectedFarrowingDate)})
+        : context.t('boarLineBred', {'bred': context.fmtDate(b.breedingDate)});
+    return InkWell(
+      key: Key('boarLine-${b.id}'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: open ? AppColors.neutral300 : AppColors.neutral100),
         ),
-        const SizedBox(width: 8),
-        if (archived)
-          _PillButton(
-            icon: Lucide.archiveRestore,
-            label: context.t('restore'),
-            color: AppColors.blue600,
-            onTap: onRestore,
-          )
-        else
-          _PillButton(
-            icon: Lucide.archive,
-            label: context.t('archive'),
-            color: AppColors.amber500,
-            onTap: onArchive,
-          ),
-        PopupMenuButton<String>(
-          icon: const LucideIcon(Lucide.ellipsisVertical, color: AppColors.neutral600),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          onSelected: (v) {
-            if (v == 'delete') onDelete();
-          },
-          itemBuilder: (menuContext) => [
-            PopupMenuItem(
-              value: 'delete',
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(b.sowNumber, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.neutral900)),
+            Text(when, style: const TextStyle(fontSize: 13, color: AppColors.neutral600)),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(color: status.background, borderRadius: BorderRadius.circular(999)),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const LucideIcon(
-                    Lucide.trash2,
-                    size: 18,
-                    color: AppColors.red600,
-                  ),
-                  const SizedBox(width: 12),
+                  Container(width: 7, height: 7, decoration: BoxDecoration(color: status.dot, shape: BoxShape.circle)),
+                  const SizedBox(width: 6),
                   Text(
-                    context.tRead('deleteBoarMenuItem'),
-                    style: const TextStyle(color: AppColors.red600),
+                    context.t(status.key),
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: status.foreground),
                   ),
                 ],
               ),
             ),
           ],
         ),
-      ],
-    );
-  }
-}
-
-/// Labeled action pill (icon + text) — matches Sow Details' own Edit /
-/// Archive / Restore buttons (`sow_details_screen.dart`'s `_PillButton`) so
-/// the two Detail screens share one visual language for these actions.
-class _PillButton extends StatelessWidget {
-  const _PillButton({
-    required this.icon,
-    required this.label,
-    required this.color,
-    required this.onTap,
-  });
-
-  final LucideGlyph icon;
-  final String label;
-  final Color color;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: color,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              LucideIcon(icon, size: 16, color: AppColors.white),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: AppColors.white,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
 }
+
+
 
 /// Days elapsed since [b.breedingDate], clamped to 0 — same computation as
 /// `SowController.gestationDay`, duplicated here since this card has no
@@ -1740,10 +1833,22 @@ class _BoarAttemptRow extends StatelessWidget {
         icon = Lucide.clock;
         color = AppColors.amber500;
     }
+    // "Not pregnant" (never took) is different from "Pregnancy lost" (she
+    // was pregnant): when, and why. Same words as her Sow page.
+    final lost = attempt.lostDate;
     final result = switch (attempt.result) {
-      Breeding.statusConfirmed => context.t('confirmedLabel'),
-      Breeding.statusUnsuccessful => context.t('unsuccessful'),
-      _ => attempt.result.isEmpty ? '' : context.t('pendingStatus'),
+      Breeding.statusConfirmed => context.t('attemptPregnant'),
+      Breeding.statusUnsuccessful when lost != null && lost.isNotEmpty =>
+        context.t('attemptLost', {
+              'day': vaxDaysBetween(attempt.date, lost),
+              'date': context.fmtDate(lost),
+              'reason': context.t(lostReasonKeys[attempt.lostReason ?? 'other'] ?? 'lostReasonOther'),
+            }) +
+            ((attempt.lostNote ?? '').isEmpty ? '' : ' — ${attempt.lostNote}'),
+      Breeding.statusUnsuccessful => context.t(
+        attempt.reason == 'heat-seen' ? 'attemptNotPregnantHeat' : 'attemptNotPregnant',
+      ),
+      _ => attempt.result.isEmpty ? '' : context.t('attemptWaiting'),
     };
 
     return Row(
@@ -1813,54 +1918,6 @@ class _SowFilterChip extends StatelessWidget {
   }
 }
 
-/// Section header above a sow's cluster of breeding records in the Breeding
-/// History — sow tag (same pink chip style as elsewhere), breed, and a
-/// cycle count. Shown only when grouping into more than one section.
-class _BoarSowGroupHeader extends StatelessWidget {
-  const _BoarSowGroupHeader({required this.group});
-
-  final _BoarSowGroup group;
-
-  @override
-  Widget build(BuildContext context) {
-    final n = group.entries.length;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-            decoration: BoxDecoration(
-              color: AppColors.pink50,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: AppColors.pink100),
-            ),
-            child: Text(
-              group.sowNumber,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: AppColors.pink700,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              group.breed.isEmpty ? '—' : group.breed,
-              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          Text(
-            context.t(n == 1 ? 'breedingCycleCountOne' : 'breedingCycleCountMany', {'n': n}),
-            style: const TextStyle(fontSize: 12, color: AppColors.neutral400),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared bits

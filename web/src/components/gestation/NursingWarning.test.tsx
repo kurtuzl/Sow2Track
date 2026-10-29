@@ -140,7 +140,9 @@ describe('New Breeding — one cycle at a time', () => {
       t('breedWeanedOn', { date: formatDisplayDate(weanedOn, 'en') }),
     )
     // Nursed 25 days: breed her by her heat signs (a tip, no dates).
-    expect(screen.getByTestId('breed-heat-soon').textContent).toBe(t('breedHeatSoon'))
+    expect(screen.getByTestId('breed-heat-soon').textContent).toBe(
+      `${t('breedHeatAfterWeaning')} ${t('breedHeatSoon')}`,
+    )
     expect(screen.queryByTestId('breed-short-nursing')).toBeNull()
     submit()
     await waitFor(() => expect(breedingsApi.breedingApi.create).toHaveBeenCalledTimes(1))

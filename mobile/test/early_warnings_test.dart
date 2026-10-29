@@ -146,7 +146,7 @@ void main() {
     expect(find.byKey(const Key('stillNeeded')), findsOneWidget);
     await tester.tap(find.text(_en('chooseSow')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('AYUNS - Landrace').last);
+    await tester.tap(find.textContaining('AYUNS · Landrace').last);
     await tester.pumpAndSettle();
     // No live piglets recorded: the note says from when she can be bred.
     expect(

@@ -156,7 +156,7 @@ Future<_FakeBreedingApi> _openAndSubmit(WidgetTester tester, List<Breeding> exis
   await tester.pumpAndSettle();
   await tester.tap(find.text(_en('chooseSow')));
   await tester.pumpAndSettle();
-  await tester.tap(find.text('AUG 31 - Landrace').last);
+  await tester.tap(find.textContaining('AUG 31 · Landrace').last);
   await tester.pumpAndSettle();
   // The boar picker is hidden while her piglets nurse (she can't be bred).
   await _pickBoar(tester);

@@ -154,6 +154,33 @@ export function BreedingFormModal({
     }
   }
 
+  // The sow list in two groups — ready, and still nursing (she can be picked
+  // to record her weaning) — each sow with where she is now.
+  const shortDate = (iso: string) => formatDisplayDate(iso, language).replace(/,? \d{4}$/, '')
+  const nursingNow = (sow: Sow) => breedBlockOf(breedings, sow.id, today)?.reason === 'STILL_NURSING'
+  function sowState(sow: Sow) {
+    const mine = breedings.filter((b) => b.sowId === sow.id)
+    if (mine.length === 0) return t('breedSowNeverBred')
+    const last = mine
+      .filter((b) => b.farrowingDate)
+      .sort((x, y) => (x.farrowingDate! < y.farrowingDate! ? 1 : -1))[0]
+    if (!last) return null
+    if (nursingNow(sow)) return t('breedSowNursing', { n: daysBetween(last.farrowingDate!, today) })
+    const bredAfter = mine.some((b) => b.breedingDate > last.farrowingDate!)
+    return last.weanedOn && !bredAfter ? t('breedSowWeaned', { date: shortDate(last.weanedOn) }) : null
+  }
+  const sowOption = (sow: Sow) => {
+    const state = sowState(sow)
+    return (
+      <option key={sow.id} value={sow.id}>
+        {sow.tagId} · {sow.breed || t('unknownBreed')}
+        {state ? ` · ${state}` : ''}
+      </option>
+    )
+  }
+  const readySows = availableSows.filter((s) => !nursingNow(s))
+  const nursingSows = availableSows.filter(nursingNow)
+
   const noSows = availableSows.length === 0
   const noBoars = availableBoars.length === 0
   const efdPreview =
@@ -236,11 +263,14 @@ export function BreedingFormModal({
               className={selectClass(check.show(problems.sow))}
             >
               <option value="">{t('chooseSow')}</option>
-              {availableSows.map((sow) => (
-                <option key={sow.id} value={sow.id}>
-                  {sow.tagId} - {sow.breed || t('unknownBreed')}
-                </option>
-              ))}
+              {readySows.length > 0 && (
+                <optgroup label={t('breedGroupReady', { n: readySows.length })}>{readySows.map(sowOption)}</optgroup>
+              )}
+              {nursingSows.length > 0 && (
+                <optgroup label={t('breedGroupNursing', { n: nursingSows.length })}>
+                  {nursingSows.map(sowOption)}
+                </optgroup>
+              )}
             </select>
           )}
           <FieldError error={check.show(problems.sow)} />
@@ -326,10 +356,11 @@ export function BreedingFormModal({
             {dateNote}
           </FieldNote>
         )}
-        {/* After a litter: heat signs [51], next heat ~3 weeks later [52]. */}
-        {heat && !block && (
+        {/* Breed her by her heat signs [51] — no days or dates; just weaned,
+            her heat usually comes soon [52]. */}
+        {pickedSow && !block && (
           <FieldNote tone="tip" testId="breed-heat-soon">
-            {t('breedHeatSoon')}
+            {heat && weanedOnDate ? `${t('breedHeatAfterWeaning')} ${t('breedHeatSoon')}` : t('breedHeatSoon')}
           </FieldNote>
         )}
         {block?.reason === 'BEFORE_WEANING' && weanedOnDate && (

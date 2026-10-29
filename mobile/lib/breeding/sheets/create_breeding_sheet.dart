@@ -24,6 +24,38 @@ import '../../shared/widgets/highlight_frame.dart';
 
 const _standardGestationDays = 114;
 
+/// Where she is now, after her name in the sow list: "never bred", "nursing
+/// Day 4", "weaned Oct 27" (not bred since) — or nothing.
+String? _sowState(
+  BuildContext context,
+  List<Breeding> all,
+  Sow sow,
+  String today,
+) {
+  final mine = all.where((b) => b.sowId == sow.id).toList();
+  if (mine.isEmpty) return context.t('breedSowNeverBred');
+  Breeding? last;
+  for (final b in mine) {
+    final fd = b.farrowingDate ?? '';
+    if (fd.isEmpty) continue;
+    if (last == null || fd.compareTo(last.farrowingDate!) > 0) last = b;
+  }
+  if (last == null) return null;
+  if (breedBlockOf(all, sow.id, today)?.reason == 'STILL_NURSING') {
+    return context.t('breedSowNursing', {
+      'n': vaxDaysBetween(last.farrowingDate!, today),
+    });
+  }
+  final weaned = last.weanedOn ?? '';
+  final bredAfter = mine.any(
+    (b) => b.breedingDate.compareTo(last!.farrowingDate!) > 0,
+  );
+  if (weaned.isEmpty || bredAfter) return null;
+  return context.t('breedSowWeaned', {
+    'date': context.fmtDate(weaned).replaceAll(RegExp(r',? \d{4}$'), ''),
+  });
+}
+
 /// Figma `modals/CreateBreedingModal.tsx` → `POST /api/breedings`.
 /// [sowId]: opens with her already picked ("Breed her" after her piglets
 /// were recorded).
@@ -272,7 +304,9 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
     return Form(
       key: _formKey,
       // After Save: each red message goes as soon as it is fixed.
-      autovalidateMode: _tried ? AutovalidateMode.always : AutovalidateMode.disabled,
+      autovalidateMode: _tried
+          ? AutovalidateMode.always
+          : AutovalidateMode.disabled,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -285,14 +319,58 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
               initialValue: _sowId,
               isExpanded: true,
               decoration: InputDecoration(hintText: context.t('chooseSow')),
-              validator: (v) => v == null ? context.tRead('selectSowError') : null,
-              items: [
-                for (final s in available)
-                  DropdownMenuItem(
+              validator: (v) =>
+                  v == null ? context.tRead('selectSowError') : null,
+              // Two groups — ready, and still nursing (she can be picked to
+              // record her weaning) — each sow with where she is now. Same as
+              // Web.
+              items: () {
+                bool nursing(Sow s) =>
+                    breedBlockOf(all, s.id, today)?.reason == 'STILL_NURSING';
+                final ready = available.where((s) => !nursing(s)).toList();
+                final nursingSows = available.where(nursing).toList();
+                DropdownMenuItem<String> header(String key, String text) =>
+                    DropdownMenuItem(
+                      value: key,
+                      enabled: false,
+                      child: Text(
+                        text,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.neutral500,
+                        ),
+                      ),
+                    );
+                DropdownMenuItem<String> option(Sow s) {
+                  final state = _sowState(context, all, s, today);
+                  return DropdownMenuItem(
                     value: s.id,
-                    child: Text('${s.tagId} - ${s.breed}'),
-                  ),
-              ],
+                    child: Text(
+                      '${s.tagId} · ${s.breed.isEmpty ? context.t('unknownBreed') : s.breed}'
+                      '${state == null ? '' : ' · $state'}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  );
+                }
+
+                return [
+                  if (ready.isNotEmpty) ...[
+                    header(
+                      '#ready',
+                      context.t('breedGroupReady', {'n': ready.length}),
+                    ),
+                    for (final s in ready) option(s),
+                  ],
+                  if (nursingSows.isNotEmpty) ...[
+                    header(
+                      '#nursing',
+                      context.t('breedGroupNursing', {'n': nursingSows.length}),
+                    ),
+                    for (final s in nursingSows) option(s),
+                  ],
+                ];
+              }(),
               onChanged: (v) => setState(() {
                 _sowId = v;
                 // Her last farrowing rules out the date (e.g. she farrowed
@@ -362,7 +440,9 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
               // Starts the day after her last farrowing.
               minDate: _minBreedingDate(context),
               onChanged: (v) => setState(() => _breedingDate = v),
-              errorText: _tried && _breedingDate.isEmpty ? context.t('pickBreedingDate') : null,
+              errorText: _tried && _breedingDate.isEmpty
+                  ? context.t('pickBreedingDate')
+                  : null,
             ),
           if (pickedSow != null &&
               block == null &&
@@ -397,29 +477,27 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
               }),
             ),
           ],
-          // After her piglets were done (weaned / all died / gone — or, 0
-          // born alive), until she's bred again: breed her at her heat signs
-          // [51]; not bred, her next heat comes ~3 weeks later [52]. Same as
-          // Web.
+          // Breed her by her heat signs [51] — no days or dates; just weaned
+          // (not bred since), her heat usually comes soon [52]. Same as Web.
           if (pickedSow != null && block == null)
             ...() {
               final litter = _latestLitterOf(pickedSow.id);
-              if (litter == null) return const <Widget>[];
-              final ended =
-                  (litter.weanedOn ?? '').isNotEmpty || litter.bornAlive == 0;
-              if (!ended) return const <Widget>[];
-              final bredSince = all.any(
-                (x) =>
-                    x.sowId == pickedSow.id &&
-                    x.breedingDate.compareTo(litter.farrowingDate!) > 0,
-              );
-              if (bredSince) return const <Widget>[];
+              final justWeaned =
+                  litter != null &&
+                  (litter.weanedOn ?? '').isNotEmpty &&
+                  !all.any(
+                    (x) =>
+                        x.sowId == pickedSow.id &&
+                        x.breedingDate.compareTo(litter.farrowingDate!) > 0,
+                  );
               return [
                 const SizedBox(height: 8),
                 FieldNote(
                   key: const Key('breedHeatSoon'),
                   tone: NoteTone.tip,
-                  text: context.t('breedHeatSoon'),
+                  text: justWeaned
+                      ? '${context.t('breedHeatAfterWeaning')} ${context.t('breedHeatSoon')}'
+                      : context.t('breedHeatSoon'),
                 ),
               ];
             }(),
@@ -441,7 +519,8 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
                 initialValue: _boarId,
                 isExpanded: true,
                 decoration: InputDecoration(hintText: context.t('chooseBoar')),
-                validator: (v) => v == null ? context.tRead('selectBoarError') : null,
+                validator: (v) =>
+                    v == null ? context.tRead('selectBoarError') : null,
                 items: [
                   for (final b in boars)
                     DropdownMenuItem(
@@ -467,7 +546,8 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
             ),
           ],
           const SizedBox(height: 24),
-          if (block?.reason != 'STILL_NURSING') StillNeeded(items: missing, tried: _tried),
+          if (block?.reason != 'STILL_NURSING')
+            StillNeeded(items: missing, tried: _tried),
           PrimaryButton(
             label: context.t('createBreeding'),
             loading: _saving,

@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const { pool } = require("../config/postgres");
 
 // ── Sow2Track Admin (account recovery, step 3) ──────────────────────────────
@@ -30,6 +31,27 @@ const emailChangeProblem = ({ newEmail, confirmedBy, notes }, target) => {
   if (confirmedBy === "recoveryEmailCode" && !target.recovery_email) return "NO_RECOVERY_EMAIL_SAVED";
   if (typeof notes !== "string" || !notes.trim()) return "NEED_NOTES";
   return null;
+};
+
+// ── One-time code ──────────────────────────────────────────────────────────
+// The app makes a 6-digit code for one Owner; the team emails it by hand to
+// the recovery email SAVED on the account; the Owner sends it back and the
+// app checks it. Only a hash is kept.
+const CODE_MINUTES = 15;
+const CODE_TRIES = 5;
+// A checked code unlocks the email change for this long.
+const CODE_USE_MINUTES = 30;
+const hashCode = (code) => crypto.createHash("sha256").update(String(code)).digest("hex");
+const newCode = () => String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+
+/** Pure: why a typed code isn't accepted, or null. `row` = the latest code. */
+const codeProblem = (row, typed, now = new Date()) => {
+  if (!row) return "NO_CODE";
+  if (row.verified_at) return null;
+  if (new Date(row.expires_at) <= now) return "CODE_EXPIRED";
+  if (row.attempts >= CODE_TRIES) return "TOO_MANY_TRIES";
+  if (!/^\d{6}$/.test(String(typed ?? "").trim())) return "WRONG_CODE";
+  return hashCode(String(typed).trim()) === row.code_hash ? null : "WRONG_CODE";
 };
 
 /** Pure: the team never acts on itself or another team account. */
@@ -291,6 +313,26 @@ const changeLoginEmail = async (req, res) => {
     const newEmail = req.body.newEmail.trim().toLowerCase();
     const confirmedBy = req.body.confirmedBy;
     const confirmedWith = confirmedBy === "phoneCall" ? target.phone : target.recovery_email;
+    // "Confirmed by code": the app must have checked the code (not just the
+    // team saying so) — a checked, unused code from the last 30 minutes.
+    let codeId = null;
+    if (confirmedBy === "recoveryEmailCode") {
+      const { rows: codes } = await pool.query(
+        `SELECT id FROM admin_codes
+         WHERE target_uid = $1 AND verified_at IS NOT NULL AND used_at IS NULL
+           AND verified_at > now() - ($2 || ' minutes')::interval
+         ORDER BY verified_at DESC LIMIT 1`,
+        [target.uid, String(CODE_USE_MINUTES)]
+      );
+      if (!codes[0]) {
+        return res.status(400).json({
+          success: false,
+          reason: "CODE_NOT_CHECKED",
+          message: "Check the code first — the Owner's code must be correct before the email can change.",
+        });
+      }
+      codeId = codes[0].id;
+    }
 
     const { rows: taken } = await pool.query(`SELECT 1 FROM users WHERE lower(email) = $1 AND uid <> $2`, [newEmail, target.uid]);
     if (taken.length > 0) {
@@ -307,7 +349,16 @@ const changeLoginEmail = async (req, res) => {
       }
     }
     await pool.query(`UPDATE users SET email = $1, updated_at = now() WHERE uid = $2`, [newEmail, target.uid]);
+    if (codeId) await pool.query(`UPDATE admin_codes SET used_at = now() WHERE id = $1`, [codeId]);
     await signOutEverywhere(target.uid);
+    // The request it came from is done.
+    if (typeof req.body.requestId === "string" && req.body.requestId) {
+      await pool.query(
+        `UPDATE help_requests SET status = 'done', done_by = $2, done_at = now(), done_note = $3
+         WHERE id = $1 AND status = 'pending'`,
+        [req.body.requestId, req.user.uid, "Login email changed"]
+      );
+    }
     await logAction(
       req.user.uid,
       target.uid,
@@ -319,6 +370,163 @@ const changeLoginEmail = async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ success: false, message: "Failed to change the login email." });
+  }
+};
+
+// POST /api/admin/accounts/:uid/code — a new 6-digit code for an Owner with
+// a recovery email saved. The code is shown once to the team, who emails it
+// by hand to that recovery email. Valid 15 minutes, 5 tries.
+const issueCode = async (req, res) => {
+  try {
+    const target = await findTarget(req.params.uid);
+    const blocked = actionBlockedFor(target, req.user.uid);
+    if (blocked) return refuse(res, blocked);
+    if (target.role !== "Owner") {
+      return res.status(400).json({ success: false, reason: "OWNERS_ONLY", message: "Codes are for Owners only." });
+    }
+    if (!target.recovery_email) {
+      return res.status(400).json({
+        success: false,
+        reason: "NO_RECOVERY_EMAIL_SAVED",
+        message: "This account has no recovery email saved — call their saved phone instead.",
+      });
+    }
+    const code = newCode();
+    const expiresAt = new Date(Date.now() + CODE_MINUTES * 60 * 1000);
+    await pool.query(
+      `INSERT INTO admin_codes (target_uid, code_hash, sent_to, created_by, expires_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [target.uid, hashCode(code), target.recovery_email, req.user.uid, expiresAt.toISOString()]
+    );
+    await logAction(req.user.uid, target.uid, "issueCode", { sentTo: target.recovery_email });
+    res.status(201).json({ success: true, code, sentTo: target.recovery_email, expiresAt: expiresAt.toISOString() });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to make a code." });
+  }
+};
+
+// POST /api/admin/accounts/:uid/code/check { code } — the code the Owner
+// sent back. Right: the email change unlocks (30 minutes).
+const checkCode = async (req, res) => {
+  try {
+    const target = await findTarget(req.params.uid);
+    const blocked = actionBlockedFor(target, req.user.uid);
+    if (blocked) return refuse(res, blocked);
+    const { rows } = await pool.query(
+      `SELECT id, code_hash, expires_at, attempts, verified_at FROM admin_codes
+       WHERE target_uid = $1 AND used_at IS NULL ORDER BY created_at DESC LIMIT 1`,
+      [target.uid]
+    );
+    const row = rows[0] || null;
+    const problem = codeProblem(row, req.body?.code);
+    if (problem === "WRONG_CODE") {
+      await pool.query(`UPDATE admin_codes SET attempts = attempts + 1 WHERE id = $1`, [row.id]);
+    }
+    if (problem) {
+      const messages = {
+        NO_CODE: "Make a code first.",
+        CODE_EXPIRED: "That code has expired. Make a new one.",
+        TOO_MANY_TRIES: "Too many wrong tries. Make a new code.",
+        WRONG_CODE: "That code isn't right.",
+      };
+      const triesLeft = row ? Math.max(CODE_TRIES - row.attempts - (problem === "WRONG_CODE" ? 1 : 0), 0) : 0;
+      return res.status(400).json({ success: false, reason: problem, message: messages[problem], triesLeft });
+    }
+    if (!row.verified_at) await pool.query(`UPDATE admin_codes SET verified_at = now() WHERE id = $1`, [row.id]);
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to check the code." });
+  }
+};
+
+// ── Requests ────────────────────────────────────────────────────────────────
+
+/** The account a request most likely is: the email they used, else their
+ *  farm's name, else their name — Owners only (caretakers ask their Owner). */
+const likelyAccountOf = async (request) => {
+  const tries = [
+    request.old_email ? [`lower(u.email) = $1`, request.old_email.toLowerCase()] : null,
+    request.farm_name ? [`EXISTS (SELECT 1 FROM farms f WHERE f.owner_id = u.uid AND lower(f.farm_name) = $1)`, request.farm_name.trim().toLowerCase()] : null,
+    request.name ? [`lower(u.display_name) = $1`, request.name.trim().toLowerCase()] : null,
+  ].filter(Boolean);
+  for (const [where, value] of tries) {
+    const { rows } = await pool.query(`${ACCOUNT_SELECT} WHERE u.role = 'Owner' AND ${where} ORDER BY u.created_at DESC LIMIT 1`, [value]);
+    if (rows[0]) {
+      const r = rows[0];
+      return {
+        uid: r.uid,
+        displayName: r.display_name,
+        email: r.email,
+        farms: r.farms || [],
+        phoneSaved: Boolean(r.phone),
+        recoveryEmailSaved: Boolean(r.recovery_email),
+      };
+    }
+  }
+  return null;
+};
+
+// GET /api/admin/requests?status=pending|done — newest first, each with the
+// account it most likely is.
+const listRequests = async (req, res) => {
+  try {
+    const status = req.query.status === "done" ? "done" : "pending";
+    const { rows } = await pool.query(
+      `SELECT r.*, u.display_name AS done_by_name FROM help_requests r
+       LEFT JOIN users u ON u.uid = r.done_by
+       WHERE r.status = $1 ORDER BY r.created_at DESC LIMIT 200`,
+      [status]
+    );
+    const { rows: counts } = await pool.query(`SELECT count(*)::int AS n FROM help_requests WHERE status = 'pending'`);
+    const requests = [];
+    for (const r of rows) {
+      requests.push({
+        id: r.id,
+        name: r.name,
+        farmName: r.farm_name,
+        oldEmail: r.old_email || null,
+        contactEmail: r.contact_email,
+        message: r.message,
+        status: r.status,
+        createdAt: r.created_at,
+        doneAt: r.done_at,
+        doneByName: r.done_by_name || null,
+        doneNote: r.done_note || "",
+        likely: await likelyAccountOf(r),
+      });
+    }
+    res.json({ success: true, requests, pendingCount: counts[0]?.n ?? 0 });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to load requests." });
+  }
+};
+
+// POST /api/admin/requests/:id/close { note, targetUid? } — done without an
+// email change (e.g. a reset link was enough, or not really them).
+const closeRequest = async (req, res) => {
+  try {
+    const note = typeof req.body?.note === "string" ? req.body.note.trim() : "";
+    if (!note) return res.status(400).json({ success: false, reason: "NEED_NOTE", message: "Say how it was solved." });
+    const { rows } = await pool.query(
+      `UPDATE help_requests SET status = 'done', done_by = $2, done_at = now(), done_note = $3
+       WHERE id = $1 AND status = 'pending' RETURNING id, name, contact_email`,
+      [req.params.id, req.user.uid, note]
+    );
+    if (!rows[0]) return res.status(404).json({ success: false, message: "Request not found or already done." });
+    await logAction(
+      req.user.uid,
+      typeof req.body?.targetUid === "string" ? req.body.targetUid : "",
+      "closeRequest",
+      { requestName: rows[0].name, contactEmail: rows[0].contact_email },
+      note
+    );
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to close the request." });
   }
 };
 
@@ -358,6 +566,9 @@ const listActions = async (req, res) => {
 
 module.exports = {
   CONFIRM_METHODS,
+  CODE_TRIES,
+  codeProblem,
+  hashCode,
   emailChangeProblem,
   actionBlockedFor,
   listAccounts,
@@ -367,5 +578,9 @@ module.exports = {
   disableAccount: setDisabled(true),
   enableAccount: setDisabled(false),
   changeLoginEmail,
+  issueCode,
+  checkCode,
+  listRequests,
+  closeRequest,
   listActions,
 };

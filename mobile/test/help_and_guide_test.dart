@@ -1,4 +1,4 @@
-// Settings → Help & Support (real email and phone) and the User Guide: the
+// Settings → Help & Support (the team email — no example phone number) and the User Guide: the
 // Owner's 12 topics, the Caretaker's 9, button names in the chosen language.
 
 import 'package:flutter/material.dart';
@@ -44,10 +44,10 @@ void main() {
     expect(userGuideFor(caretaker: true, language: 'tl'), hasLength(9));
   });
 
-  testWidgets('Help & Support shows the real email and phone', (tester) async {
+  testWidgets('Help & Support shows the team email, no example phone number', (tester) async {
     await _pumpButton(tester, fakeOwnerAuthController(), openHelpSupportSheet);
     expect(find.text('sow2track.capstone@outlook.ph'), findsOneWidget);
-    expect(find.text('(02) 8888-6236'), findsOneWidget);
+    expect(find.text('(02) 8888-6236'), findsNothing);
     expect(find.byKey(const Key('helpUserGuide')), findsOneWidget);
   });
 

@@ -23,3 +23,25 @@ test("the team never acts on itself or another team account", () => {
   assert.equal(actionBlockedFor({ uid: "o1", role: "Owner" }, "a1"), null);
   assert.equal(actionBlockedFor({ uid: "c1", role: "Caretaker" }, "a1"), null);
 });
+
+test("a one-time code: right within 15 minutes and 5 tries; wrong, expired or too many tries refused", () => {
+  const { codeProblem, hashCode, CODE_TRIES } = require("../src/controllers/adminController");
+  const row = { code_hash: hashCode("482916"), expires_at: new Date(Date.now() + 60_000), attempts: 0, verified_at: null };
+  assert.equal(codeProblem(row, "482916"), null);
+  assert.equal(codeProblem(row, " 482916 "), null);
+  assert.equal(codeProblem(row, "111111"), "WRONG_CODE");
+  assert.equal(codeProblem(row, "abc"), "WRONG_CODE");
+  assert.equal(codeProblem({ ...row, attempts: CODE_TRIES }, "482916"), "TOO_MANY_TRIES");
+  assert.equal(codeProblem({ ...row, expires_at: new Date(Date.now() - 1) }, "482916"), "CODE_EXPIRED");
+  assert.equal(codeProblem(null, "482916"), "NO_CODE");
+  // Only a hash is kept.
+  assert.notEqual(hashCode("482916"), "482916");
+});
+
+test("Request help from the team: a name and an email they can open now; the old email is optional", () => {
+  const { requestProblem } = require("../src/controllers/helpRequestController");
+  assert.equal(requestProblem({ name: "Ramon", contactEmail: "ramon@gmail.com" }), null);
+  assert.equal(requestProblem({ name: "R", contactEmail: "ramon@gmail.com" }), "NEED_NAME");
+  assert.equal(requestProblem({ name: "Ramon", contactEmail: "nope" }), "NEED_CONTACT_EMAIL");
+  assert.equal(requestProblem({ name: "Ramon", contactEmail: "ramon@gmail.com", oldEmail: "bad" }), "BAD_OLD_EMAIL");
+});

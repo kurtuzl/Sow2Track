@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { BookOpen, ChevronRight, ExternalLink, Lock, Mail, Phone } from 'lucide-react'
+import { BookOpen, ChevronRight, ExternalLink, Lock, Mail } from 'lucide-react'
 import { Modal } from '../ui/Modal'
 import { UserGuideModal } from './UserGuideModal'
 import { useLanguage } from '../../hooks/useLanguage'
-import { SUPPORT_EMAIL, SUPPORT_PHONE, SUPPORT_PHONE_TEL } from '../../lib/support'
+import { SUPPORT_EMAIL } from '../../lib/support'
 
 interface HelpSupportModalProps {
   onClose: () => void
@@ -62,15 +62,6 @@ export function HelpSupportModal({ onClose }: HelpSupportModalProps) {
             <span className="block truncate text-sm text-emerald-700">{SUPPORT_EMAIL}</span>
           </span>
           <ExternalLink className="size-4 flex-shrink-0 text-neutral-400" />
-        </a>
-        <a href={`tel:${SUPPORT_PHONE_TEL}`} className={rowClass} style={rise(5)}>
-          <span className="flex size-11 flex-shrink-0 items-center justify-center rounded-full bg-emerald-50">
-            <Phone className="size-5 text-emerald-600" />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="block font-medium text-neutral-900">{t('callSupportLabel')}</span>
-            <span className="block text-sm text-neutral-600">{SUPPORT_PHONE}</span>
-          </span>
         </a>
 
         <div className="guide-rise flex gap-2.5 rounded-xl bg-neutral-50 p-3.5 text-sm text-neutral-700" style={rise(6)}>

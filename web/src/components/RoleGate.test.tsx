@@ -4,7 +4,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor, cleanup } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { OwnerArea } from './RoleGate'
+import { AdminOnly, OwnerArea } from './RoleGate'
 import * as usersApi from '../lib/api/users'
 
 const signOutUser = vi.fn(async () => {})
@@ -70,5 +70,38 @@ describe('OwnerArea', () => {
     )
     await waitFor(() => expect(signOutUser).toHaveBeenCalledTimes(1))
     expect(screen.queryByText('farm app')).toBeNull()
+  })
+})
+
+describe('a server hiccup is not "no role"', () => {
+  it('the profile keeps failing: Try again — never the farm app (the Admin once landed there)', async () => {
+    uid = 'u-hiccup'
+    vi.mocked(usersApi.getMyProfile).mockRejectedValue(new Error('read ECONNRESET'))
+    render(
+      <MemoryRouter>
+        <OwnerArea>
+          <p>farm app</p>
+        </OwnerArea>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByTestId('role-load-failed', {}, { timeout: 4000 })).toBeTruthy()
+    expect(screen.queryByText('farm app')).toBeNull()
+    expect(usersApi.getMyProfile).toHaveBeenCalledTimes(3)
+  })
+
+  it('the Admin page waits through one failed try (no bounce to the Owner dashboard)', async () => {
+    uid = 'u-admin'
+    vi.mocked(usersApi.getMyProfile)
+      .mockReset()
+      .mockRejectedValueOnce(new Error('read ECONNRESET'))
+      .mockResolvedValue({ success: true, user: { uid, email: 'team@x.ph', displayName: 'Team', role: 'Admin', language: 'en', notificationSettings: {} as never } })
+    render(
+      <MemoryRouter>
+        <AdminOnly>
+          <p>admin page</p>
+        </AdminOnly>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText('admin page', {}, { timeout: 4000 })).toBeTruthy()
   })
 })

@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'widgets/recovery_reminder.dart';
 import 'package:provider/provider.dart';
 
 import '../breeding/sheets/create_breeding_sheet.dart';
@@ -215,6 +216,8 @@ class _HomeScreenState extends State<HomeScreen> {
                 }),
               ),
             ),
+            // No phone and no recovery email saved: a gentle reminder.
+            if (her == null) const RecoveryReminder(),
             Padding(
               key: _listKey,
               // Extra bottom space so the floating button never covers the

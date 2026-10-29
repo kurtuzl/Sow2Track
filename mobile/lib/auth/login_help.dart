@@ -7,15 +7,12 @@ import '../i18n/t.dart';
 import '../shared/widgets/auth_scaffold.dart';
 import '../shared/widgets/lucide_icons.dart';
 import '../shared/widgets/phone_scale.dart';
+import 'help_request_form.dart';
 
 /// Where people reach the Sow2Track team when they can't get back in on
 /// their own. The team answers from this inbox and fixes accounts on the
 /// Web Admin page. Same as Web's `lib/support.ts`.
 const supportEmail = 'sow2track.capstone@outlook.ph';
-
-/// The Sow2Track team's support line (Help & Support), and how to dial it.
-const supportPhone = '(02) 8888-6236';
-const supportPhoneTel = '+63288886236';
 
 /// Who made Sow2Track (About).
 const madeBy = 'APA Technologies';
@@ -45,7 +42,8 @@ class LoginHelpLink extends StatelessWidget {
 }
 
 /// The help sheet: what happened → what a caretaker or the owner does, the
-/// team's email and phone (with Copy), and the account rules. Same as Web's.
+/// team's email (with Copy), "Request help from the team", and the account
+/// rules. Same as Web's.
 Future<void> showLoginHelpSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
@@ -66,8 +64,16 @@ Future<void> showLoginHelpSheet(BuildContext context) {
   );
 }
 
-class _LoginHelpSheet extends StatelessWidget {
+class _LoginHelpSheet extends StatefulWidget {
   const _LoginHelpSheet();
+
+  @override
+  State<_LoginHelpSheet> createState() => _LoginHelpSheetState();
+}
+
+class _LoginHelpSheetState extends State<_LoginHelpSheet> {
+  // The help, or the "Request help from the team" form.
+  bool _asking = false;
 
   @override
   Widget build(BuildContext context) {
@@ -99,11 +105,21 @@ class _LoginHelpSheet extends StatelessWidget {
                     color: AppColors.emerald50,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: const LucideIcon(
-                    Lucide.lifeBuoy,
-                    size: 20,
-                    color: AppColors.emerald600,
-                  ),
+                  child: _asking
+                      ? InkWell(
+                          key: const Key('helpReqBack'),
+                          onTap: () => setState(() => _asking = false),
+                          child: const LucideIcon(
+                            Lucide.arrowLeft,
+                            size: 20,
+                            color: AppColors.neutral600,
+                          ),
+                        )
+                      : const LucideIcon(
+                          Lucide.lifeBuoy,
+                          size: 20,
+                          color: AppColors.emerald600,
+                        ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -111,20 +127,21 @@ class _LoginHelpSheet extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        context.t('loginHelpTitle'),
+                        context.t(_asking ? 'helpReqTitle' : 'loginHelpTitle'),
                         style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
                           color: AppColors.neutral900,
                         ),
                       ),
-                      Text(
-                        context.t('loginHelpSub'),
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: AppColors.neutral500,
+                      if (!_asking)
+                        Text(
+                          context.t('loginHelpSub'),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: AppColors.neutral500,
+                          ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -150,98 +167,115 @@ class _LoginHelpSheet extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 14),
-            Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.neutral100),
-              ),
-              child: Column(
-                children: [
-                  _Situation(
-                    icon: Lucide.mail,
-                    title: context.t('loginHelpNoEmailTitle'),
-                    children: [_HelpText(context.t('loginHelpNoEmail'))],
-                  ),
-                  const Divider(height: 1, color: AppColors.neutral100),
-                  _Situation(
-                    icon: Lucide.circleQuestionMark,
-                    title: context.t('loginHelpForgotEmailTitle'),
-                    children: [
-                      _ForRole(
-                        owner: false,
-                        text: context.t('loginHelpForgotEmailCaretaker'),
-                      ),
-                      _ForRole(
-                        owner: true,
-                        text: context.t('loginHelpForgotEmailOwner'),
-                      ),
-                    ],
-                  ),
-                  const Divider(height: 1, color: AppColors.neutral100),
-                  _Situation(
-                    icon: Lucide.lock,
-                    title: context.t('loginHelpLostEmailTitle'),
-                    children: [
-                      _ForRole(
-                        owner: false,
-                        text: context.t('loginHelpLostEmailCaretaker'),
-                      ),
-                      _ForRole(
-                        owner: true,
-                        text: context.t('loginHelpLostEmailOwner'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 14),
-            Padding(
-              padding: const EdgeInsets.only(left: 2, bottom: 6),
-              child: Text(
-                context.t('loginHelpTeam').toUpperCase(),
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.6,
-                  color: AppColors.neutral500,
+            if (_asking)
+              HelpRequestForm(onBack: () => setState(() => _asking = false))
+            else ...[
+              Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.neutral100),
+                ),
+                child: Column(
+                  children: [
+                    _Situation(
+                      icon: Lucide.mail,
+                      title: context.t('loginHelpNoEmailTitle'),
+                      children: [_HelpText(context.t('loginHelpNoEmail'))],
+                    ),
+                    const Divider(height: 1, color: AppColors.neutral100),
+                    _Situation(
+                      icon: Lucide.circleQuestionMark,
+                      title: context.t('loginHelpForgotEmailTitle'),
+                      children: [
+                        _ForRole(
+                          owner: false,
+                          text: context.t('loginHelpForgotEmailCaretaker'),
+                        ),
+                        _ForRole(
+                          owner: true,
+                          text: context.t('loginHelpForgotEmailOwner'),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 1, color: AppColors.neutral100),
+                    _Situation(
+                      icon: Lucide.lock,
+                      title: context.t('loginHelpLostEmailTitle'),
+                      children: [
+                        _ForRole(
+                          owner: false,
+                          text: context.t('loginHelpLostEmailCaretaker'),
+                        ),
+                        _ForRole(
+                          owner: true,
+                          text: context.t('loginHelpLostEmailOwner'),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 74, top: 10),
+                          child: ElevatedButton.icon(
+                            key: const Key('loginHelpRequest'),
+                            onPressed: () => setState(() => _asking = true),
+                            style: ElevatedButton.styleFrom(
+                              minimumSize: const Size(0, 36),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              textStyle: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            icon: const LucideIcon(Lucide.mail, size: 15),
+                            label: Text(context.t('helpReqButton')),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-            ),
-            const _ContactChip(
-              key: Key('copySupportEmail'),
-              icon: Lucide.mail,
-              value: supportEmail,
-            ),
-            const SizedBox(height: 6),
-            const _ContactChip(
-              key: Key('copySupportPhone'),
-              icon: Lucide.phone,
-              value: supportPhone,
-            ),
-            const SizedBox(height: 14),
-            Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 5,
-              children: [
-                const LucideIcon(
-                  Lucide.shieldCheck,
-                  size: 14,
-                  color: AppColors.emerald600,
-                ),
-                Text(
-                  context.t('loginHelpNeverPassword'),
-                  // Centred like the mockup, even when it wraps (TL).
-                  textAlign: TextAlign.center,
+              const SizedBox(height: 14),
+              Padding(
+                padding: const EdgeInsets.only(left: 2, bottom: 6),
+                child: Text(
+                  context.t('loginHelpTeam').toUpperCase(),
                   style: const TextStyle(
                     fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.6,
                     color: AppColors.neutral500,
                   ),
                 ),
-                const AccountRulesLink(),
-              ],
-            ),
+              ),
+              const _ContactChip(
+                key: Key('copySupportEmail'),
+                icon: Lucide.mail,
+                value: supportEmail,
+              ),
+              const SizedBox(height: 14),
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 5,
+                children: [
+                  const LucideIcon(
+                    Lucide.shieldCheck,
+                    size: 14,
+                    color: AppColors.emerald600,
+                  ),
+                  Text(
+                    context.t('loginHelpNeverPassword'),
+                    // Centred like the mockup, even when it wraps (TL).
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.neutral500,
+                    ),
+                  ),
+                  const AccountRulesLink(),
+                ],
+              ),
+            ],
           ],
         ),
       ),
@@ -363,7 +397,7 @@ class _ForRole extends StatelessWidget {
   );
 }
 
-/// The team's email or phone with a Copy button.
+/// The team's email with a Copy button.
 class _ContactChip extends StatefulWidget {
   const _ContactChip({super.key, required this.icon, required this.value});
 

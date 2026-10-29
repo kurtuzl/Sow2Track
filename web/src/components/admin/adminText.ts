@@ -9,11 +9,13 @@ export const ACTION_LABEL: Record<AdminActionKind, string> = {
   disable: 'Disabled account',
   enable: 'Enabled account',
   changeLoginEmail: 'Changed login email',
+  issueCode: 'Made a code',
+  closeRequest: 'Closed a request',
 }
 
 export const CONFIRM_LABEL: Record<ConfirmMethod, string> = {
   phoneCall: 'Called the phone saved on the account',
-  recoveryEmailCode: 'Code sent to the saved recovery email',
+  recoveryEmailCode: 'Code sent to the saved recovery email (checked by the app)',
 }
 
 /** "Today, 3:10 PM", "Oct 19, 2026, 3:10 PM", or "—". */

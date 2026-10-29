@@ -7,6 +7,10 @@ const {
   disableAccount,
   enableAccount,
   changeLoginEmail,
+  issueCode,
+  checkCode,
+  listRequests,
+  closeRequest,
   listActions
 } = require("../controllers/adminController");
 const { verifyToken } = require("../middleware/authMiddleware");
@@ -24,6 +28,10 @@ router.post("/accounts/:uid/sign-out", signOutAccount);
 router.post("/accounts/:uid/disable", disableAccount);
 router.post("/accounts/:uid/enable", enableAccount);
 router.post("/accounts/:uid/change-email", changeLoginEmail);
+router.post("/accounts/:uid/code", issueCode);
+router.post("/accounts/:uid/code/check", checkCode);
+router.get("/requests", listRequests);
+router.post("/requests/:id/close", closeRequest);
 router.get("/actions", listActions);
 
 module.exports = router;

@@ -24,6 +24,7 @@ import { ownerHeatWork, ownerPlanWork } from '../../lib/ownerWork'
 import { isHeatCheckTask } from '../../lib/heatCheckTasks'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import { useFarm } from '../../hooks/useFarm'
+import { RecoveryReminder } from '../../components/dashboard/RecoveryReminder'
 import { useLanguage } from '../../hooks/useLanguage'
 import { useLiveRefresh } from '../../hooks/useLiveRefresh'
 
@@ -186,6 +187,8 @@ export function DashboardPage() {
           {t('dashSubtitle')}
         </p>
       </header>
+
+      <RecoveryReminder />
 
       {status === 'loading' && <p className="text-sm text-neutral-500">{t('loading')}</p>}
       {status === 'error' && (

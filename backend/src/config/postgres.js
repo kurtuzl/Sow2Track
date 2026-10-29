@@ -26,6 +26,24 @@ pool.on("error", (err) => {
   console.error("Unexpected PostgreSQL pool error:", err.message);
 });
 
+// Neon also cuts connections itself (its database sleeps after a few idle
+// minutes): the first query after that fails with ECONNRESET even though
+// the database is fine. Retry such a query once on a fresh connection —
+// only when the connection broke, never for a real SQL error.
+const CONNECTION_LOST = new Set(["ECONNRESET", "EPIPE", "ETIMEDOUT", "57P01"]);
+const connectionLost = (err) =>
+  Boolean(err) &&
+  (CONNECTION_LOST.has(err.code) || /Connection terminated|connection.*(closed|ended)/i.test(err.message || ""));
+const queryOnce = pool.query.bind(pool);
+pool.query = (...args) => {
+  // Callback style isn't used here; pass it through untouched.
+  if (typeof args[args.length - 1] === "function") return queryOnce(...args);
+  return queryOnce(...args).catch((err) => {
+    if (!connectionLost(err)) throw err;
+    return queryOnce(...args);
+  });
+};
+
 // Minimal connectivity check. Resolves with the database server's current
 // timestamp, or rejects if the database is unreachable/misconfigured.
 const checkDatabaseHealth = async () => {

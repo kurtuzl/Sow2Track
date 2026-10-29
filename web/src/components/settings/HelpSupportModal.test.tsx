@@ -23,12 +23,12 @@ function renderIn(language: Language, ui: React.ReactNode) {
 afterEach(() => cleanup())
 
 describe('Help & Support', () => {
-  it('shows the real email and phone, each a link', () => {
+  it('shows the team email as a link — no example phone number', () => {
     renderIn('en', <HelpSupportModal onClose={vi.fn()} />)
     expect(screen.getByText('sow2track.capstone@outlook.ph').closest('a')?.getAttribute('href')).toBe(
       'mailto:sow2track.capstone@outlook.ph',
     )
-    expect(screen.getByText('(02) 8888-6236').closest('a')?.getAttribute('href')).toBe('tel:+63288886236')
+    expect(screen.queryByText('(02) 8888-6236')).toBeNull()
   })
 
   it('opens the User Guide: 12 topics, Tasks lists the task kinds', () => {

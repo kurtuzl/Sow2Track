@@ -12,9 +12,6 @@ export function isPhoneNumber(value: string): boolean {
   return digits >= 7 && digits <= 15
 }
 
-/** The Sow2Track team's support line (Help & Support), and how to dial it. */
-export const SUPPORT_PHONE = '(02) 8888-6236'
-export const SUPPORT_PHONE_TEL = '+63288886236'
 
 /** Who made Sow2Track (About). */
 export const MADE_BY = 'APA Technologies'

@@ -233,6 +233,28 @@ class UserApi {
     if (language != null || notificationSettings != null) onPreferencesSaved?.call();
   }
 
+  /// `POST /api/help-requests` — login help, "Request help from the team".
+  /// No token: the person can't get in. Same as Web.
+  Future<void> sendHelpRequest({
+    required String name,
+    required String farmName,
+    required String oldEmail,
+    required String contactEmail,
+    required String message,
+  }) {
+    return _client.post(
+      '/api/help-requests',
+      authenticated: false,
+      body: {
+        'name': name,
+        'farmName': farmName,
+        'oldEmail': oldEmail,
+        'contactEmail': contactEmail,
+        'message': message,
+      },
+    );
+  }
+
   /// `PATCH /api/users/me` — contact: phone, and the Owner's recovery email
   /// ("" clears one; null leaves it).
   Future<void> updateContact({String? phone, String? recoveryEmail}) {

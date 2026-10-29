@@ -71,19 +71,6 @@ Future<void> openHelpSupportSheet(BuildContext context) {
               onTap: () => launchUrl(Uri(scheme: 'mailto', path: supportEmail)),
             ),
           ),
-          const SizedBox(height: 10),
-          RiseIn(
-            delay: _rise(4),
-            child: _LinkRow(
-              key: const Key('helpCall'),
-              icon: Lucide.phone,
-              iconBg: AppColors.emerald50,
-              iconColor: AppColors.emerald600,
-              label: sheetContext.tRead('callSupportLabel'),
-              detail: supportPhone,
-              onTap: () => launchUrl(Uri(scheme: 'tel', path: supportPhoneTel)),
-            ),
-          ),
           const SizedBox(height: 12),
           RiseIn(
             delay: _rise(5),

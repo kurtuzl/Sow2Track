@@ -14,6 +14,7 @@ import '../../models/health_assessment.dart';
 import '../../services/vaccination_record_api.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/auth_controller.dart';
+import '../../state/my_caretaker_controller.dart';
 import '../action_taken.dart';
 import '../assessed_by.dart';
 import '../assessment_display.dart';
@@ -431,10 +432,14 @@ class _AssessmentViewBodyState extends State<AssessmentViewBody> {
     if (s == null) return null;
     final r = s.recheck;
     if (r != null) {
+      final me = context.read<MyCaretakerController?>()?.record?.id;
       return NextCheckView(
         when: '${formatDate(r.dueDate)} · ${formatTimeString12h(r.dueTime)}',
         who: r.assignedTo == null
             ? context.t(s.canAssignToMe ? 'youLabel' : 'roleOwnerWord')
+            // Their own recheck: "You", not their own name.
+            : me != null && r.assignedTo == me
+            ? context.t('youLabel')
             : (r.assigneeName ?? context.t('caretakerRoleWord')),
         caretaker: r.assignedTo != null,
       );

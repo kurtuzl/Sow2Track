@@ -196,6 +196,18 @@ void main() {
       expect(find.text('Days Left'), findsOneWidget);
     });
 
+    testWidgets('whole farm: a sow given to no one (or to another caretaker) still shows her gestation', (tester) async {
+      for (final status in [Sow.assignmentUnassigned, Sow.assignmentOther]) {
+        await _pump(
+          tester,
+          sow: _sow(assignmentStatus: status, assignedToName: 'Kurt'),
+          breedings: [_activeBreeding()],
+        );
+        expect(find.text('Days Left'), findsOneWidget);
+        expect(find.textContaining('only available for your own assigned sows'), findsNothing);
+      }
+    });
+
     testWidgets('Reproductive History shows a Cycle block for an active breeding, read-only', (tester) async {
       await _pump(
         tester,

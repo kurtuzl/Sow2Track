@@ -6,6 +6,7 @@ import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../core/vaccination_recommendations.dart';
 import '../../core/vaccination_timeline.dart';
+import '../../home/widgets/pen_cleaning_line.dart' show penDoerName;
 import '../../i18n/t.dart';
 import '../../models/breeding.dart';
 import '../../models/vaccination_record.dart';
@@ -393,7 +394,10 @@ class PenTransferLine extends StatelessWidget {
       trailing: !canMark
           // Not theirs: whoever farrows her does this (the Owner, or another caretaker).
           ? Text(
-              context.t(breeding.farrowingCaretakerId != null ? 'penOtherDoesShort' : 'penOwnerDoesShort'),
+              context.t(
+                breeding.farrowingCaretakerId != null ? 'penOtherDoesShort' : 'penOwnerDoesShort',
+                {'name': penDoerName(context, breeding)},
+              ),
               key: const Key('penTransferOwnerDoes'),
               style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
             )

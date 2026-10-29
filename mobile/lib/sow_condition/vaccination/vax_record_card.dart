@@ -96,6 +96,13 @@ bool penFarrowedByOther(BuildContext context, VaccinationRecord r) {
   return farrower != null && farrower != me;
 }
 
+/// The caretaker who farrows [r]'s sow, by name ("Kurt does this").
+String penFarrowerName(BuildContext context, VaccinationRecord r) {
+  final breedings = context.watch<MyHomeController?>()?.breedings ?? const [];
+  final name = breedings.where((b) => b.id == r.breedingId).firstOrNull?.farrowingCaretakerName;
+  return (name ?? '').isEmpty ? context.t('caretakerRoleWord') : name!;
+}
+
 /// Whether the viewer may undo [r]'s completion: the Owner, or the caretaker
 /// who marked it done.
 bool viewerCanUndoRecord(BuildContext context, VaccinationRecord r) {
@@ -712,8 +719,9 @@ class _VaxRecordCardState extends State<VaxRecordCard> {
                     ? 'vaxOwnerTaskLockedNote'
                     : 'vaxOwnerPlanLockedNote',
                 {
-                  'name':
-                      r.task?.assigneeName ?? context.t('caretakerRoleWord'),
+                  'name': penLocked && !canDo && penFarrowedByOther(context, r)
+                      ? penFarrowerName(context, r)
+                      : r.task?.assigneeName ?? context.t('caretakerRoleWord'),
                 },
               ),
               key: const Key('vaxOwnerTaskLockedNote'),

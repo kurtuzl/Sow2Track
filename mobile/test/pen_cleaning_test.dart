@@ -284,6 +284,20 @@ void main() {
       },
     );
 
+    testWidgets(
+      'caretaker card, another caretaker farrows her: "Kurt does this" (their name)',
+      (tester) async {
+        final b = Breeding.fromJson({
+          ..._dueInJson(9),
+          'farrowingCaretakerId': 'kurt',
+          'farrowingCaretakerName': 'Kurt',
+        });
+        await pumpLines(tester, b, [pen(b), cleaning(b)], canMark: false);
+        expect(find.text('Kurt does this'), findsNWidgets(2));
+        expect(find.text('Another caretaker does this'), findsNothing);
+      },
+    );
+
     testWidgets('Mark as cleaned from 14 days before farrowing', (
       tester,
     ) async {

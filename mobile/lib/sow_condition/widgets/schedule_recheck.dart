@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/assessment.dart';
+import '../../state/my_caretaker_controller.dart';
 import '../../core/date_utils.dart';
 import '../../core/errors.dart';
 import '../../i18n/t.dart';
@@ -377,7 +379,12 @@ class _ScheduleRecheckState extends State<ScheduleRecheck> {
                   )
                 else if (r.assigneeName != null && r.assigneeName!.isNotEmpty)
                   Text(
-                    context.t('recheckAssignedTo', {'name': r.assigneeName!}),
+                    // A caretaker's own recheck: "You", not their own name.
+                    context.t('recheckAssignedTo', {
+                      'name': r.assignedTo == context.read<MyCaretakerController?>()?.record?.id
+                          ? context.t('youLabel')
+                          : r.assigneeName!,
+                    }),
                     style: const TextStyle(fontSize: 12, color: AppColors.blue700),
                   ),
               ],

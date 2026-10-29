@@ -355,10 +355,15 @@ class AssessmentFromTaskLine extends StatelessWidget {
     final task = entry.task;
     if (task == null) return const SizedBox.shrink();
     final a = entry.assessment;
-    // No assignee: the Owner's own task (a recheck they took).
+    // No assignee: the Owner's own task (a recheck they took). A caretaker
+    // sees "Assigned by" only on their own task; another caretaker's says
+    // whose it was.
+    final othersTask = viewer != HistoryViewer.owner &&
+        task.assignedToUid != null &&
+        task.assignedToUid != viewerUid;
     final who = task.ownTask
         ? context.t(viewer == HistoryViewer.owner ? 'fromTaskOwnRecheck' : 'fromTaskOwnersTask')
-        : viewer == HistoryViewer.owner
+        : viewer == HistoryViewer.owner || othersTask
             ? '${context.t('historyAssignedTo')} ${task.assignedToName.isEmpty ? '—' : task.assignedToName}'
             : '${context.t('historyAssignedBy')} ${task.createdByName.isEmpty ? '—' : task.createdByName}';
     // Done by someone other than the assignee (e.g. the Owner did it).

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../shared/widgets/lucide_icons.dart';
 
@@ -10,6 +11,7 @@ import '../../models/breeding.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../pregnancy_check/assign_heat_check_sheet.dart';
 import '../../pregnancy_check/record_heat_check.dart';
+import '../../state/my_caretaker_controller.dart';
 import '../../state/pregnancy_check_controller.dart';
 import '../calendar_event.dart';
 import 'cal_detail.dart';
@@ -76,6 +78,19 @@ class _HeatWindowDetail extends StatelessWidget {
   final List<PregnancyCheck> checks;
   final bool canRecord;
   final bool canAssign;
+
+  /// Who checks her, from a caretaker's side: "You" for their own task,
+  /// another caretaker's name for theirs, else the farm owner.
+  String _caretakerSideWho(BuildContext context) {
+    final task = checkController
+        ?.openTasksFor(heat.sowId)
+        .where((t) => t.round == heat.round)
+        .firstOrNull;
+    if (task?.assignedTo == null) return context.t('heatWhoOwner');
+    final me = context.read<MyCaretakerController?>()?.record?.id;
+    if (task!.assignedTo == me) return context.t('heatWhoNobody');
+    return (task.assigneeName ?? '').isEmpty ? '—' : task.assigneeName!;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -145,12 +160,15 @@ class _HeatWindowDetail extends StatelessWidget {
               'day': checkDayOf(b.breedingDate, todayString()),
             }),
           ),
-        // Nobody has this check yet (a Heat Check task would replace it).
-        // Nobody given it: the Owner checks her ("You" to the Owner).
+        // The Owner's calendar draws a given check as its task, so here
+        // nobody has it: "You". A caretaker's calendar draws only their own
+        // tasks: another caretaker's shows here, with that caretaker's name.
         if (!done)
           CalRow.text(
             label: context.t('calRowWho'),
-            value: context.t(canAssign ? 'heatWhoNobody' : 'heatWhoOwner'),
+            value: canAssign
+                ? context.t('heatWhoNobody')
+                : _caretakerSideWho(context),
           ),
         if (recorded != null)
           CalRow.text(
@@ -188,11 +206,18 @@ class _HeatWindowDetail extends StatelessWidget {
             },
             icon: const LucideIcon(Lucide.clipboardCheck, size: 16),
             // Her heat check already has "No heat": the button says "Saw heat?".
-            label: Text(context.t(
-              sawHeatOf(b.breedingDate, attemptChecks(checks, b.id, b.breedingDate), todayString()) != null
-                  ? 'sawHeatButton'
-                  : 'recordHeatCheck',
-            )),
+            label: Text(
+              context.t(
+                sawHeatOf(
+                          b.breedingDate,
+                          attemptChecks(checks, b.id, b.breedingDate),
+                          todayString(),
+                        ) !=
+                        null
+                    ? 'sawHeatButton'
+                    : 'recordHeatCheck',
+              ),
+            ),
             style: calPrimaryStyle(),
           ),
       ],

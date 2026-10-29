@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/app_colors.dart';
+import '../../../home/widgets/pen_cleaning_line.dart' show penDoerName;
 import '../../../i18n/t.dart';
 import '../../../models/breeding.dart';
 import '../../../state/my_caretaker_controller.dart';
@@ -47,7 +48,11 @@ class CaretakerFarrowingAction extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 6),
-          Text(context.t(breeding.farrowingCaretakerId != null ? 'farrowingOtherCaretaker' : 'farrowingOnlyOwner'),
+          Text(
+              context.t(
+                breeding.farrowingCaretakerId != null ? 'farrowingOtherCaretaker' : 'farrowingOnlyOwner',
+                {'name': penDoerName(context, breeding)},
+              ),
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 12, color: AppColors.neutral500)),
         ],

@@ -40,7 +40,7 @@ Caretaker _caretaker(String id, String name) => Caretaker.fromJson({
     });
 
 /// [dueIn]: days from today to her expected farrowing (30 = not close yet).
-Breeding _breeding({String? handler, int dueIn = 30}) => Breeding.fromJson({
+Breeding _breeding({String? handler, String? handlerName, int dueIn = 30}) => Breeding.fromJson({
       'id': 'b1',
       'sowId': 's1',
       'sowNumber': 'AUG 31',
@@ -55,6 +55,7 @@ Breeding _breeding({String? handler, int dueIn = 30}) => Breeding.fromJson({
       'completed': false,
       'ownerId': 'owner-1',
       'farrowingCaretakerId': handler,
+      'farrowingCaretakerName': handlerName,
     });
 
 class _FakeMyCaretakerApi extends MyCaretakerApi {
@@ -107,11 +108,11 @@ void main() {
     expect(find.text('The Owner farrows her.'), findsOneWidget);
   });
 
-  testWidgets('caretaker: given to someone else — even close to her date — stays locked', (tester) async {
-    await pumpCaretaker(tester, _breeding(handler: 'c2', dueIn: 3));
+  testWidgets('caretaker: given to someone else — even close to her date — stays locked, with their name', (tester) async {
+    await pumpCaretaker(tester, _breeding(handler: 'c2', handlerName: 'Juan', dueIn: 3));
     expect(find.byKey(const Key('caretakerFarrowed')), findsNothing);
     expect(find.byKey(const Key('caretakerFarrowedLocked')), findsOneWidget);
-    expect(find.text('Another caretaker farrows her.'), findsOneWidget);
+    expect(find.text('Juan farrows her.'), findsOneWidget);
   });
 
   testWidgets('caretaker: handed to them → Farrowed (the card row "Farrows her" says You)', (tester) async {

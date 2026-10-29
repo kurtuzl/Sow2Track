@@ -12,6 +12,13 @@ import '../../shared/widgets/lucide_icons.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/vaccination_controller.dart';
 
+/// Who does her pen work when it isn't the viewer: the caretaker who
+/// farrows her, by name ("Kurt does this").
+String penDoerName(BuildContext context, Breeding breeding) {
+  final name = breeding.farrowingCaretakerName ?? '';
+  return name.isEmpty ? context.t('caretakerRoleWord') : name;
+}
+
 /// Her pen cleaning — planned automatically with the pen move (10 days
 /// before farrowing), one row above it, same look. Same as Web:
 ///   Pen cleaning / Clean her pen Dec 22 · in 67 days   [Mark as cleaned]
@@ -176,7 +183,10 @@ class PenCleaningLine extends StatelessWidget {
       trailing: !canMark
           // Not theirs: whoever farrows her does this (the Owner, or another caretaker).
           ? Text(
-              context.t(breeding.farrowingCaretakerId != null ? 'penOtherDoesShort' : 'penOwnerDoesShort'),
+              context.t(
+                breeding.farrowingCaretakerId != null ? 'penOtherDoesShort' : 'penOwnerDoesShort',
+                {'name': penDoerName(context, breeding)},
+              ),
               key: const Key('penCleaningOwnerDoes'),
               style: const TextStyle(fontSize: 11, color: AppColors.neutral500),
             )

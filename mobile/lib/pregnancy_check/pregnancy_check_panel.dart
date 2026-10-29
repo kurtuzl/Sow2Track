@@ -278,6 +278,13 @@ class PregnancyCheckPanel extends StatelessWidget {
     final caretakerView = viewerCaretakerId != null;
     // The caretaker's own task (from their side).
     final myTask = caretakerView && openTask?.assignedTo == viewerCaretakerId;
+    // From a caretaker's side, who has her heat check when it isn't them:
+    // another caretaker (by name) or the farm owner.
+    final othersName = caretakerView && !myTask
+        ? (givenToCaretaker
+            ? ((openTask!.assigneeName ?? '').isEmpty ? '—' : openTask!.assigneeName!)
+            : context.t('heatWhoOwner'))
+        : null;
     // Her task's due date has passed: say how late (red), no past reminder.
     final lateDays = openTask != null && openTask!.dueDate.compareTo(today) < 0
         ? parseDate(today)!.difference(parseDate(openTask!.dueDate)!).inDays
@@ -587,11 +594,16 @@ class PregnancyCheckPanel extends StatelessWidget {
                       : null,
             )
           else if (caretakerView && !decided && openTaskKnown)
-            // Caretaker: from their side — "You" only for their own task, else
-            // the farm owner. Read-only (the owner decides).
+            // Caretaker: from their side — "You" for their own task, the
+            // other caretaker's name for theirs, else the farm owner.
+            // Read-only (the owner decides).
             whoLineRow(
-              value: myTask ? whoLine(context.t('heatWhoNobody')) : context.t('heatWhoOwner'),
-              valueColor: myTask && lateDays > 0
+              value: myTask
+                  ? whoLine(context.t('heatWhoNobody'))
+                  : givenToCaretaker
+                      ? whoLine(othersName!)
+                      : othersName!,
+              valueColor: givenToCaretaker && lateDays > 0
                   ? AppColors.red700
                   : myTask
                       ? AppColors.emerald700
@@ -635,7 +647,7 @@ class PregnancyCheckPanel extends StatelessWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
-                    '${!decided && remindersOff ? context.t('heatReminderOff') : !decided && reminder != null ? reminder : context.t('heatNoMoreReminders')}'
+                    '${!decided && remindersOff ? context.t('heatReminderOff') : !decided && reminder != null ? reminder : !decided && othersName != null ? (givenToCaretaker ? context.t('heatRemindersGoTo', {'name': othersName}) : context.t('heatRemindersGoToOwner')) : context.t('heatNoMoreReminders')}'
                     ' · ${mine.isEmpty ? context.t('heatNoResultShort') : context.t('heatChecksDoneCount', {'n': checksDoneOf(breeding.breedingDate, mine)})}',
                     style: TextStyle(
                       fontSize: 11,

@@ -43,15 +43,13 @@ import '../../shared/widgets/lucide_icons.dart';
 /// history.
 ///
 /// Data: SOW INFORMATION comes from `GET /api/sows/farm-visible/:id`, which
-/// (Sow Assignment responsibility flow) only ever returns a sow ASSIGNED to
-/// this caretaker — an unassigned or another caretaker's sow is a 404,
-/// shown as the same neutral "not available" state as a missing/archived
-/// one. GESTATION / REPRODUCTIVE HISTORY come from the caretaker's own
-/// `/mine` breedings.
+/// returns any non-archived sow of this caretaker's farm (every caretaker
+/// works on the whole farm) — another farm's or an archived sow is a 404,
+/// shown as a neutral "not available" state. GESTATION / REPRODUCTIVE
+/// HISTORY come from the caretaker's own `/mine` breedings.
 ///
-/// Reached from Caretaker Sow Management (always the caretaker's own
-/// assigned sow) or a sow-related notification's deep link — e.g. a stale
-/// notification for a sow since unassigned, which lands on that 404 state.
+/// Reached from Caretaker Sow Management, the calendar (her Heat Check
+/// task) or a sow-related notification's deep link.
 class CaretakerSowDetailScreen extends StatefulWidget {
   const CaretakerSowDetailScreen({super.key, required this.sowId});
 
@@ -339,14 +337,14 @@ class _DetailBody extends StatelessWidget {
         .where((b) => b.sowId == sow.id)
         .toList();
 
-    final isMine = sow.assignmentStatus == Sow.assignmentMine;
+    // Every caretaker works on the whole farm (no sow assignment since
+    // 2026-10-18): any sow this page loads is theirs to see and work on.
+    // What only some may do (her farrowing, a given task) is checked there.
     Breeding? breeding;
-    if (isMine) {
-      for (final b in sowBreedings) {
-        if (!b.completed) {
-          breeding = b;
-          break;
-        }
+    for (final b in sowBreedings) {
+      if (!b.completed) {
+        breeding = b;
+        break;
       }
     }
     final totalFarrowings = sowBreedings.where((b) => b.completed).length;
@@ -370,18 +368,18 @@ class _DetailBody extends StatelessWidget {
           stage: sowStageOf(sowBreedings, todayString()),
         ),
         const SizedBox(height: 24),
-        _GestationCard(breeding: breeding, home: home, isMine: isMine),
+        _GestationCard(breeding: breeding, home: home),
         const SizedBox(height: 24),
         // Waiting for her pregnancy check: record what you saw — the Owner decides.
-        if (isMine && waitingBreeding != null && checks != null) ...[
+        if (waitingBreeding != null && checks != null) ...[
           _Card(
             title: context.t('pregnancyCheckTitle'),
             child: CaretakerPregnancyCheckCard(breeding: waitingBreeding, showSow: false),
           ),
           const SizedBox(height: 24),
         ],
-        // Her care for the stage she's in now (her own sow only).
-        if (isMine && vax != null)
+        // Her care for the stage she's in now (each item says who does it).
+        if (vax != null)
           SowStageCare(
             sowBreedings: sowBreedings,
             records: care,
@@ -586,12 +584,10 @@ class _GestationCard extends StatelessWidget {
   const _GestationCard({
     required this.breeding,
     required this.home,
-    required this.isMine,
   });
 
   final Breeding? breeding;
   final MyHomeController home;
-  final bool isMine;
 
   @override
   Widget build(BuildContext context) {
@@ -599,9 +595,7 @@ class _GestationCard extends StatelessWidget {
       return _Card(
         title: context.t('gestationTitle'),
         child: Text(
-          isMine
-              ? context.t('noActiveGestationMessage')
-              : context.t('gestationInfoNotAvailableMessage'),
+          context.t('noActiveGestationMessage'),
           style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
         ),
       );
@@ -652,9 +646,10 @@ class _GestationCard extends StatelessWidget {
               ),
             ),
           ),
-          // Her farrowing is recorded here too (same as on Home) — their own
-          // sow, confirmed pregnant, and handed to them by the Owner.
-          if (isMine && b.pregnancyStatus == Breeding.statusConfirmed) ...[
+          // Her farrowing is recorded here too (same as on Home): confirmed
+          // pregnant; the button works only for the caretaker the Owner gave
+          // it to, else it's locked and says who farrows her.
+          if (b.pregnancyStatus == Breeding.statusConfirmed) ...[
             const SizedBox(height: 14),
             CaretakerFarrowingAction(
               breeding: b,

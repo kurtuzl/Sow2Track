@@ -164,7 +164,10 @@ void main() {
         expect(find.textContaining('Edit'), findsNothing);
         expect(find.textContaining('Delete'), findsNothing);
         expect(find.textContaining('Archive'), findsNothing);
-        expect(find.textContaining('Register'), findsNothing);
+        expect(find.text('Register Sow'), findsNothing);
+        expect(find.byKey(const Key('sowEdit')), findsNothing);
+        expect(find.byKey(const Key('sowMoreMenu')), findsNothing);
+        expect(find.byKey(const Key('ctViewOnly')), findsOneWidget);
         expect(find.text('Condition'), findsNothing);
         expect(find.text('Related Tasks'), findsNothing);
         expect(find.text('Farrowing'), findsNothing);
@@ -175,25 +178,26 @@ void main() {
   });
 
   group('CaretakerSowDetailScreen — Owner-parity visual structure', () {
-    testWidgets('Sow Information card shows the same fields as Owner\'s, read-only', (tester) async {
+    testWidgets('her facts are the same as the Owner\'s (Registered · Weight · Farrowings · Last gestation)', (tester) async {
       await _pump(tester, sow: _sow(assignmentStatus: Sow.assignmentMine));
-      expect(find.text('Sow Information'), findsOneWidget);
-      expect(find.text('Registration Date'), findsOneWidget);
+      expect(find.byKey(const Key('sowFacts')), findsOneWidget);
+      expect(find.text('Registered'), findsOneWidget);
       expect(find.text('Weight'), findsOneWidget);
-      expect(find.text('Status'), findsOneWidget);
-      expect(find.text('Total Farrowings'), findsOneWidget);
-      expect(find.text('Previous Gestation'), findsOneWidget);
+      expect(find.text('Farrowings'), findsOneWidget);
+      expect(find.text('Last gestation'), findsOneWidget);
     });
 
-    testWidgets('Gestation card shows day/expected farrowing/days left for an active breeding', (tester) async {
+    testWidgets('the Now card: her day of 114 and who farrows her (the farm owner, read-only)', (tester) async {
       await _pump(
         tester,
         sow: _sow(assignmentStatus: Sow.assignmentMine),
         breedings: [_activeBreeding()],
       );
-      expect(find.text('Gestation'), findsOneWidget);
-      expect(find.text('Expected Farrowing'), findsWidgets);
-      expect(find.text('Days Left'), findsOneWidget);
+      expect(find.byKey(const Key('caretakerSowNowCard')), findsOneWidget);
+      expect(find.textContaining(' of 114'), findsWidgets);
+      expect(find.textContaining('The farm owner', findRichText: true), findsWidgets);
+      // Not given to them: Farrowed is locked.
+      expect(find.byKey(const Key('caretakerFarrowedLocked')), findsOneWidget);
     });
 
     testWidgets('whole farm: a sow given to no one (or to another caretaker) still shows her gestation', (tester) async {
@@ -203,7 +207,7 @@ void main() {
           sow: _sow(assignmentStatus: status, assignedToName: 'Kurt'),
           breedings: [_activeBreeding()],
         );
-        expect(find.text('Days Left'), findsOneWidget);
+        expect(find.byKey(const Key('caretakerSowNowCard')), findsOneWidget);
         expect(find.textContaining('only available for your own assigned sows'), findsNothing);
       }
     });
@@ -220,7 +224,7 @@ void main() {
         const Offset(0, -200),
       );
       expect(find.text('Reproductive History'), findsOneWidget);
-      expect(find.text('Cycle #1'), findsOneWidget);
+      expect(find.text('Cycle #1 · now'), findsOneWidget);
       expect(find.text('View Health Assessments'), findsOneWidget);
     });
 

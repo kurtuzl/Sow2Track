@@ -11,7 +11,7 @@ import '../../models/breeding.dart';
 import '../../models/vaccination_record.dart';
 import '../../shared/widgets/snack.dart';
 import '../../sow_condition/vaccination/vax_record_card.dart'
-    show careAddedByText, planAssigneeText, viewerCanUndoRecord;
+    show careAddedByText, penFarrowedByOther, penFarrowerName, planAssigneeText, viewerCanDoPlan, viewerCanUndoRecord, viewerIsCaretaker;
 import '../../state/vaccination_controller.dart';
 import '../../shared/widgets/lucide_icons.dart';
 
@@ -260,13 +260,23 @@ class _CareRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final r = item.record;
     final s = item.status;
-    final canDone = !r.completed && s.blockedKey == null && s.kind != VaxStatusKind.missed;
+    // A caretaker marks only what's given to them (same rule as the server).
+    final mine = viewerCanDoPlan(context, r);
+    final canDone = !r.completed && s.blockedKey == null && s.kind != VaxStatusKind.missed && mine;
+    // From a caretaker's side, who does it when it isn't them (a given task
+    // already says so in its own line).
+    final whoDoes = !viewerIsCaretaker(context) || mine || r.completed || r.task != null
+        ? null
+        : penFarrowedByOther(context, r)
+        ? context.t('penOtherDoesShort', {'name': penFarrowerName(context, r)})
+        : context.t('penOwnerDoesShort');
     // One grey line: when, and who added it ("4 weeks before · Dec 22,
     // 2026 · Added by you") — same as Web.
     final details = [
       if (item.timingLabel != null) item.timingLabel!,
       if (item.date != null) context.fmtDate(item.date),
       ?careAddedByText(context, r),
+      ?whoDoes,
     ].join(' · ');
     final assignee = r.task == null || r.completed
         ? null

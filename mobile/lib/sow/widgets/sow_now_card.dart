@@ -36,7 +36,7 @@ import '../../state/vaccination_controller.dart';
 // and the one thing to do next — the same actions (and rules) as her Home
 // card. Same as Web (SowNowCard.tsx), stacked for the phone.
 
-typedef _Look = ({
+typedef NowLook = ({
   Color border,
   Color chipBg,
   Color chipFg,
@@ -45,7 +45,7 @@ typedef _Look = ({
   String key,
 });
 
-const Map<SowStage, _Look> _looks = {
+const Map<SowStage, NowLook> nowLooks = {
   SowStage.gestation: (
     border: AppColors.emerald300,
     chipBg: AppColors.emerald100,
@@ -215,7 +215,7 @@ class _SowNowCardState extends State<SowNowCard> {
   Widget build(BuildContext context) {
     final today = todayString();
     final stage = sowStageOf(widget.history, today);
-    final look = _looks[stage]!;
+    final look = nowLooks[stage]!;
     final active = _active;
     String? headline;
     String? subline;
@@ -241,20 +241,20 @@ class _SowNowCardState extends State<SowNowCard> {
       subline =
           '${_upper(context.t('nowFarrowsOn', {'date': context.fmtDate(active.expectedFarrowingDate)}))} · ${_inDays(daysLeft)}';
       body.addAll([
-        _Bar(
+        NowBar(
           percent: context.read<SowController>().progressPercent(active) / 100,
           color: look.bar,
         ),
         FarrowingSwitch(
           breeding: active,
-          whoBuilder: (context, name, given, button) => _WhoLine(
+          whoBuilder: (context, name, given, button) => NowWhoLine(
             key: const Key('nowFarrowsHer'),
             label: context.t('farrowingWhoLabel'),
             name: name,
             button: button,
           ),
         ),
-        _Cell(
+        NowCell(
           key: const Key('nowNextCare'),
           label: context.t('nowNextCare'),
           value: next == null
@@ -312,11 +312,11 @@ class _SowNowCardState extends State<SowNowCard> {
             for (final row in rows) ...[
               if (row.round == 2) const SizedBox(width: 8),
               Expanded(
-                child: _Cell(
+                child: NowCell(
                   key: Key('nowHeatRound${row.round}'),
                   tone: row.kind == 'done'
-                      ? (row.bad ? _Tone.bad : _Tone.good)
-                      : _Tone.plain,
+                      ? (row.bad ? NowTone.bad : NowTone.good)
+                      : NowTone.plain,
                   label: context.t(
                     row.round == 1 ? 'heatRowFirst' : 'heatRowSecond',
                   ),
@@ -344,7 +344,7 @@ class _SowNowCardState extends State<SowNowCard> {
             ],
           ],
         ),
-        _WhoLine(
+        NowWhoLine(
           key: const Key('nowChecksHer'),
           label: context.t('nowChecksHer'),
           name: task == null
@@ -395,28 +395,28 @@ class _SowNowCardState extends State<SowNowCard> {
               ),
             ),
           ),
-        _BigButton(
+        NowBigButton(
           key: const Key('nowConfirm'),
           label: context.t('confirmPregnant'),
-          kind: _ButtonKind.outline,
+          kind: NowButtonKind.outline,
           onPressed: _busy || inFuture || tooEarly
               ? null
               : () => _confirm(active, mine),
         ),
-        _BigButton(
+        NowBigButton(
           key: const Key('nowNotPregnant'),
           label: context.t('notPregnantButton'),
-          kind: _ButtonKind.danger,
+          kind: NowButtonKind.danger,
           onPressed: _busy || inFuture || (tooEarly && !heatRecorded(mine))
               ? null
               : () => _notPregnant(active, mine),
         ),
-        _BigButton(
+        NowBigButton(
           key: const Key('nowRecordHeat'),
           label: block?.key == 'recordAvailableFrom' && block!.date != null
               ? context.t('nowRecordFrom', {'date': _short(block.date!)})
               : context.t('recordHeatCheck'),
-          kind: _ButtonKind.ghost,
+          kind: NowButtonKind.ghost,
           onPressed: _busy || block != null || checksC == null
               ? null
               : () => recordHeatCheckFor(
@@ -478,7 +478,7 @@ class _SowNowCardState extends State<SowNowCard> {
         subline =
             '${_upper(context.t('nowWeaningOn', {'date': context.fmtDate(lactation.weaningDate)}))} · ${_inDays(vaxDaysBetween(today, lactation.weaningDate))}';
         body.addAll([
-          _Bar(
+          NowBar(
             percent: lactation.total == 0 ? 0 : lactation.day / lactation.total,
             color: look.bar,
           ),
@@ -486,7 +486,7 @@ class _SowNowCardState extends State<SowNowCard> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: _Cell(
+                child: NowCell(
                   key: const Key('nowLitter'),
                   label: context.t('nowLitter'),
                   value: context.t('factBornAlive', {
@@ -505,7 +505,7 @@ class _SowNowCardState extends State<SowNowCard> {
                 child: WeaningHandlerLine(
                   breeding: farrowed,
                   sowTag: widget.sow.tagId,
-                  whoBuilder: (context, name, given, button) => _Cell(
+                  whoBuilder: (context, name, given, button) => NowCell(
                     key: const Key('nowWeansHer'),
                     label: context.t('nowWeansHer'),
                     value: name,
@@ -552,9 +552,9 @@ class _SowNowCardState extends State<SowNowCard> {
       );
       body.addAll([
         if (failed != null)
-          _Cell(
+          NowCell(
             key: const Key('nowLastCycle'),
-            tone: _Tone.bad,
+            tone: NowTone.bad,
             label: context.t('nowLastCycle'),
             value: lastAttempt?.lostDate != null
                 ? context.t('nowLostDay', {
@@ -568,7 +568,7 @@ class _SowNowCardState extends State<SowNowCard> {
                   }),
           )
         else
-          _Cell(
+          NowCell(
             key: const Key('nowLastCycle'),
             label: context.t('nowLastCycle'),
             value: lastDone == null
@@ -580,7 +580,7 @@ class _SowNowCardState extends State<SowNowCard> {
                   }),
             sub: lastDone == null ? null : litterEndDetails(context, lastDone),
           ),
-        _Cell(
+        NowCell(
           key: const Key('nowLastLitter'),
           label: context.t('factLastLitter'),
           value: lastDone?.bornAlive != null
@@ -599,12 +599,12 @@ class _SowNowCardState extends State<SowNowCard> {
                     }(),
                 ].join(' · '),
         ),
-        _BigButton(
+        NowBigButton(
           key: const Key('nowBreed'),
           label: failed != null
               ? context.t('rebreedTitle', {'sow': widget.sow.tagId})
               : context.t('nowRecordBreeding'),
-          kind: _ButtonKind.primary,
+          kind: NowButtonKind.primary,
           onPressed: _busy
               ? null
               : () => failed != null
@@ -616,8 +616,34 @@ class _SowNowCardState extends State<SowNowCard> {
 
     if (headline == null) return const SizedBox.shrink();
 
+    return NowCardFrame(stage: stage, headline: headline, subline: subline, body: body);
+  }
+}
+
+/// The Now card's frame: the 2px border in her stage colour, the stage chip
+/// and "NOW", the headline and its grey line, then [body]. Shared with the
+/// caretaker's sow page.
+class NowCardFrame extends StatelessWidget {
+  const NowCardFrame({
+    super.key,
+    required this.stage,
+    required this.headline,
+    this.subline,
+    required this.body,
+    this.frameKey = const Key('sowNowCard'),
+  });
+
+  final SowStage stage;
+  final String headline;
+  final String? subline;
+  final List<Widget> body;
+  final Key frameKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = nowLooks[stage]!;
     return Container(
-      key: const Key('sowNowCard'),
+      key: frameKey,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.white,
@@ -686,7 +712,7 @@ class _SowNowCardState extends State<SowNowCard> {
           if (subline != null) ...[
             const SizedBox(height: 2),
             Text(
-              subline,
+              subline!,
               style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
             ),
           ],
@@ -697,35 +723,35 @@ class _SowNowCardState extends State<SowNowCard> {
   }
 }
 
-enum _Tone { plain, good, bad }
+enum NowTone { plain, good, bad }
 
 /// One box of the Now card: a label, a bold value, a grey line, a button.
-class _Cell extends StatelessWidget {
-  const _Cell({
+class NowCell extends StatelessWidget {
+  const NowCell({
     super.key,
     required this.label,
     required this.value,
     this.sub,
-    this.tone = _Tone.plain,
+    this.tone = NowTone.plain,
     this.button,
   });
 
   final String label;
   final String value;
   final String? sub;
-  final _Tone tone;
+  final NowTone tone;
   final WhoBoxButton? button;
 
   @override
   Widget build(BuildContext context) {
     final (bg, border, fg) = switch (tone) {
-      _Tone.good => (
+      NowTone.good => (
         AppColors.emerald50,
         AppColors.emerald200,
         AppColors.emerald700,
       ),
-      _Tone.bad => (AppColors.red50, AppColors.red200, AppColors.red700),
-      _Tone.plain => (
+      NowTone.bad => (AppColors.red50, AppColors.red200, AppColors.red700),
+      NowTone.plain => (
         AppColors.neutral50,
         AppColors.neutral100,
         AppColors.neutral900,
@@ -784,8 +810,8 @@ class _Cell extends StatelessWidget {
 }
 
 /// "Farrows her: You · Give to caretaker" — one line, the link on the right.
-class _WhoLine extends StatelessWidget {
-  const _WhoLine({
+class NowWhoLine extends StatelessWidget {
+  const NowWhoLine({
     super.key,
     required this.label,
     required this.name,
@@ -841,8 +867,8 @@ class _WhoLine extends StatelessWidget {
   }
 }
 
-class _Bar extends StatelessWidget {
-  const _Bar({required this.percent, required this.color});
+class NowBar extends StatelessWidget {
+  const NowBar({super.key, required this.percent, required this.color});
 
   final double percent;
   final Color color;
@@ -861,11 +887,11 @@ class _Bar extends StatelessWidget {
   }
 }
 
-enum _ButtonKind { primary, outline, danger, ghost }
+enum NowButtonKind { primary, outline, danger, ghost }
 
 /// The phone's full-width 48px buttons.
-class _BigButton extends StatelessWidget {
-  const _BigButton({
+class NowBigButton extends StatelessWidget {
+  const NowBigButton({
     super.key,
     required this.label,
     required this.kind,
@@ -873,7 +899,7 @@ class _BigButton extends StatelessWidget {
   });
 
   final String label;
-  final _ButtonKind kind;
+  final NowButtonKind kind;
   final VoidCallback? onPressed;
 
   @override
@@ -884,7 +910,7 @@ class _BigButton extends StatelessWidget {
     const size = Size.fromHeight(48);
     const text = TextStyle(fontSize: 15, fontWeight: FontWeight.w600);
     return switch (kind) {
-      _ButtonKind.primary => ElevatedButton(
+      NowButtonKind.primary => ElevatedButton(
         onPressed: onPressed,
         style: ElevatedButton.styleFrom(
           minimumSize: size,
@@ -895,7 +921,7 @@ class _BigButton extends StatelessWidget {
         ),
         child: Text(label),
       ),
-      _ButtonKind.outline => OutlinedButton(
+      NowButtonKind.outline => OutlinedButton(
         onPressed: onPressed,
         style: OutlinedButton.styleFrom(
           minimumSize: size,
@@ -906,7 +932,7 @@ class _BigButton extends StatelessWidget {
         ),
         child: Text(label),
       ),
-      _ButtonKind.danger => OutlinedButton(
+      NowButtonKind.danger => OutlinedButton(
         onPressed: onPressed,
         style: OutlinedButton.styleFrom(
           minimumSize: size,
@@ -917,7 +943,7 @@ class _BigButton extends StatelessWidget {
         ),
         child: Text(label),
       ),
-      _ButtonKind.ghost => OutlinedButton(
+      NowButtonKind.ghost => OutlinedButton(
         onPressed: onPressed,
         style: OutlinedButton.styleFrom(
           minimumSize: const Size.fromHeight(44),

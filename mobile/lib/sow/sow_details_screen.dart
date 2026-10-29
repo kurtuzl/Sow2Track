@@ -467,7 +467,7 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
                           const SizedBox(height: 14),
                           HighlightFrame(
                             markKey: JustDone.sow(sow.id),
-                            child: _Facts(sow: sow, history: history),
+                            child: SowFacts(sow: sow, history: history),
                           ),
                           const SizedBox(height: 14),
                           // Her care for the stage she's in now (the Now card
@@ -771,8 +771,8 @@ class _ArchivedBanner extends StatelessWidget {
 
 /// Her facts, a 2×2 grid: Registered · Weight · Farrowings · Last gestation
 /// (her latest farrowing, else what was typed at registration), then Notes.
-class _Facts extends StatelessWidget {
-  const _Facts({required this.sow, required this.history});
+class SowFacts extends StatelessWidget {
+  const SowFacts({super.key, required this.sow, required this.history});
 
   final Sow sow;
   final List<Breeding> history;
@@ -806,15 +806,15 @@ class _Facts extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: _Fact(
+                child: SowFact(
                   label: context.t('factRegistered'),
                   value: sow.createdAt == null ? '—' : context.fmtDate(sow.createdAt!.toIso8601String()),
                 ),
               ),
               Expanded(
                 child: sow.weight.isEmpty
-                    ? _Fact(label: context.t('weight'), value: context.t('factNotAdded'), muted: true)
-                    : _Fact(label: context.t('weight'), value: sow.weight),
+                    ? SowFact(label: context.t('weight'), value: context.t('factNotAdded'), muted: true)
+                    : SowFact(label: context.t('weight'), value: sow.weight),
               ),
             ],
           ),
@@ -822,9 +822,9 @@ class _Facts extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(child: _Fact(label: context.t('factFarrowings'), value: '$farrowings')),
+              Expanded(child: SowFact(label: context.t('factFarrowings'), value: '$farrowings')),
               Expanded(
-                child: _Fact(
+                child: SowFact(
                   key: const Key('factLastGestation'),
                   label: context.t('factLastGestation'),
                   value: lastGestation,
@@ -846,8 +846,8 @@ class _Facts extends StatelessWidget {
   }
 }
 
-class _Fact extends StatelessWidget {
-  const _Fact({super.key, required this.label, required this.value, this.muted = false, this.note});
+class SowFact extends StatelessWidget {
+  const SowFact({super.key, required this.label, required this.value, this.muted = false, this.note});
 
   final String label;
   final String value;

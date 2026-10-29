@@ -448,7 +448,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.mySowsCallCount, 1);
 
-      await tester.tap(find.text('Back'));
+      await tester.tap(find.byTooltip('Back')); // the top bar's ← (an icon)
       await tester.pumpAndSettle();
 
       expect(api.mySowsCallCount, 2);

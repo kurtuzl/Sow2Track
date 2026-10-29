@@ -5,9 +5,7 @@ import '../../core/live_refresh.dart';
 import '../../core/api_exception.dart';
 import '../../core/app_colors.dart';
 import '../../core/errors.dart';
-import '../../core/gestation.dart';
 import '../../i18n/t.dart';
-import '../../models/breeding.dart';
 import '../../models/sow.dart';
 import '../../core/care_summary.dart';
 import '../../models/vaccination_record.dart';
@@ -18,14 +16,12 @@ import '../../sow/widgets/reproductive_history.dart';
 import '../../state/caretaker_sows_controller.dart';
 import '../../state/my_home_controller.dart';
 import '../../state/pregnancy_check_controller.dart';
-import '../home/widgets/caretaker_pregnancy_check_card.dart';
 import '../sow_condition/sheets/caretaker_assessment_history_sheet.dart';
 import '../../core/date_utils.dart';
-import '../../core/vaccination_timeline.dart';
-import '../../shared/widgets/sow_stage_chip.dart';
-import '../home/widgets/caretaker_farrowing_result_sheet.dart';
-import '../home/widgets/caretaker_farrowing_action.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../../sow/sow_details_screen.dart' show SowFacts;
+import '../../sow/widgets/identification_fields.dart' show IdChip;
+import 'widgets/caretaker_sow_now_card.dart';
 
 /// The Caretaker's own single-sow detail screen — visually and structurally
 /// follows Owner's `SowDetailsScreen` (same header layout, same "Sow
@@ -250,10 +246,10 @@ class _MessageBox extends StatelessWidget {
   }
 }
 
-/// Header row (tagId + breed) + body — Owner's `_Header`/`_InfoCard` layout
-/// minus `_Actions` (no Edit/Archive/More menu: the Caretaker cannot modify
-/// or manage the sow record). No assignment badge: every caretaker sees
-/// every sow of the farm.
+/// The caretaker's sow page — the Owner's layout from their side: "Sow
+/// details" with a "View only" tag (no Edit / ⋮), her name and ID, the Now
+/// card (CaretakerSowNowCard), her facts, care and history (no edit menus).
+/// Every caretaker sees every sow of the farm.
 class _ReadyBody extends StatelessWidget {
   const _ReadyBody({
     required this.sow,
@@ -267,7 +263,6 @@ class _ReadyBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-
     return RefreshIndicator(
       onRefresh: onRefresh,
       child: ListView(
@@ -275,48 +270,41 @@ class _ReadyBody extends StatelessWidget {
         padding: EdgeInsets.zero,
         children: [
           Container(
-            width: double.infinity,
-            color: AppColors.white,
-            padding: const EdgeInsets.fromLTRB(24, 12, 16, 20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.fromLTRB(8, 6, 16, 6),
+            decoration: const BoxDecoration(
+              color: AppColors.white,
+              border: Border(bottom: BorderSide(color: AppColors.neutral200)),
+            ),
+            child: Row(
               children: [
-                _BackButton(onTap: onBack),
-                const SizedBox(height: 16),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            sow.tagId,
-                            style: const TextStyle(
-                              fontSize: 24,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.neutral900,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            sow.breed.isEmpty ? '—' : sow.breed,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              color: AppColors.neutral600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                IconButton(
+                  tooltip: context.t('back'),
+                  onPressed: onBack,
+                  icon: const LucideIcon(Lucide.arrowLeft, size: 22, color: AppColors.neutral900),
+                ),
+                Expanded(
+                  child: Text(
+                    context.t('sowDetailsTitle'),
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: AppColors.neutral900),
+                  ),
+                ),
+                Container(
+                  key: const Key('ctViewOnly'),
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: AppColors.neutral100,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    context.t('ctViewOnly'),
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.neutral600),
+                  ),
                 ),
               ],
             ),
           ),
-          const Divider(height: 1, color: AppColors.neutral200),
           Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
             child: _DetailBody(sow: sow),
           ),
         ],
@@ -333,21 +321,7 @@ class _DetailBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final home = context.watch<MyHomeController>();
-    final sowBreedings = home.breedings
-        .where((b) => b.sowId == sow.id)
-        .toList();
-
-    // Every caretaker works on the whole farm (no sow assignment since
-    // 2026-10-18): any sow this page loads is theirs to see and work on.
-    // What only some may do (her farrowing, a given task) is checked there.
-    Breeding? breeding;
-    for (final b in sowBreedings) {
-      if (!b.completed) {
-        breeding = b;
-        break;
-      }
-    }
-    final totalFarrowings = sowBreedings.where((b) => b.completed).length;
+    final sowBreedings = home.breedings.where((b) => b.sowId == sow.id).toList();
     final vax = context.watch<MyVaccinationController?>();
     final care = [
       for (final r in vax?.records ?? const <VaccinationRecord>[])
@@ -355,29 +329,35 @@ class _DetailBody extends StatelessWidget {
     ];
     final currentCareId = currentCareBreedingId(sowBreedings);
     final checks = watchPregnancyChecks<MyPregnancyCheckController>(context);
-    final waiting = breeding != null && breeding.pregnancyStatus == Breeding.statusPending &&
-        breeding.breedingDate.compareTo(todayString()) <= 0;
-    final waitingBreeding = waiting ? breeding : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SowInformationCard(
-          sow: sow,
-          totalFarrowings: totalFarrowings,
-          stage: sowStageOf(sowBreedings, todayString()),
+        Text(
+          sow.tagId,
+          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: AppColors.neutral900),
         ),
-        const SizedBox(height: 24),
-        _GestationCard(breeding: breeding, home: home),
-        const SizedBox(height: 24),
-        // Waiting for her pregnancy check: record what you saw — the Owner decides.
-        if (waitingBreeding != null && checks != null) ...[
-          _Card(
-            title: context.t('pregnancyCheckTitle'),
-            child: CaretakerPregnancyCheckCard(breeding: waitingBreeding, showSow: false),
-          ),
-          const SizedBox(height: 24),
-        ],
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              sow.breed.isEmpty ? '—' : sow.breed,
+              style: const TextStyle(fontSize: 14, color: AppColors.neutral600),
+            ),
+            IdChip(type: sow.idType, looks: sow.looks, pen: sow.pen, boar: false),
+          ],
+        ),
+        const SizedBox(height: 14),
+        // Every caretaker works on the whole farm (no sow assignment since
+        // 2026-10-18): what only some may do (her farrowing, a given task, a
+        // pregnancy decision) is checked in the card.
+        CaretakerSowNowCard(sow: sow, history: sowBreedings, care: care),
+        const SizedBox(height: 14),
+        SowFacts(sow: sow, history: sowBreedings),
+        const SizedBox(height: 14),
         // Her care for the stage she's in now (each item says who does it).
         if (vax != null)
           SowStageCare(
@@ -385,6 +365,7 @@ class _DetailBody extends StatelessWidget {
             records: care,
             controller: vax,
             dayOf: home.gestationDay,
+            showAwaitingNote: false,
             onOpenHealth: () => Navigator.of(context).push(
               MaterialPageRoute(
                 builder: (_) => CaretakerHealthScreen(care: true, vaxSowId: sow.id),
@@ -423,241 +404,5 @@ class _DetailBody extends StatelessWidget {
   }
 }
 
-/// Card shell matching Owner's `_InfoCard`/`ReproductiveHistory` card style
-/// exactly (16 radius, neutral100 border, 16 padding, 16/w600/neutral900
-/// title) — every card on this screen uses this same shell so the page
-/// reads as one consistent design language.
-class _Card extends StatelessWidget {
-  const _Card({required this.title, required this.child});
 
-  final String title;
-  final Widget child;
 
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.neutral100),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: AppColors.neutral900,
-            ),
-          ),
-          const SizedBox(height: 16),
-          child,
-        ],
-      ),
-    );
-  }
-}
-
-class _Kv extends StatelessWidget {
-  const _Kv({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: const TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w500,
-            color: AppColors.neutral900,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// "Sow Information" — field-for-field the same as Owner's `_InfoCard`
-/// (registration date, weight, status, total farrowings, gestation period),
-/// VIEW-ONLY: no Edit affordance anywhere on this card.
-class _SowInformationCard extends StatelessWidget {
-  const _SowInformationCard({required this.sow, required this.totalFarrowings, required this.stage});
-
-  final Sow sow;
-  final int totalFarrowings;
-  final SowStage stage;
-
-  @override
-  Widget build(BuildContext context) {
-    final registered = sow.createdAt == null
-        ? '—'
-        : context.fmtDate(sow.createdAt!.toIso8601String());
-
-    return _Card(
-      title: context.t('sowInformation'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _Kv(
-                  label: context.t('registrationDate'),
-                  value: registered,
-                ),
-              ),
-              Expanded(
-                child: _Kv(
-                  label: context.t('weight'),
-                  value: sow.weight.isEmpty ? '—' : sow.weight,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _Kv(
-                  label: context.t('status'),
-                  // Same stage words as the sow card chip.
-                  value: context.t(sowStageLabelKey(stage)),
-                ),
-              ),
-              Expanded(
-                child: _Kv(
-                  label: context.t('totalFarrowings'),
-                  value: '$totalFarrowings',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _Kv(
-                  label: context.t('previousGestation'),
-                  value: sow.previousGestationDays != null
-                      ? context.t('daysLeftShort', {
-                          'n': sow.previousGestationDays!,
-                        })
-                      : context.t('noPreviousGestationRecord'),
-                ),
-              ),
-              const Expanded(child: SizedBox.shrink()),
-            ],
-          ),
-          if (sow.notes.trim().isNotEmpty) ...[
-            const SizedBox(height: 16),
-            const Divider(height: 1, color: AppColors.neutral100),
-            const SizedBox(height: 12),
-            _Kv(label: context.t('notes'), value: sow.notes.trim()),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// "Gestation" quick-glance card — Day X / Y, Expected Farrowing, Days
-/// Left, progress bar. Reproductive History (below) carries the full
-/// per-cycle detail; this card exists for the at-a-glance current status.
-class _GestationCard extends StatelessWidget {
-  const _GestationCard({
-    required this.breeding,
-    required this.home,
-  });
-
-  final Breeding? breeding;
-  final MyHomeController home;
-
-  @override
-  Widget build(BuildContext context) {
-    if (breeding == null) {
-      return _Card(
-        title: context.t('gestationTitle'),
-        child: Text(
-          context.t('noActiveGestationMessage'),
-          style: const TextStyle(fontSize: 13, color: AppColors.neutral500),
-        ),
-      );
-    }
-    final b = breeding!;
-    final day = home.gestationDay(b);
-    final remaining = home.daysRemaining(b);
-    final progress = home.progressPercent(b);
-    return _Card(
-      title: context.t('gestationTitle'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: _Kv(
-                  label: context.t('dayLabel'),
-                  value: '${cappedGestationDay(day, b.gestationDays)} / ${b.gestationDays}',
-                ),
-              ),
-              Expanded(
-                child: _Kv(
-                  label: context.t('expectedFarrowingLabel'),
-                  value: context.fmtDate(b.expectedFarrowingDate),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          _Kv(
-            label: context.t('daysLeftLabel'),
-            // Already labelled "Days left", so just "71 days" here.
-            value: remaining > 0
-                ? context.t('daysLeftShort', {'n': remaining})
-                : farrowingCountdownText(context.t, remaining),
-          ),
-          const SizedBox(height: 12),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: (progress / 100).clamp(0, 1).toDouble(),
-              minHeight: 8,
-              backgroundColor: AppColors.neutral200,
-              valueColor: const AlwaysStoppedAnimation<Color>(
-                AppColors.emerald600,
-              ),
-            ),
-          ),
-          // Her farrowing is recorded here too (same as on Home): confirmed
-          // pregnant; the button works only for the caretaker the Owner gave
-          // it to, else it's locked and says who farrows her.
-          if (b.pregnancyStatus == Breeding.statusConfirmed) ...[
-            const SizedBox(height: 14),
-            CaretakerFarrowingAction(
-              breeding: b,
-              onFarrowed: () => openCaretakerFarrowingResultSheet(context, b),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}

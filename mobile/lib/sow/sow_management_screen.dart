@@ -440,7 +440,7 @@ class _SowsSection extends StatelessWidget {
                       (_StatusTab.lactating, context.t('lactatingSectionTitle'), AppColors.pink500),
                       (_StatusTab.open, context.t('openStatus'), AppColors.blue500),
                     ])
-                      _FilterChip(
+                      SowFilterChip(
                         key: tab == _StatusTab.awaiting ? const Key('sowTabAwaiting') : null,
                         label: label,
                         count: tab == _StatusTab.all ? active.length : countOf(tab),
@@ -2139,8 +2139,10 @@ class _ErrorBox extends StatelessWidget {
 }
 
 /// A small grey filter chip with a count (and a stage dot). Same as Web's.
-class _FilterChip extends StatelessWidget {
-  const _FilterChip({
+/// One status tab (label, count, coloured dot) — the Owner's sow list and
+/// the Caretaker's Farm Sows.
+class SowFilterChip extends StatelessWidget {
+  const SowFilterChip({
     super.key,
     required this.label,
     required this.count,

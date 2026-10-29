@@ -16,6 +16,7 @@ import '../home/widgets/caretaker_drawer.dart';
 import '../widgets/not_joined_farm_view.dart';
 import 'caretaker_sow_detail_screen.dart';
 import '../../sow/widgets/sow_list_card.dart';
+import '../../sow/sow_management_screen.dart' show SowFilterChip;
 import '../../core/date_utils.dart';
 import '../../core/vaccination_timeline.dart';
 import '../../shared/widgets/lucide_icons.dart';
@@ -45,12 +46,12 @@ class CaretakerSowManagementScreen extends StatefulWidget {
   State<CaretakerSowManagementScreen> createState() => _CaretakerSowManagementScreenState();
 }
 
-enum _StatusTab { inGestation, awaiting, lactating, open }
+enum _StatusTab { all, inGestation, awaiting, lactating, open }
 
 class _CaretakerSowManagementScreenState extends State<CaretakerSowManagementScreen> with RouteAware {
   final _search = TextEditingController();
   String _query = '';
-  _StatusTab _tab = _StatusTab.inGestation;
+  _StatusTab _tab = _StatusTab.all;
 
   @override
   void initState() {
@@ -187,7 +188,7 @@ class _Body extends StatelessWidget {
     }
     int countOf(_StatusTab g) => sows.where((s) => groupOf(s) == g).length;
     final searched = sows.where((s) => _matches(s, query)).toList();
-    final filtered = searched.where((s) => groupOf(s) == tab).toList();
+    final filtered = tab == _StatusTab.all ? searched : searched.where((s) => groupOf(s) == tab).toList();
 
     final careRecords =
         context.watch<MyVaccinationController?>()?.records ?? const <VaccinationRecord>[];
@@ -236,7 +237,7 @@ class _Body extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 16),
-                _StatusTabSwitch(tab: tab, onTab: onTab),
+                _StatusTabSwitch(tab: tab, onTab: onTab, countOf: (g) => g == _StatusTab.all ? count : countOf(g)),
               ],
             ),
           ),
@@ -257,7 +258,9 @@ class _Body extends StatelessWidget {
                       child: Text(
                         query.trim().isNotEmpty
                             ? context.t('noSowsFoundSearch')
-                            : tab == _StatusTab.inGestation
+                            : tab == _StatusTab.all
+                                ? context.t('noSowsFoundSearch')
+                                : tab == _StatusTab.inGestation
                                 ? context.t('noSowsInGestationMessage')
                                 : tab == _StatusTab.awaiting
                                 ? context.t('noAwaitingSowsMessage')
@@ -282,16 +285,14 @@ class _Body extends StatelessWidget {
   }
 }
 
-/// Status-filter tab switch for the Caretaker's assigned-sow list — same
-/// pill-switch visual as Owner's Sows/Boars tab switch on
-/// `SowManagementScreen` (neutral100 pill, active tab white + shadow), but
-/// filtering by gestation status within the caretaker's own assigned sows
-/// rather than switching between herds.
+/// The status tabs — the Owner's sow list row: All first, then each stage
+/// with its count and coloured dot (scrolls sideways).
 class _StatusTabSwitch extends StatelessWidget {
-  const _StatusTabSwitch({required this.tab, required this.onTab});
+  const _StatusTabSwitch({required this.tab, required this.onTab, required this.countOf});
 
   final _StatusTab tab;
   final ValueChanged<_StatusTab> onTab;
+  final int Function(_StatusTab) countOf;
 
   @override
   Widget build(BuildContext context) {
@@ -301,77 +302,32 @@ class _StatusTabSwitch extends StatelessWidget {
         color: AppColors.neutral100,
         borderRadius: BorderRadius.circular(12),
       ),
-      child: Row(
-        children: [
-          _StatusTabButton(
-            label: context.t('inGestation'),
-            active: tab == _StatusTab.inGestation,
-            onTap: () => onTab(_StatusTab.inGestation),
-          ),
-          _StatusTabButton(
-            key: const Key('caretakerSowTabAwaiting'),
-            label: context.t('awaitingCheckGroup'),
-            active: tab == _StatusTab.awaiting,
-            onTap: () => onTab(_StatusTab.awaiting),
-          ),
-          _StatusTabButton(
-            label: context.t('lactatingSectionTitle'),
-            active: tab == _StatusTab.lactating,
-            onTap: () => onTab(_StatusTab.lactating),
-          ),
-          _StatusTabButton(
-            label: context.t('openStatus'),
-            active: tab == _StatusTab.open,
-            onTap: () => onTab(_StatusTab.open),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatusTabButton extends StatelessWidget {
-  const _StatusTabButton({
-    super.key,
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          decoration: BoxDecoration(
-            color: active ? AppColors.white : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            boxShadow: active
-                ? const [
-                    BoxShadow(
-                      color: Color(0x14000000),
-                      blurRadius: 2,
-                      offset: Offset(0, 1),
-                    ),
-                  ]
-                : null,
-          ),
-          child: Text(
-            label,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: active ? AppColors.neutral900 : AppColors.neutral500,
-            ),
-          ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final (t, label, dot) in [
+              (_StatusTab.all, context.t('sbFilterAll'), null),
+              (_StatusTab.inGestation, context.t('inGestation'), AppColors.emerald500),
+              (_StatusTab.awaiting, context.t('awaitingCheckGroup'), AppColors.amber500),
+              (_StatusTab.lactating, context.t('lactatingSectionTitle'), AppColors.pink500),
+              (_StatusTab.open, context.t('openStatus'), AppColors.blue500),
+            ])
+              SowFilterChip(
+                key: switch (t) {
+                  _StatusTab.all => const Key('caretakerSowTabAll'),
+                  _StatusTab.inGestation => const Key('caretakerSowTabInGestation'),
+                  _StatusTab.awaiting => const Key('caretakerSowTabAwaiting'),
+                  _StatusTab.lactating => const Key('caretakerSowTabLactating'),
+                  _StatusTab.open => const Key('caretakerSowTabOpen'),
+                },
+                label: label,
+                count: countOf(t),
+                dot: dot,
+                active: tab == t,
+                onTap: () => onTab(t),
+              ),
+          ],
         ),
       ),
     );

@@ -254,7 +254,8 @@ void main() {
         }),
       ],
     );
-    await tester.tap(find.text('Open').last);
+    await tester.ensureVisible(find.byKey(const Key('caretakerSowTabOpen')));
+    await tester.tap(find.byKey(const Key('caretakerSowTabOpen')));
     await tester.pumpAndSettle();
     expect(find.text('AYUN'), findsOneWidget);
     expect(find.byKey(const Key('sowCardReady')), findsOneWidget);
@@ -283,6 +284,7 @@ void main() {
         }),
       ],
     );
+    await tester.ensureVisible(find.byKey(const Key('caretakerSowTabAwaiting')));
     await tester.tap(find.byKey(const Key('caretakerSowTabAwaiting')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('sowCardAwaiting')), findsOneWidget);
@@ -358,12 +360,20 @@ void main() {
   });
 
   group('In Gestation / Open status tab switch', () {
-    testWidgets('defaults to In Gestation, showing only gestating assigned sows', (tester) async {
+    testWidgets('defaults to All (same as the Owner): every sow, with counts on the tabs', (tester) async {
       await _pump(tester, mine: [
         _sow(id: 's1', tagId: 'GESTATING', status: 'In Gestation'),
         _sow(id: 's2', tagId: 'OPEN-SOW', status: 'Open'),
       ]);
 
+      expect(find.text('GESTATING'), findsOneWidget);
+      expect(find.text('OPEN-SOW'), findsOneWidget);
+      expect(find.text('All (2)'), findsOneWidget);
+      expect(find.text('Open (1)'), findsOneWidget);
+
+      await tester.ensureVisible(find.byKey(const Key('caretakerSowTabInGestation')));
+      await tester.tap(find.byKey(const Key('caretakerSowTabInGestation')));
+      await tester.pumpAndSettle();
       expect(find.text('GESTATING'), findsOneWidget);
       expect(find.text('OPEN-SOW'), findsNothing);
     });
@@ -374,7 +384,8 @@ void main() {
         _sow(id: 's2', tagId: 'OPEN-SOW', status: 'Open'),
       ]);
 
-      await tester.tap(find.text('Open').last);
+      await tester.ensureVisible(find.byKey(const Key('caretakerSowTabOpen')));
+      await tester.tap(find.byKey(const Key('caretakerSowTabOpen')));
       await tester.pumpAndSettle();
 
       expect(find.text('OPEN-SOW'), findsOneWidget);
@@ -410,12 +421,14 @@ void main() {
       // Its own card at the top.
       expect(find.byKey(const Key('sowStatAwaiting')), findsOneWidget);
 
+      await tester.ensureVisible(find.byKey(const Key('caretakerSowTabAwaiting')));
       await tester.tap(find.byKey(const Key('caretakerSowTabAwaiting')));
       await tester.pumpAndSettle();
       expect(find.text('WAITING'), findsOneWidget);
       expect(find.text('OPEN-SOW'), findsNothing);
 
-      await tester.tap(find.text('Open').last);
+      await tester.ensureVisible(find.byKey(const Key('caretakerSowTabOpen')));
+      await tester.tap(find.byKey(const Key('caretakerSowTabOpen')));
       await tester.pumpAndSettle();
       expect(find.text('OPEN-SOW'), findsOneWidget);
       expect(find.text('WAITING'), findsNothing);
@@ -426,14 +439,16 @@ void main() {
         _sow(id: 's1', tagId: 'OPEN-SOW', status: 'Open'),
       ]);
 
-      // Default tab is In Gestation; this caretaker's only sow is Open.
-      expect(find.text('No sows currently in gestation.'), findsOneWidget);
+      // Default tab is All: her only sow is there.
+      expect(find.text('OPEN-SOW'), findsOneWidget);
 
-      await tester.tap(find.text('Open').last);
+      await tester.ensureVisible(find.byKey(const Key('caretakerSowTabOpen')));
+      await tester.tap(find.byKey(const Key('caretakerSowTabOpen')));
       await tester.pumpAndSettle();
       expect(find.text('OPEN-SOW'), findsOneWidget);
 
-      await tester.tap(find.text('In Gestation').last);
+      await tester.ensureVisible(find.byKey(const Key('caretakerSowTabInGestation')));
+      await tester.tap(find.byKey(const Key('caretakerSowTabInGestation')));
       await tester.pumpAndSettle();
       expect(find.text('No sows currently in gestation.'), findsOneWidget);
     });

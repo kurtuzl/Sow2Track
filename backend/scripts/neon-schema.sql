@@ -164,6 +164,9 @@ CREATE TABLE sows (
   archive_reason                 TEXT CHECK (archive_reason IS NULL OR archive_reason IN ('sold', 'culled', 'died', 'other')),
   -- Archived as "Other": why, typed (2026-10-28).
   archive_note                   TEXT CHECK (archive_note IS NULL OR char_length(archive_note) <= 120),
+  -- The day she left, and what happened (optional) (2026-11-07).
+  left_on                        DATE,
+  archive_why                    TEXT CHECK (archive_why IS NULL OR archive_why IN ('sick', 'birth', 'injured', 'heat', 'unknown', 'old', 'small-litters', 'not-pregnant', 'legs', 'other')),
   assigned_to                    TEXT REFERENCES caretakers(id) ON DELETE SET NULL,
   created_at                     TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at                     TIMESTAMPTZ NOT NULL DEFAULT now()

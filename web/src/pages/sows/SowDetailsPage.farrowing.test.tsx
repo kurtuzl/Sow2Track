@@ -15,6 +15,8 @@ import * as assessmentsApi from '../../lib/api/healthAssessments'
 import * as vaxApi from '../../lib/api/vaccinationRecords'
 import * as checksApi from '../../lib/api/pregnancyChecks'
 import type { Breeding, Sow } from '../../lib/types'
+import { getTodayString } from '../../lib/dates'
+import { addDaysToDate } from '../../lib/vaccinationTimeline'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('../../lib/api/breedings', async (o) => {
@@ -143,6 +145,32 @@ describe('Sow details — archiving a pregnant sow', () => {
       breedingAttempts: [], completed: false, createdAt: '2026-08-01',
     }) as Breeding
 
+  it('⋮ by stage: Pregnancy lost? when pregnant, Record weaning when nursing, neither while waiting for her check', async () => {
+    const openMenu = async () => fireEvent.click(await screen.findByRole('button', { name: en.moreActions }))
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([active('confirmed')])
+    renderPage()
+    await openMenu()
+    fireEvent.click(screen.getByTestId('pregnancy-lost-menu-item'))
+    expect(screen.getByText(formatTranslation(en.pregnancyLostTitle, { sow: 'BELLA' }))).toBeTruthy()
+    expect(screen.queryByTestId('record-weaning-menu-item')).toBeNull()
+    cleanup()
+
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([active('pending')])
+    renderPage()
+    await openMenu()
+    expect(screen.queryByTestId('pregnancy-lost-menu-item')).toBeNull()
+    expect(screen.queryByTestId('record-weaning-menu-item')).toBeNull()
+    cleanup()
+
+    const born = addDaysToDate(getTodayString(), -10)
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([farrowed('n1', addDaysToDate(born, -114), born)])
+    renderPage()
+    await openMenu()
+    expect(screen.queryByTestId('pregnancy-lost-menu-item')).toBeNull()
+    fireEvent.click(screen.getByTestId('record-weaning-menu-item'))
+    expect(screen.getByText(en.litterEndQuestion)).toBeTruthy()
+  })
+
   it('pregnant: Archive warns that it ends her pregnancy', async () => {
     vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([active('confirmed')])
     renderPage()
@@ -163,8 +191,60 @@ describe('Sow details — archiving a pregnant sow', () => {
     expect(archive.disabled).toBe(false)
     fireEvent.click(archive)
     await waitFor(() =>
-      expect(sowsApi.sowApi.update).toHaveBeenCalledWith('s1', { archived: true, archiveReason: 'sold' }),
+      expect(sowsApi.sowApi.update).toHaveBeenCalledWith('s1', { archived: true, archiveReason: 'sold', leftOn: getTodayString() }),
     )
+  })
+
+  it('Died: asks when (today by default), what happened and a note — all saved', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([])
+    vi.mocked(sowsApi.sowApi.update).mockResolvedValue({ ...SOW, archived: true, archiveReason: 'died' } as Sow)
+    renderPage()
+    await openArchive()
+    expect(screen.queryByTestId('archive-left-on')).toBeNull()
+    fireEvent.click(screen.getByTestId('archive-reason-died'))
+    expect(within(screen.getByTestId('archive-left-on')).getByText(en.archiveWhenDied)).toBeTruthy()
+    expect(screen.getByText(en.archiveWhyDiedTitle)).toBeTruthy()
+    fireEvent.click(screen.getByTestId('archive-why-sick'))
+    expect(screen.getByTestId('archive-why-sick').getAttribute('aria-pressed')).toBe('true')
+    fireEvent.change(screen.getByTestId('archive-note'), { target: { value: ' Found weak ' } })
+    fireEvent.click(screen.getByTestId('archive-confirm'))
+    await waitFor(() =>
+      expect(sowsApi.sowApi.update).toHaveBeenCalledWith('s1', {
+        archived: true,
+        archiveReason: 'died',
+        leftOn: getTodayString(),
+        archiveWhy: 'sick',
+        archiveNote: 'Found weak',
+      }),
+    )
+  })
+
+  it('What happened → Other: Archive waits for what happened, typed', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([])
+    vi.mocked(sowsApi.sowApi.update).mockResolvedValue({ ...SOW, archived: true, archiveReason: 'died' } as Sow)
+    renderPage()
+    await openArchive()
+    fireEvent.click(screen.getByTestId('archive-reason-died'))
+    fireEvent.click(screen.getByTestId('archive-why-other'))
+    expect(screen.getByText(en.archiveWhyOtherLabel)).toBeTruthy()
+    const archive = screen.getByTestId('archive-confirm') as HTMLButtonElement
+    expect(archive.disabled).toBe(true)
+    fireEvent.change(screen.getByTestId('archive-note'), { target: { value: 'Bitten by a dog' } })
+    expect(archive.disabled).toBe(false)
+    fireEvent.click(archive)
+    await waitFor(() =>
+      expect(sowsApi.sowApi.update).toHaveBeenCalledWith('s1', expect.objectContaining({ archiveWhy: 'other', archiveNote: 'Bitten by a dog' })),
+    )
+  })
+
+  it('Sold: the date and a note, no "what happened" choices', async () => {
+    vi.mocked(breedingsApi.breedingApi.list).mockResolvedValue([])
+    renderPage()
+    await openArchive()
+    fireEvent.click(screen.getByTestId('archive-reason-sold'))
+    expect(screen.getByText(en.archiveWhenSold)).toBeTruthy()
+    expect(screen.queryByTestId('archive-why')).toBeNull()
+    expect((screen.getByTestId('archive-note') as HTMLInputElement).placeholder).toBe(en.archiveNotePlaceholderSold)
   })
 
   it('waiting for her check: says it ends the breeding; not bred: no warning', async () => {

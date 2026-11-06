@@ -13,7 +13,7 @@ import { formatDisplayDate, getTodayString } from '../../lib/dates'
 import { sowListGroupOf, type SowListGroup } from '../../lib/vaccinationTimeline'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Sow, VaccinationRecord } from '../../lib/types'
-import { ARCHIVE_REASON_KEY } from '../../lib/archiveReason'
+import { archiveLine } from '../../lib/archiveReason'
 import { sowCard, useFlash } from '../../hooks/useFlash'
 import { SowRegistrationForm } from './SowRegistrationForm'
 import { BoarRegistrationForm } from './BoarRegistrationForm'
@@ -440,10 +440,10 @@ export function SowManagementPage() {
                             {t('archived')}
                           </span>
                         </div>
-                        {sow.archivedAt && (
+                        {(sow.archivedAt || sow.leftOn) && (
+                          // "Died Nov 3, 2026 · Sick" (older ones: "Archived Nov 7, 2026 · Died").
                           <p className="text-xs text-neutral-400">
-                            {t('archivedOn', { date: formatDisplayDate(sow.archivedAt, language) })}
-                            {sow.archiveReason ? ` · ${t(ARCHIVE_REASON_KEY[sow.archiveReason])}` : ''}
+                            {archiveLine(sow, t, (d) => formatDisplayDate(d, language))}
                           </p>
                         )}
                       </Link>

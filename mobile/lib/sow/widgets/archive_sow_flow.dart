@@ -45,16 +45,8 @@ Future<Future<void> Function()?> archiveSowFlow(
       'n': breedingsCtl.gestationDay(active),
     });
   }
-  // "Why is she leaving?" — Archive waits for an answer.
-  final choice = await showArchiveSowDialog(
-    context,
-    warning: warning,
-    initialReason: preset,
-    hasCaretaker: (sow.assignedTo ?? '').isNotEmpty,
-  );
-  if (choice == null || !context.mounted) return null;
-  final reason = choice.reason;
-  // Nursing: what happened to her piglets — her litter ends first (today).
+  // Nursing: what happened to her piglets — her litter ends first (the day
+  // she left).
   final nursing = breedingsCtl.breedings
       .where(
         (b) =>
@@ -64,6 +56,19 @@ Future<Future<void> Function()?> archiveSowFlow(
             (b.weanedOn ?? '').isEmpty,
       )
       .firstOrNull;
+  // The day she left: never before she was added, nor before she farrowed.
+  final added = sow.createdAt == null ? null : dateString(nowInManila(sow.createdAt));
+  final earliest = ([?added, ?nursing?.farrowingDate]..sort()).lastOrNull;
+  // "Why is she leaving?" — Archive waits for an answer.
+  final choice = await showArchiveSowDialog(
+    context,
+    warning: warning,
+    initialReason: preset,
+    hasCaretaker: (sow.assignedTo ?? '').isNotEmpty,
+    minDate: earliest,
+  );
+  if (choice == null || !context.mounted) return null;
+  final reason = choice.reason;
   String? piglets;
   if (nursing != null) {
     piglets = await showArchivePigletsSheet(
@@ -79,13 +84,19 @@ Future<Future<void> Function()?> archiveSowFlow(
     if (litterEnded) {
       await breedingsCtl.recordWeaning(
         nursing.id,
-        todayString(),
+        choice.leftOn,
         reason: piglets == 'died' ? 'died' : 'fostered',
         takenTo: piglets == 'died' ? null : piglets,
         why: reason == 'died' ? 'sow-died' : null,
       );
     }
-    await sowsCtl.archiveSow(sow.id, reason: reason, note: choice.note);
+    await sowsCtl.archiveSow(
+      sow.id,
+      reason: reason,
+      note: choice.note,
+      leftOn: choice.leftOn,
+      why: choice.why,
+    );
     await breedingsCtl.load(silent: true);
   } catch (error) {
     if (context.mounted) {

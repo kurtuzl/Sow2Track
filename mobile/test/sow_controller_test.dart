@@ -116,6 +116,8 @@ class _FakeSowApi extends SowApi {
     bool? archived,
     String? archiveReason,
     String? archiveNote,
+    String? leftOn,
+    String? archiveWhy,
     Object? assignedTo = _unset,
     String? idType,
     String? looks,
@@ -123,6 +125,9 @@ class _FakeSowApi extends SowApi {
   }) async {
     updates.add({
       'archiveReason': archiveReason,
+      'leftOn': leftOn,
+      'archiveWhy': archiveWhy,
+      'archiveNote': archiveNote,
       'id': id,
       'tagId': tagId,
       'breed': breed,
@@ -255,9 +260,12 @@ void main() {
     final c = SowController(sowApi: api, breedingApi: _FakeBreedingApi(const []));
     await c.load();
 
-    await c.archiveSow('1', reason: 'sold');
+    await c.archiveSow('1', reason: 'died', leftOn: '2026-11-03', why: 'sick', note: 'Found weak');
     expect(api.updates.last['archived'], isTrue);
-    expect(api.updates.last['archiveReason'], 'sold');
+    expect(api.updates.last['archiveReason'], 'died');
+    expect(api.updates.last['leftOn'], '2026-11-03');
+    expect(api.updates.last['archiveWhy'], 'sick');
+    expect(api.updates.last['archiveNote'], 'Found weak');
     expect(c.archivedSows.single.id, '1');
 
     await c.restoreSow('1');

@@ -106,6 +106,11 @@ export function getTodayString(): string {
   return toISODate(getManilaNow())
 }
 
+/** A timestamp's day in Philippine time, as `YYYY-MM-DD`. */
+export function manilaDateOf(iso: string): string {
+  return new Date(Date.parse(iso) + 8 * 3_600_000).toISOString().slice(0, 10)
+}
+
 /** Serialise a Date's local calendar day as `YYYY-MM-DD`. */
 export function toISODate(date: Date): string {
   const year = date.getFullYear()

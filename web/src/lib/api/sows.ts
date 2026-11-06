@@ -164,6 +164,10 @@ function createMockSowApi(): SowApi {
       if (input.archived !== undefined) {
         sow.archived = input.archived
         sow.archivedAt = input.archived ? new Date().toISOString() : null
+        sow.archiveReason = input.archived ? (input.archiveReason ?? null) : null
+        sow.archiveNote = input.archived ? input.archiveNote?.trim() || null : null
+        sow.leftOn = input.archived ? (input.leftOn ?? sow.archivedAt!.slice(0, 10)) : null
+        sow.archiveWhy = input.archived ? (input.archiveWhy ?? null) : null
       }
       if (input.assignedTo !== undefined) {
         // The mock has no concept of caretakers/farms, so it applies the

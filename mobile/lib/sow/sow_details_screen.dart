@@ -37,6 +37,11 @@ import 'widgets/identification_fields.dart';
 import 'widgets/sow_now_card.dart';
 import '../shared/widgets/highlight_frame.dart';
 import '../home/widgets/litter_fix_sheet.dart';
+import '../home/widgets/litter_end_sheet.dart';
+import '../breeding/sheets/pregnancy_lost_sheet.dart';
+import '../core/vaccination_timeline.dart' show SowStage, sowLifecycleOf, sowStageOf;
+import '../shared/widgets/pig_icons.dart';
+import '../sow_condition/vaccination/farrowing_day_plan.dart' show readVaxController;
 
 /// Sow Details — Figma `pages/SowDetails.tsx`. Sow Information + Reproductive
 /// History, with Edit / Archive / Restore / Delete (Owner-only).
@@ -160,6 +165,62 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
       if (!mounted) return;
       showSnack(context, describeError(error), isError: true);
     }
+  }
+
+  /// ⋮ "Pregnancy lost?" (pregnant): the same sheet as her gestation card's.
+  Future<void> _pregnancyLost(Breeding b) async {
+    await openPregnancyLostSheet(context, b);
+    if (mounted) _reload();
+  }
+
+  /// ⋮ "Record weaning" (nursing): her litter ends (weaned / all died / gone
+  /// early) — the same sheet as her After farrowing card's; Undo makes her
+  /// nursing again. Same as Web.
+  Future<void> _recordWeaning(Sow sow, Breeding b) async {
+    final picked = await openLitterEndSheet(context, breeding: b, sowTag: sow.tagId);
+    if (picked == null || !mounted) return;
+    final breedings = context.read<BreedingController>();
+    final vax = readVaxController<VaccinationController>(context);
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final message =
+        '${context.tRead('litterSavedFor', {'sow': sow.tagId})} '
+        '${context.tRead('litterHeatLine')}';
+    final undoLabel = context.tRead('undoAction');
+    final undone = context.tRead('weanUndone', {'sow': sow.tagId});
+    try {
+      await breedings.recordWeaning(
+        b.id,
+        picked.weanedOn,
+        reason: picked.reason,
+        weanedCount: picked.weanedCount,
+        why: picked.why,
+        note: picked.note,
+      );
+      await vax?.load(silent: true);
+    } catch (error) {
+      if (!mounted) return;
+      final text = describeError(error);
+      showSnack(context, text.isEmpty ? context.tRead('couldNotRecordWeaning') : text, isError: true);
+      return;
+    }
+    if (!mounted) return;
+    _reload();
+    showSnackIn(
+      overlay,
+      message,
+      actionLabel: undoLabel,
+      long: true,
+      onAction: () async {
+        try {
+          await breedings.clearWeaning(b.id);
+          await vax?.load(silent: true);
+          showSnackIn(overlay, undone);
+          if (mounted) _reload();
+        } catch (error) {
+          showSnackIn(overlay, describeError(error), tone: SnackTone.error);
+        }
+      },
+    );
   }
 
   /// [preset]: the reason already picked ('died' from a card's "Sow died?").
@@ -393,6 +454,11 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
 
           final history = snapshot.data ?? const <Breeding>[];
           final isOwner = context.watch<AuthController>().isOwner;
+          // ⋮ by stage: pregnant → "Pregnancy lost?"; nursing → "Record
+          // weaning" (waiting for her check: Not pregnant is on her Now card).
+          final today = todayString();
+          final stage = sowStageOf(history, today);
+          final current = sowLifecycleOf(history, today).breeding;
           // "Sell or cull her": Archive, once, as soon as she's shown.
           if (widget.openArchive && !_archiveAsked && isOwner && !sow.archived) {
             _archiveAsked = true;
@@ -421,6 +487,12 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
                     onArchive: () => _archive(sow),
                     onSowDied: () => _archive(sow, preset: 'died'),
                     onDelete: () => _delete(sow, history),
+                    onPregnancyLost: !sow.archived && current != null && stage == SowStage.gestation
+                        ? () => _pregnancyLost(current)
+                        : null,
+                    onRecordWeaning: !sow.archived && current != null && stage == SowStage.lactating
+                        ? () => _recordWeaning(sow, current)
+                        : null,
                   ),
                 ),
                 SliverList(
@@ -614,6 +686,8 @@ class _TopBar extends StatelessWidget {
     required this.onArchive,
     required this.onSowDied,
     required this.onDelete,
+    this.onPregnancyLost,
+    this.onRecordWeaning,
   });
 
   final Sow sow;
@@ -623,6 +697,12 @@ class _TopBar extends StatelessWidget {
   final VoidCallback onArchive;
   final VoidCallback onSowDied;
   final VoidCallback onDelete;
+
+  /// Pregnant: "Pregnancy lost?" (null = not shown).
+  final VoidCallback? onPregnancyLost;
+
+  /// Nursing: "Record weaning" (null = not shown).
+  final VoidCallback? onRecordWeaning;
 
   @override
   Widget build(BuildContext context) {
@@ -673,12 +753,17 @@ class _TopBar extends StatelessWidget {
                   tooltip: context.t('moreActions'),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                   onSelected: (value) => switch (value) {
+                    'lost' => onPregnancyLost?.call(),
+                    'wean' => onRecordWeaning?.call(),
                     'archive' => onArchive(),
                     'died' => onSowDied(),
                     'delete' => onDelete(),
                     _ => null,
                   },
                   itemBuilder: (_) => [
+                    if (onPregnancyLost != null) item('lost', Lucide.heartCrack, context.tRead('pregnancyLostButton')),
+                    if (onRecordWeaning != null)
+                      item('wean', pigGlyph(PigIconKind.sowWithPiglet), context.tRead('recordWeaningButton')),
                     if (!sow.archived) item('archive', Lucide.archive, context.tRead('archive')),
                     if (!sow.archived) item('died', Lucide.circleX, context.tRead('sowDiedLink')),
                     item('delete', Lucide.trash2, context.tRead('deleteSowMenuItem'), color: AppColors.red600),
@@ -746,9 +831,14 @@ class _ArchivedBanner extends StatelessWidget {
           Expanded(
             child: Text(
               context.t('thisSowIsArchived') +
-                  (sow.archivedAt != null ? ' · ${context.fmtDate(sow.archivedAt!.toIso8601String())}' : '') +
-                  (sow.archiveReason != null ? ' · ${context.t(archiveReasonKey(sow.archiveReason!))}' : '') +
-                  (sow.archiveReason == 'other' && (sow.archiveNote ?? '').isNotEmpty ? ': ${sow.archiveNote}' : ''),
+                  (sow.leftOn != null
+                      // "Died Nov 3, 2026 · Sick · Found weak in the morning"
+                      ? ' · ${archiveLine(context, sow, context.fmtDate, withNote: true)}'
+                      : (sow.archivedAt != null ? ' · ${context.fmtDate(sow.archivedAt!.toIso8601String())}' : '') +
+                          (sow.archiveReason != null ? ' · ${context.t(archiveReasonKey(sow.archiveReason!))}' : '') +
+                          (sow.archiveReason == 'other' && (sow.archiveNote ?? '').isNotEmpty
+                              ? ': ${sow.archiveNote}'
+                              : '')),
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.amber900),
             ),
           ),

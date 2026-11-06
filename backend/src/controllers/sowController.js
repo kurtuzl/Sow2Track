@@ -160,8 +160,18 @@ const archiveEffects = {
 
 /** Why a sow left the farm (sows.archive_reason). */
 const ARCHIVE_REASONS = ["sold", "culled", "died", "other"];
+/** What happened (sows.archive_why, optional) — the choices for each reason.
+ *  Same as the apps (archiveReason.ts / archive_reason.dart). */
+const ARCHIVE_WHYS = {
+  died: ["sick", "birth", "injured", "heat", "unknown", "other"],
+  culled: ["old", "small-litters", "not-pregnant", "legs", "sick", "other"],
+};
 
 const toISO = (value) => (value instanceof Date ? value.toISOString() : value ?? null);
+// A DATE column read with SELECT * comes back as local midnight: its own
+// year / month / day, as YYYY-MM-DD.
+const toDateOnly = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 const isUniqueViolation = (error) => error && error.code === "23505";
 const isForeignKeyViolation = (error) => error && error.code === "23503";
@@ -318,8 +328,13 @@ const serializeSow = (row) => ({
   // Why she left the farm (sold / culled / died / other) — null when not
   // archived, or archived before reasons were asked.
   archiveReason: row.archive_reason ?? null,
-  // Archived as "Other": why, in the farmer's words.
+  // Archived: a note in the farmer's words (required for "Other").
   archiveNote: row.archive_note ?? null,
+  // The day she died / was sold / culled / left (YYYY-MM-DD) — null when
+  // archived before it was asked (archivedAt is that day then).
+  leftOn: row.left_on instanceof Date ? toDateOnly(row.left_on) : row.left_on ?? null,
+  // What happened (died / culled), optional.
+  archiveWhy: row.archive_why ?? null,
   // Archived: what Restore brings back — her caretaker, the pregnancies
   // archiving ended ({ id, status }).
   restoreInfo: row.archive_snapshot
@@ -647,9 +662,10 @@ const updateSow = async (req, res) => {
       }
       values.push(reason);
       setClauses.push(`archive_reason = $${values.length}`);
-      // "Other": why she's leaving, typed (required for Other on the apps).
+      // A note in the farmer's words — any reason (required for Other on
+      // the apps).
       let note = null;
-      if (reason === "other" && typeof body.archiveNote === "string" && body.archiveNote.trim()) {
+      if (reason && typeof body.archiveNote === "string" && body.archiveNote.trim()) {
         note = body.archiveNote.trim();
         if (note.length > 120) {
           return res.status(400).json({ success: false, message: "Keep it to 120 letters or fewer." });
@@ -657,6 +673,42 @@ const updateSow = async (req, res) => {
       }
       values.push(note);
       setClauses.push(`archive_note = $${values.length}`);
+      // The day she died / was sold / culled / left — today when not sent
+      // (older apps). Never a future day, never before she was added.
+      let leftOn = null;
+      if (body.archived) {
+        const today = manilaToday();
+        leftOn = today;
+        if (body.leftOn != null) {
+          if (typeof body.leftOn !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(body.leftOn)) {
+            return res.status(400).json({ success: false, message: "Pick the day she left." });
+          }
+          if (body.leftOn > today) {
+            return res.status(400).json({ success: false, message: "The day she left can't be in the future." });
+          }
+          const added = current.created_at ? manilaToday(new Date(current.created_at)) : null;
+          if (added && body.leftOn < added) {
+            return res.status(400).json({ success: false, message: "The day she left can't be before she was added to the farm." });
+          }
+          leftOn = body.leftOn;
+        }
+      }
+      values.push(leftOn);
+      setClauses.push(`left_on = $${values.length}`);
+      // What happened (optional): one of that reason's choices.
+      let why = null;
+      if (reason && body.archiveWhy != null) {
+        if (!(ARCHIVE_WHYS[reason] ?? []).includes(body.archiveWhy)) {
+          return res.status(400).json({ success: false, message: "Choose what happened from the list." });
+        }
+        why = body.archiveWhy;
+        // "Other": what happened, typed.
+        if (why === "other" && !note) {
+          return res.status(400).json({ success: false, message: "Write what happened." });
+        }
+      }
+      values.push(why);
+      setClauses.push(`archive_why = $${values.length}`);
       // She left the farm: off her caretaker's list. Restored, she comes
       // back unassigned (the Owner assigns her again if wanted).
       if (body.archived) setClauses.push("assigned_to = NULL");

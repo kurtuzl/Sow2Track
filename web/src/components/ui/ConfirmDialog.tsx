@@ -33,6 +33,7 @@ export function ConfirmDialog({
   testId,
   confirmTestId,
   layer = 60,
+  wide = false,
 }: {
   icon: LucideIcon
   tone?: Tone
@@ -50,6 +51,8 @@ export function ConfirmDialog({
   confirmTestId?: string
   /** Stacking: 70 when it opens over another popup's own confirm. */
   layer?: 60 | 70
+  /** A longer form (e.g. Archive): wider, so it fits with less scrolling. */
+  wide?: boolean
 }) {
   const t = TONE[tone]
   return createPortal(
@@ -60,9 +63,10 @@ export function ConfirmDialog({
         role="dialog"
         aria-modal="true"
         data-testid={testId}
-        className="max-h-[90vh] w-full max-w-sm overflow-y-auto rounded-2xl bg-white p-6 text-left shadow-xl anim-pop"
+        className={`flex max-h-[90vh] w-full ${wide ? 'max-w-xl' : 'max-w-sm'} flex-col overflow-hidden rounded-2xl bg-white text-left shadow-xl anim-pop`}
       >
-        <div className="flex items-start gap-3">
+        {/* Only the middle scrolls: Cancel and the action stay in view. */}
+        <div className="flex min-h-0 items-start gap-3 overflow-y-auto px-6 pt-6">
           <div className={`flex size-10 flex-shrink-0 items-center justify-center rounded-full ${t.circle}`}>
             <Icon className={`size-5 ${t.icon}`} />
           </div>
@@ -72,7 +76,7 @@ export function ConfirmDialog({
             {children}
           </div>
         </div>
-        <div className="mt-5 flex gap-3">
+        <div className="flex flex-shrink-0 gap-3 px-6 pb-6 pt-5">
           <button
             type="button"
             onClick={onCancel}

@@ -576,15 +576,18 @@ class ArchivedSowCard extends StatelessWidget {
                   ),
                 ],
               ),
-              if (archivedAt != null) ...[
+              if (archivedAt != null || sow.leftOn != null) ...[
                 const SizedBox(height: 8),
+                // "Died Nov 3, 2026 · Sick" (older ones: "Archived Nov 7, 2026 · Died").
                 Text(
-                  context.t('archivedOn', {
-                        'date': context.fmtDate(archivedAt.toIso8601String()),
-                      }) +
-                      (sow.archiveReason != null
-                          ? ' · ${context.t(archiveReasonKey(sow.archiveReason!))}'
-                          : ''),
+                  sow.leftOn != null
+                      ? archiveLine(context, sow, context.fmtDate)
+                      : context.t('archivedOn', {
+                              'date': context.fmtDate(archivedAt!.toIso8601String()),
+                            }) +
+                          (sow.archiveReason != null
+                              ? ' · ${context.t(archiveReasonKey(sow.archiveReason!))}'
+                              : ''),
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.neutral400,

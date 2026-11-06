@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import {
   Archive,
   ArrowLeft,
+  HeartCrack,
   CheckCircle2,
   ChevronRight,
   ClipboardList,
@@ -23,7 +24,10 @@ import { FarrowingResultModal } from '../../components/gestation/FarrowingResult
 import { RemoveFarrowingModal } from '../../components/gestation/RemoveFarrowingModal'
 import { DeleteWithCodeModal } from '../../components/ui/DeleteWithCodeModal'
 import { GestationAssessmentsModal } from '../../components/sowCondition/GestationAssessmentsModal'
-import { breedingApi } from '../../lib/api/breedings'
+import { breedingApi, type LitterEndInput } from '../../lib/api/breedings'
+import { PregnancyLostModal } from '../../components/gestation/PregnancyLostModal'
+import { LitterEndWindow } from '../../components/gestation/LitterEndWindow'
+import { SowWithPigletIcon } from '../../components/icons/PigIcons'
 import { boarApi } from '../../lib/api/boars'
 import { sowApi, type SowDeleteImpact } from '../../lib/api/sows'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
@@ -46,8 +50,8 @@ import {
 import { useLanguage } from '../../hooks/useLanguage'
 import { useAuth } from '../../hooks/useAuth'
 import type { TranslationKey } from '../../lib/i18n/translations'
-import type { ArchiveReason, Boar, Breeding, Caretaker, HealthAssessment, Sow, VaccinationRecord } from '../../lib/types'
-import { ARCHIVE_REASON_KEY } from '../../lib/archiveReason'
+import type { ArchiveReason, Boar, Breeding, Caretaker, HealthAssessment, LostReason, Sow, VaccinationRecord } from '../../lib/types'
+import { ARCHIVE_REASON_KEY, archiveLine } from '../../lib/archiveReason'
 import { ArchiveSowDialog } from '../../components/sows/ArchiveSowDialog'
 import { compareChronology } from '../../lib/cycles'
 import { cycleStatusOf } from '../../lib/cycleStatus'
@@ -116,6 +120,10 @@ export function SowDetailsPage() {
   const [heatReminderHour, setHeatReminderHour] = useState<number | undefined>(undefined)
   const [busy, setBusy] = useState(false)
   const moreMenuRef = useRef<HTMLDivElement>(null)
+  // ⋮ "Pregnancy lost?" (pregnant) / "Record weaning" (nursing) — the same
+  // windows as her gestation card's.
+  const [losing, setLosing] = useState<Breeding | null>(null)
+  const [endingLitter, setEndingLitter] = useState<Breeding | null>(null)
 
   const loadData = useCallback(async (quiet = false) => {
     try {
@@ -368,6 +376,61 @@ export function SowDetailsPage() {
     } finally {
       setBusy(false)
     }
+  }
+
+  // ⋮ "Pregnancy lost?": same as her gestation card — Undo puts it back.
+  async function handleLost(input: { lostDate: string; reason: LostReason; note?: string }): Promise<boolean> {
+    if (!losing || !sow) return false
+    const lostId = losing.id
+    try {
+      await breedingApi.markLost(lostId, input)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotUpdateBreeding'))
+      return false
+    }
+    setLosing(null)
+    toast.success(t('pregnancyLostToast', { sow: sow.tagId }), {
+      duration: 10000,
+      action: {
+        label: t('undoAction'),
+        onClick: () =>
+          void breedingApi
+            .undoLost(lostId)
+            .then(() => toast.success(t('lostUndone', { sow: sow.tagId })))
+            .catch((error) => toast.error(error instanceof Error ? error.message : t('couldNotUpdateBreeding')))
+            .finally(() => void loadData(true)),
+      },
+    })
+    void loadData(true)
+    return true
+  }
+
+  // ⋮ "Record weaning": her litter ends (weaned / all died / gone early) —
+  // same as her After farrowing card; Undo makes her nursing again.
+  async function handleLitterEnd(input: LitterEndInput): Promise<boolean> {
+    if (!endingLitter || !sow) return false
+    const id = endingLitter.id
+    try {
+      await breedingApi.wean(id, input)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('couldNotRecordWeaning'))
+      return false
+    }
+    setEndingLitter(null)
+    toast.success(`${t('litterSavedFor', { sow: sow.tagId })} ${t('litterHeatLine')}`, {
+      duration: 10000,
+      action: {
+        label: t('undoAction'),
+        onClick: () =>
+          void breedingApi
+            .clearWean(id)
+            .then(() => toast.success(t('weanUndone', { sow: sow.tagId })))
+            .catch((error) => toast.error(error instanceof Error ? error.message : t('couldNotRecordWeaning')))
+            .finally(() => void loadData(true)),
+      },
+    })
+    void loadData(true)
+    return true
   }
 
   // Extra warnings when deleting her: pregnant / waiting for her check.
@@ -856,8 +919,40 @@ export function SowDetailsPage() {
               {showMoreMenu && (
                 <div
                   role="menu"
-                  className="absolute right-0 top-full z-10 mt-1 w-48 overflow-hidden rounded-2xl border border-neutral-200 bg-white py-1 shadow-lg"
+                  className="absolute right-0 top-full z-10 mt-1 w-56 overflow-hidden rounded-2xl border border-neutral-200 bg-white py-1 shadow-lg"
                 >
+                  {/* Pregnant: "Pregnancy lost?" — nursing: "Record weaning".
+                      Awaiting her check: Not pregnant is on her Now card. */}
+                  {!sow.archived && lifecycle.breeding && sowStageOf(breedings, today) === 'gestation' && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="pregnancy-lost-menu-item"
+                      onClick={() => {
+                        setShowMoreMenu(false)
+                        setLosing(lifecycle.breeding)
+                      }}
+                      className="flex w-full items-center gap-3 px-4 py-3 text-sm text-neutral-700 transition-colors hover:bg-neutral-50"
+                    >
+                      <HeartCrack className="size-4" />
+                      {t('pregnancyLostButton')}
+                    </button>
+                  )}
+                  {!sow.archived && lifecycle.breeding && sowStageOf(breedings, today) === 'lactating' && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="record-weaning-menu-item"
+                      onClick={() => {
+                        setShowMoreMenu(false)
+                        setEndingLitter(lifecycle.breeding)
+                      }}
+                      className="flex w-full items-center gap-3 px-4 py-3 text-sm text-neutral-700 transition-colors hover:bg-neutral-50"
+                    >
+                      <SowWithPigletIcon className="size-4" />
+                      {t('recordWeaningButton')}
+                    </button>
+                  )}
                   {!sow.archived && (
                     <button
                       type="button"
@@ -912,9 +1007,16 @@ export function SowDetailsPage() {
             <Archive className="size-4 flex-shrink-0 text-amber-600" />
             <p className="flex-1 text-sm font-medium text-amber-800">
               {t('thisSowIsArchived')}
-              {sow.archivedAt ? ` · ${formatDisplayDate(sow.archivedAt, language)}` : ''}
-              {sow.archiveReason ? ` · ${t(ARCHIVE_REASON_KEY[sow.archiveReason])}` : ''}
-              {sow.archiveReason === 'other' && sow.archiveNote ? `: ${sow.archiveNote}` : ''}
+              {sow.leftOn ? (
+                // "Died Nov 3, 2026 · Sick · Found weak in the morning"
+                ` · ${archiveLine(sow, t, (d) => formatDisplayDate(d, language), true)}`
+              ) : (
+                <>
+                  {sow.archivedAt ? ` · ${formatDisplayDate(sow.archivedAt, language)}` : ''}
+                  {sow.archiveReason ? ` · ${t(ARCHIVE_REASON_KEY[sow.archiveReason])}` : ''}
+                  {sow.archiveReason === 'other' && sow.archiveNote ? `: ${sow.archiveNote}` : ''}
+                </>
+              )}
             </p>
             <button
               type="button"
@@ -1089,6 +1191,16 @@ export function SowDetailsPage() {
         />
       )}
 
+      {losing && <PregnancyLostModal breeding={losing} onClose={() => setLosing(null)} onSave={handleLost} />}
+      {endingLitter && sow && (
+        <LitterEndWindow
+          breeding={endingLitter}
+          sowTag={sow.tagId}
+          busy={false}
+          onClose={() => setEndingLitter(null)}
+          onSave={handleLitterEnd}
+        />
+      )}
       {showArchiveConfirm && sow && (
         <ArchiveSowDialog
           sow={sow}

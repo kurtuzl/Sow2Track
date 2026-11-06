@@ -1,16 +1,23 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Archive } from 'lucide-react'
 import { toast } from 'sonner'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { breedingApi } from '../../lib/api/breedings'
 import { sowApi } from '../../lib/api/sows'
-import { getTodayString } from '../../lib/dates'
+import { getTodayString, manilaDateOf } from '../../lib/dates'
 import { daysBetweenDates } from '../../lib/gestation'
-import { ARCHIVE_REASONS, ARCHIVE_REASON_KEY } from '../../lib/archiveReason'
+import {
+  ARCHIVE_REASONS,
+  ARCHIVE_REASON_KEY,
+  ARCHIVE_WHEN_KEY,
+  ARCHIVE_WHYS,
+  ARCHIVE_WHY_KEY,
+} from '../../lib/archiveReason'
+import { DateField } from '../ui/DateField'
 import { REQUIRED_MARK } from '../../lib/formStyles'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
-import type { ArchiveReason, Breeding, LitterTakenTo, Sow } from '../../lib/types'
+import type { ArchiveReason, ArchiveWhy, Breeding, LitterTakenTo, Sow } from '../../lib/types'
 
 interface Props {
   sow: Sow
@@ -38,16 +45,29 @@ export function ArchiveSowDialog({ sow, breedings, reason: preset = null, onCanc
   const [archivePiglets, setArchivePiglets] = useState<LitterTakenTo | 'died' | null>(null)
   const nursing = breedings.find((b) => b.completed && b.farrowingDate && !b.weanedOn) ?? null
   const active = breedings.find((b) => !b.completed && b.pregnancyStatus !== 'unsuccessful') ?? null
+  // The day she died / was sold / culled / left: today unless earlier —
+  // never before she was added, nor (nursing) before she farrowed.
+  const [leftOn, setLeftOn] = useState(today)
+  const added = sow.createdAt ? manilaDateOf(sow.createdAt) : null
+  const earliest = [added, nursing?.farrowingDate ?? null].filter(Boolean).sort().pop() ?? undefined
+  const leftOnOk = Boolean(leftOn) && leftOn <= today && (!earliest || leftOn >= earliest)
+  // What happened (Died / Culled), optional.
+  const [archiveWhy, setArchiveWhy] = useState<ArchiveWhy | null>(null)
+  const whys = archiveReason ? (ARCHIVE_WHYS[archiveReason] ?? []) : []
+  // The note is required for "Other" — why she's leaving, or what happened.
+  const noteRequired = archiveReason === 'other' || archiveWhy === 'other'
+  const noteRef = useRef<HTMLInputElement>(null)
 
   async function handleArchive() {
-    if (!archiveReason) return
+    if (!archiveReason || !leftOnOk) return
     setBusy(true)
     try {
-      // Nursing: her litter ends first (today), with where the piglets went.
+      // Nursing: her litter ends first (the day she left), with where the
+      // piglets went.
       const litterEnded = Boolean(nursing && archivePiglets)
       if (nursing && archivePiglets) {
         await breedingApi.wean(nursing.id, {
-          weanedOn: today,
+          weanedOn: leftOn,
           reason: archivePiglets === 'died' ? 'died' : 'fostered',
           takenTo: archivePiglets === 'died' ? null : archivePiglets,
           why: archiveReason === 'died' ? 'sow-died' : null,
@@ -56,7 +76,9 @@ export function ArchiveSowDialog({ sow, breedings, reason: preset = null, onCanc
       await sowApi.update(sow.id, {
         archived: true,
         archiveReason,
-        ...(archiveReason === 'other' ? { archiveNote: archiveNote.trim() } : {}),
+        leftOn,
+        ...(archiveWhy && whys.includes(archiveWhy) ? { archiveWhy } : {}),
+        ...(archiveNote.trim() ? { archiveNote: archiveNote.trim() } : {}),
       })
       onArchived(async () => {
         const restored = await sowApi.update(sow.id, { archived: false })
@@ -87,10 +109,14 @@ export function ArchiveSowDialog({ sow, breedings, reason: preset = null, onCanc
       confirmTestId="archive-confirm"
       busy={busy}
       confirmDisabled={
-        !archiveReason || (archiveReason === 'other' && !archiveNote.trim()) || (Boolean(nursing) && !archivePiglets)
+        !archiveReason ||
+        !leftOnOk ||
+        (noteRequired && !archiveNote.trim()) ||
+        (Boolean(nursing) && !archivePiglets)
       }
       onCancel={onCancel}
       onConfirm={handleArchive}
+      wide
     >
       {/* Pregnant / waiting for her check: archiving ends it. */}
       {active && (
@@ -108,7 +134,7 @@ export function ArchiveSowDialog({ sow, breedings, reason: preset = null, onCanc
       )}
       {/* Why is she leaving? — kept in her history. */}
       <p className="mb-2 mt-4 text-sm font-semibold text-neutral-800">{t('archiveWhyTitle')}</p>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {ARCHIVE_REASONS.map((reason) => (
           <button
             key={reason}
@@ -117,6 +143,7 @@ export function ArchiveSowDialog({ sow, breedings, reason: preset = null, onCanc
             aria-pressed={archiveReason === reason}
             onClick={() => {
               setArchiveReason(reason)
+              setArchiveWhy(null)
               setArchivePiglets(reason === 'sold' || reason === 'culled' ? 'with-her' : null)
             }}
             className={`rounded-xl border px-3 py-2 text-sm font-medium transition-colors ${
@@ -129,22 +156,88 @@ export function ArchiveSowDialog({ sow, breedings, reason: preset = null, onCanc
           </button>
         ))}
       </div>
-      {/* Other: why she's leaving, in the farmer's words (required). */}
-      {archiveReason === 'other' && (
-        <div className="mt-3">
-          <label htmlFor="archive-note" className={`mb-1.5 block text-sm font-medium text-neutral-700 ${REQUIRED_MARK}`}>
-            {t('archiveOtherLabel')}
-          </label>
-          <textarea
-            id="archive-note"
-            data-testid="archive-note"
-            rows={2}
-            maxLength={120}
-            value={archiveNote}
-            onChange={(e) => setArchiveNote(e.target.value)}
-            placeholder={t('archiveOtherPlaceholder')}
-            className="w-full resize-y rounded-xl border border-neutral-300 px-3 py-2.5 text-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          />
+      {/* The day she died / was sold / culled / left, and a note — side by
+          side (stacked on a narrow screen). */}
+      {archiveReason && (
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="min-w-0" data-testid="archive-left-on">
+            <DateField
+              id="archive-left-on"
+              label={t(ARCHIVE_WHEN_KEY[archiveReason])}
+              required
+              value={leftOn}
+              onChange={setLeftOn}
+              minDate={earliest}
+              maxDate={today}
+            />
+            <p className="mt-1 text-xs text-neutral-500">{t('archiveWhenHint')}</p>
+          </div>
+          {/* A note — required for "Other" (why she's leaving / what happened). */}
+          <div className="min-w-0">
+            <label
+              htmlFor="archive-note"
+              className={`mb-1.5 block text-sm font-medium text-neutral-700 ${noteRequired ? REQUIRED_MARK : ''}`}
+            >
+              {t(
+                archiveReason === 'other'
+                  ? 'archiveOtherLabel'
+                  : archiveWhy === 'other'
+                    ? 'archiveWhyOtherLabel'
+                    : 'archiveNoteLabel',
+              )}
+              {!noteRequired && <span className="ml-1 font-normal text-neutral-400">({t('optional')})</span>}
+            </label>
+            <input
+              ref={noteRef}
+              id="archive-note"
+              data-testid="archive-note"
+              maxLength={120}
+              value={archiveNote}
+              onChange={(e) => setArchiveNote(e.target.value)}
+              placeholder={t(
+                archiveReason === 'other'
+                  ? 'archiveOtherPlaceholder'
+                  : archiveWhy === 'other'
+                    ? 'archiveWhyOtherPlaceholder'
+                    : archiveReason === 'sold'
+                      ? 'archiveNotePlaceholderSold'
+                      : 'archiveNotePlaceholder',
+              )}
+              className="w-full rounded-xl border border-neutral-300 px-3 py-2.5 text-sm focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+          </div>
+        </div>
+      )}
+      {/* Died / Culled: what happened (optional, one tap). */}
+      {whys.length > 0 && (
+        <div className="mt-4" data-testid="archive-why">
+          <p className="mb-2 text-sm font-semibold text-neutral-800">
+            {t(archiveReason === 'died' ? 'archiveWhyDiedTitle' : 'archiveWhyCulledTitle')}{' '}
+            <span className="font-normal text-neutral-400">({t('optional')})</span>
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {whys.map((why) => (
+              <button
+                key={why}
+                type="button"
+                data-testid={`archive-why-${why}`}
+                aria-pressed={archiveWhy === why}
+                onClick={() => {
+                  const next = archiveWhy === why ? null : why
+                  setArchiveWhy(next)
+                  // Other: type what happened (the note just above).
+                  if (next === 'other') requestAnimationFrame(() => noteRef.current?.focus())
+                }}
+                className={`rounded-full border px-3 py-1 text-sm transition-colors ${
+                  archiveWhy === why
+                    ? 'border-emerald-500 bg-emerald-50 font-semibold text-emerald-700'
+                    : 'border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50'
+                }`}
+              >
+                {t(ARCHIVE_WHY_KEY[why])}
+              </button>
+            ))}
+          </div>
         </div>
       )}
       {/* Nursing: what happened to her piglets — her litter ends too. */}

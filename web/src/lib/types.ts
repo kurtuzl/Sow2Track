@@ -87,8 +87,13 @@ export interface Sow {
   /** Why she left the farm — null when not archived, or archived before
    *  this was asked. */
   archiveReason?: ArchiveReason | null
-  /** Archived as "Other": why, in the farmer's words. */
+  /** Archived: a note in the farmer's words (required for "Other"). */
   archiveNote?: string | null
+  /** The day she died / was sold / culled / left (YYYY-MM-DD) — null when
+   *  archived before this was asked (then `archivedAt` is that day). */
+  leftOn?: string | null
+  /** What happened (Died / Culled only), optional. */
+  archiveWhy?: ArchiveWhy | null
   /** A `Caretaker.id` this sow is assigned to, or null/absent when unassigned.
    *  Mirrors `Task.assignedTo`. Only an active caretaker may hold this. */
   assignedTo?: string | null
@@ -110,6 +115,8 @@ export interface SowRegistrationInput {
 /** Partial sow edit — used by the Edit Sow modal and the Archive/Restore actions. */
 /** Why a sow left the farm (asked when she's archived). */
 export type ArchiveReason = 'sold' | 'culled' | 'died' | 'other'
+/** What happened, when she died or was culled (optional). */
+export type ArchiveWhy = 'sick' | 'birth' | 'injured' | 'heat' | 'unknown' | 'old' | 'small-litters' | 'not-pregnant' | 'legs' | 'other'
 
 export interface SowUpdateInput {
   tagId?: string
@@ -124,8 +131,12 @@ export interface SowUpdateInput {
   archived?: boolean
   /** With `archived: true` — why she's leaving. */
   archiveReason?: ArchiveReason
-  /** With archiveReason "other": why, typed (up to 120 letters). */
+  /** With `archived: true` — a note (up to 120 letters; required for "other"). */
   archiveNote?: string
+  /** With `archived: true` — the day she left (today when left out). */
+  leftOn?: string
+  /** With `archived: true` — what happened (Died / Culled), optional. */
+  archiveWhy?: ArchiveWhy
   /** Pass a `Caretaker.id` to assign, or `null` to unassign. */
   assignedTo?: string | null
 }

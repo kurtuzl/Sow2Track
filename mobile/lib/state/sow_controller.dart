@@ -216,13 +216,22 @@ class SowController extends ChangeNotifier {
     return sow;
   }
 
-  /// [reason]: why she's leaving (sold / culled / died / other).
-  Future<void> archiveSow(String id, {String? reason, String? note}) async {
+  /// [reason]: why she's leaving (sold / culled / died / other); [leftOn]:
+  /// the day she left; [why]: what happened (Died / Culled, optional).
+  Future<void> archiveSow(
+    String id, {
+    String? reason,
+    String? note,
+    String? leftOn,
+    String? why,
+  }) async {
     await sowApi.update(
       id,
       archived: true,
       archiveReason: reason,
       archiveNote: note,
+      leftOn: leftOn,
+      archiveWhy: why,
     );
     await load(silent: true);
   }

@@ -24,6 +24,7 @@ const {
   buildCaretakerNotification,
   shouldNotifyAssignment,
 } = require("../src/controllers/sowController");
+const { manilaToday } = require("../src/utils/gestation");
 
 const REQ = { farmId: "farm-1", user: { uid: "owner-1" } };
 
@@ -181,6 +182,8 @@ test("getSows — returns sows scoped to req.farmId, serialized to the API shape
       archivedAt: null,
       archiveReason: null,
       archiveNote: null,
+      leftOn: null,
+      archiveWhy: null,
       assignedTo: null,
       farmId: "farm-1",
       ownerId: "owner-1",
@@ -511,6 +514,58 @@ test("updateSow — archiving saves why she left; restoring clears it; a wrong r
     res = makeRes();
     await updateSow({ params: { id: "s1" }, ...REQ, body: { archived: true, archiveReason: "lost" } }, res);
     assert.equal(res.statusCode, 400);
+  } finally {
+    archiveEffects.endActivePregnancies = saved;
+  }
+});
+
+test("updateSow — archiving saves the day she left (today when not sent), what happened and a note; wrong ones are refused", async () => {
+  const saved = archiveEffects.endActivePregnancies;
+  archiveEffects.endActivePregnancies = async () => 0;
+  try {
+    let calls = queueResponses([
+      { rows: [SAMPLE_ROW] },
+      {
+        rows: [
+          { ...SAMPLE_ROW, archived: true, archive_reason: "died", left_on: new Date(2026, 1, 3), archive_why: "sick", archive_note: "Found weak" },
+        ],
+      },
+    ]);
+    let res = makeRes();
+    await updateSow(
+      {
+        params: { id: "s1" },
+        ...REQ,
+        body: { archived: true, archiveReason: "died", leftOn: "2026-02-03", archiveWhy: "sick", archiveNote: " Found weak " },
+      },
+      res,
+    );
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.sow.leftOn, "2026-02-03");
+    assert.equal(res.body.sow.archiveWhy, "sick");
+    assert.equal(res.body.sow.archiveNote, "Found weak");
+    assert.match(calls[1].sql, /left_on = \$\d+/);
+    assert.match(calls[1].sql, /archive_why = \$\d+/);
+    for (const v of ["2026-02-03", "sick", "Found weak"]) assert.ok(calls[1].params.includes(v), v);
+
+    // No day sent (an older app): today.
+    calls = queueResponses([{ rows: [SAMPLE_ROW] }, { rows: [{ ...SAMPLE_ROW, archived: true, archive_reason: "sold" }] }]);
+    await updateSow({ params: { id: "s1" }, ...REQ, body: { archived: true, archiveReason: "sold" } }, makeRes());
+    assert.ok(calls[1].params.includes(manilaToday()));
+
+    // Refused: a future day, a day before she was added, a choice not of that reason.
+    for (const body of [
+      { leftOn: "2999-01-01" },
+      { leftOn: "2025-12-31" },
+      { archiveWhy: "old" },
+      { archiveWhy: "nope" },
+      { archiveWhy: "other" },
+    ]) {
+      queueResponses([{ rows: [SAMPLE_ROW] }]);
+      res = makeRes();
+      await updateSow({ params: { id: "s1" }, ...REQ, body: { archived: true, archiveReason: "died", ...body } }, res);
+      assert.equal(res.statusCode, 400, JSON.stringify(body));
+    }
   } finally {
     archiveEffects.endActivePregnancies = saved;
   }

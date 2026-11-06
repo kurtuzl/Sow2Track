@@ -17,6 +17,7 @@ import { PregnancyCheckPanel } from './PregnancyCheckPanel'
 import { RebreedModal } from './RebreedModal'
 import { SowDiedLink } from './SowDiedLink'
 import { LOST_REASON_KEYS, confirmFromDate } from '../../lib/gestation'
+import { PenTag } from '../pens/PenControls'
 import {
   attemptChecks,
   checkStatusOf,
@@ -28,6 +29,9 @@ import {
 
 interface PendingBreedingCardProps {
   breeding: Breeding
+  /** The farm's pens (none: no pen on the card) and hers. */
+  pens?: string[]
+  sowPen?: string
   busy: boolean
   /** Non-archived registered boars for the inline Rebreed picker. */
   availableBoars: Boar[]
@@ -71,6 +75,8 @@ interface PendingBreedingCardProps {
 // pending pregnancy → Confirm / Unsuccessful; unsuccessful → inline Rebreed.
 export function PendingBreedingCard({
   breeding,
+  pens = [],
+  sowPen = '',
   busy,
   availableBoars,
   onConfirm,
@@ -182,6 +188,7 @@ export function PendingBreedingCard({
                 )}
                 {attempts > 1 && <> · {t('attemptNumber', { n: attempts })}</>}
               </p>
+              <PenTag pen={sowPen} farmHasPens={pens.length > 0} />
               {isUnsuccessful && (
                 <p data-testid="card-status-line" className="mt-1 flex items-center gap-1 text-xs font-semibold text-red-700">
                   <XCircle className="size-3.5 flex-shrink-0" />

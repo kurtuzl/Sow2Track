@@ -147,6 +147,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
         weanedCount: picked.weanedCount,
         why: picked.why,
         note: picked.note,
+        backPen: picked.backPen,
       );
       if (!mounted) return;
       setState(() {

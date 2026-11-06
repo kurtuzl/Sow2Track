@@ -252,6 +252,7 @@ class _TasksScreenState extends State<TasksScreen> {
         weanedCount: picked.weanedCount,
         why: picked.why,
         note: picked.note,
+        backPen: picked.backPen,
       );
       await plans?.load(silent: true);
       showSnackIn(

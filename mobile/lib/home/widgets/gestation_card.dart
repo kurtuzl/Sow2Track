@@ -1,3 +1,4 @@
+import '../../shared/widgets/pen_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -100,6 +101,8 @@ class GestationCard extends StatelessWidget {
                               color: AppColors.neutral500,
                             ),
                           ),
+                          // Where she is (farms that record pens). Same as Web.
+                          PenTag(pen: sowPenOf(context, breeding.sowId), farmHasPens: farmPensOf(context).isNotEmpty),
                         ],
                       ),
                     ),

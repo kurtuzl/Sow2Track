@@ -1,3 +1,5 @@
+import '../core/pens.dart';
+import '../shared/widgets/pen_controls.dart';
 import 'package:flutter/material.dart';
 import '../shared/widgets/rise_in.dart';
 import 'package:go_router/go_router.dart';
@@ -57,10 +59,18 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
   _Tab _tab = _Tab.sows;
   _StatusTab _statusTab = _StatusTab.all;
   String? _boarDetailId;
+  // Pens: a Pen filter per tab and "Group by pen" (remembered on this
+  // device). Same as Web.
+  String _sowPen = '';
+  String _boarPen = '';
+  bool _grouped = true;
 
   @override
   void initState() {
     super.initState();
+    loadGroupByPen().then((on) => mounted ? setState(() => _grouped = on) : null);
+    loadPenFilter('sows').then((v) => mounted ? setState(() => _sowPen = v) : null);
+    loadPenFilter('boars').then((v) => mounted ? setState(() => _boarPen = v) : null);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final sows = context.read<SowController>();
       if (!sows.initialised) sows.load();
@@ -108,6 +118,11 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
     ]);
   }
 
+  void _setGrouped(bool on) {
+    setState(() => _grouped = on);
+    saveGroupByPen(on);
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_boarDetailId != null) {
@@ -143,6 +158,13 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
                 onQuery: (v) => setState(() => _query = v),
                 statusTab: _statusTab,
                 onStatusTab: (t) => setState(() => _statusTab = t),
+                penFilter: _sowPen,
+                onPenFilter: (v) {
+                  setState(() => _sowPen = v);
+                  savePenFilter('sows', v);
+                },
+                grouped: _grouped,
+                onGrouped: _setGrouped,
               ))
             else
               RiseIn(key: const ValueKey('boars'), child: _BoarsSection(
@@ -151,6 +173,13 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
                 query: _query,
                 onQuery: (v) => setState(() => _query = v),
                 onOpenBoar: (id) => setState(() => _boarDetailId = id),
+                penFilter: _boarPen,
+                onPenFilter: (v) {
+                  setState(() => _boarPen = v);
+                  savePenFilter('boars', v);
+                },
+                grouped: _grouped,
+                onGrouped: _setGrouped,
               )),
           ],
         ),
@@ -333,6 +362,10 @@ class _SowsSection extends StatelessWidget {
     required this.onQuery,
     required this.statusTab,
     required this.onStatusTab,
+    required this.penFilter,
+    required this.onPenFilter,
+    required this.grouped,
+    required this.onGrouped,
   });
 
   final SowController controller;
@@ -341,6 +374,10 @@ class _SowsSection extends StatelessWidget {
   final ValueChanged<String> onQuery;
   final _StatusTab statusTab;
   final ValueChanged<_StatusTab> onStatusTab;
+  final String penFilter;
+  final ValueChanged<String> onPenFilter;
+  final bool grouped;
+  final ValueChanged<bool> onGrouped;
 
   @override
   Widget build(BuildContext context) {
@@ -379,11 +416,16 @@ class _SowsSection extends StatelessWidget {
         SowStageGroup.open => _StatusTab.open,
       };
     }
-    final active = c.filterActive(query);
+    // Only the picked pen's sows (farms that record pens).
+    final pens = farmPens(c.activeSows.map((s) => s.pen));
+    final active = [
+      for (final s in c.filterActive(query))
+        if (pens.isEmpty || inPen(s.pen, penFilter)) s,
+    ];
     final statusFiltered = statusTab == _StatusTab.all
         ? active
         : active.where((s) => groupOf(s) == statusTab).toList();
-    int countOf(_StatusTab g) => c.activeSows.where((s) => groupOf(s) == g).length;
+    int countOf(_StatusTab g) => active.where((s) => groupOf(s) == g).length;
     final archived = c.archivedSows;
     final isOwner = context.watch<AuthController>().isOwner;
     final careRecords =
@@ -452,6 +494,18 @@ class _SowsSection extends StatelessWidget {
                   ),
                 ),
               ),
+              if (pens.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    PenFilter(pens: [for (final s in c.activeSows) s.pen], value: penFilter, onChanged: onPenFilter),
+                    GroupByPenSwitch(on: grouped, onChanged: onGrouped),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -503,7 +557,12 @@ class _SowsSection extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final (i, sow) in statusFiltered.indexed)
+                      // Grouped by pen (pens A–Z, "No pen" last) — or one list.
+                      for (final g in grouped && pens.isNotEmpty
+                          ? groupByPen(statusFiltered, (s) => s.pen)
+                          : [(pen: '\u0000', items: statusFiltered)]) ...[
+                      if (g.pen != '\u0000') PenGroupHeader(pen: g.pen, count: g.items.length),
+                      for (final (i, sow) in g.items.indexed)
                         RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                         HighlightFrame(
                           markKey: JustDone.sow(sow.id),
@@ -525,6 +584,7 @@ class _SowsSection extends StatelessWidget {
                         ),
                         const SizedBox(height: 12),
                         ])),
+                      ],
                     ],
                   ),
                 ),
@@ -586,6 +646,10 @@ class _BoarsSection extends StatelessWidget {
     required this.query,
     required this.onQuery,
     required this.onOpenBoar,
+    required this.penFilter,
+    required this.onPenFilter,
+    required this.grouped,
+    required this.onGrouped,
   });
 
   final BoarController controller;
@@ -593,6 +657,10 @@ class _BoarsSection extends StatelessWidget {
   final String query;
   final ValueChanged<String> onQuery;
   final ValueChanged<String> onOpenBoar;
+  final String penFilter;
+  final ValueChanged<String> onPenFilter;
+  final bool grouped;
+  final ValueChanged<bool> onGrouped;
 
   @override
   Widget build(BuildContext context) {
@@ -614,7 +682,11 @@ class _BoarsSection extends StatelessWidget {
       );
     }
 
-    final active = c.filterActive(query);
+    final pens = farmPens(c.activeBoars.map((b) => b.pen));
+    final active = [
+      for (final b in c.filterActive(query))
+        if (pens.isEmpty || inPen(b.pen, penFilter)) b,
+    ];
     final archived = c.archivedBoars;
     final isOwner = context.watch<AuthController>().isOwner;
 
@@ -661,6 +733,18 @@ class _BoarsSection extends StatelessWidget {
                   ),
                 ),
               ),
+              if (pens.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    PenFilter(pens: [for (final b in c.activeBoars) b.pen], value: penFilter, onChanged: onPenFilter),
+                    GroupByPenSwitch(on: grouped, onChanged: onGrouped),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -686,14 +770,19 @@ class _BoarsSection extends StatelessWidget {
                   ),
                 )
               else
-                for (final (i, boar) in active.indexed)
-                  RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  HighlightFrame(
-                    markKey: JustDone.boar(boar.id),
-                    child: BoarListCard(boar: boar, onTap: () => onOpenBoar(boar.id)),
-                  ),
-                  const SizedBox(height: 12),
-                  ])),
+                for (final g in grouped && pens.isNotEmpty
+                    ? groupByPen(active, (b) => b.pen)
+                    : [(pen: '\u0000', items: active)]) ...[
+                  if (g.pen != '\u0000') PenGroupHeader(pen: g.pen, count: g.items.length),
+                  for (final (i, boar) in g.items.indexed)
+                    RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    HighlightFrame(
+                      markKey: JustDone.boar(boar.id),
+                      child: BoarListCard(boar: boar, onTap: () => onOpenBoar(boar.id)),
+                    ),
+                    const SizedBox(height: 12),
+                    ])),
+                ],
               if (isOwner && archived.isNotEmpty)
                 _ArchivedBoarsSection(
                   controller: c,

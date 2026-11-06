@@ -5,6 +5,8 @@ import '../../i18n/t.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import '../../shared/widgets/pig_icons.dart';
 import '../../shared/widgets/form_notes.dart';
+import '../../shared/widgets/pen_controls.dart';
+import '../../core/pens.dart' show penToSave;
 
 /// How the farm tells a sow / boar apart — same as Web and the server. The ID
 /// itself is `Sow.tagId` / `Boar.boarNumber`.
@@ -229,16 +231,34 @@ class IdentificationFields extends StatelessWidget {
         const SizedBox(height: 16),
         _label(context, context.t('penLabel'), optional: true),
         const SizedBox(height: 6),
-        TextFormField(
-          key: const Key('idPen'),
-          controller: pen,
-          enabled: enabled,
-          decoration: InputDecoration(
-            hintText: context.t('penPlaceholder'),
-            helperText: context.t('penHint'),
-            helperMaxLines: 2,
+        // Typed like one of the farm's pens: saved in its spelling. Same as Web.
+        Focus(
+          onFocusChange: (focused) {
+            if (focused || pen.text.trim().isEmpty) return;
+            final saved = penToSave(pen.text, farmPensOf(context));
+            if (saved != pen.text) pen.text = saved;
+          },
+          child: TextFormField(
+            key: const Key('idPen'),
+            controller: pen,
+            enabled: enabled,
+            decoration: InputDecoration(
+              hintText: context.t('penPlaceholder'),
+              helperText: context.t('penHint'),
+              helperMaxLines: 2,
+            ),
           ),
         ),
+        // The farm's pens to tap — so "pen2" and "Pen 2" stay one pen.
+        if (enabled)
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: pen,
+            builder: (context, value, _) => PenSuggestions(
+              typed: value.text,
+              pens: farmPensOf(context),
+              onPick: (p) => pen.text = p,
+            ),
+          ),
       ],
     );
   }

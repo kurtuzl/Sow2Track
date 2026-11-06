@@ -116,8 +116,9 @@ class VaccinationController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> complete(VaccinationRecord record) =>
-      _busy(record.id, () async => upsertLocal(await api.complete(record.id)));
+  /// [pen]: "Transfer to Farrowing Pen" — the pen she is in now (optional).
+  Future<void> complete(VaccinationRecord record, {String? pen}) =>
+      _busy(record.id, () async => upsertLocal(await api.complete(record.id, pen: pen)));
 
   /// "Record as done" on an ended cycle, on the day it was actually done.
   Future<void> recordDone(VaccinationRecord record, String completedDate) =>

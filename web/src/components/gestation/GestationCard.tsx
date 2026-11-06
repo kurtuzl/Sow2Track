@@ -8,6 +8,8 @@ import { penTransferStatus } from '../../lib/vaccinationTimeline'
 import { useLanguage } from '../../hooks/useLanguage'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { SowDiedLink } from './SowDiedLink'
+import { PenPickField, PenTag } from '../pens/PenControls'
+import { farrowingPenOf } from '../../lib/pens'
 import {
   cappedGestationDay,
   daysUntilFarrowing,
@@ -42,19 +44,28 @@ function PenTransferLine({
   onUndoMoved,
   busy,
   cleaningOpen = false,
+  pens = [],
+  sowPen = '',
 }: {
   record: VaccinationRecord
   sowLabel: string
   expectedFarrowingDate: string
-  onMarkMoved?: () => void
+  /** [pen]: the pen she is in now, when picked. */
+  onMarkMoved?: (pen?: string) => void
   onUndoMoved?: () => void
   busy: boolean
   /** Her pen cleaning isn't marked done yet — said when moving her (never blocks). */
   cleaningOpen?: boolean
+  /** The farm's pens (none: the pen isn't asked). */
+  pens?: string[]
+  /** Her pen now. */
+  sowPen?: string
 }) {
   const { t, language } = useLanguage()
   // Asked before saving — a stray click shouldn't mark her as moved.
   const [confirming, setConfirming] = useState(false)
+  // "Which pen is she in now?" — a farrowing pen if the farm has one.
+  const [movePen, setMovePen] = useState('')
   const s = penTransferStatus(record, expectedFarrowingDate, getTodayString())
   // Short dates ("Dec 16") — the card's due date has no year either.
   const shortDate = (iso: string) => formatDisplayDate(iso, language).replace(/,? \d{4}$/, '')
@@ -105,11 +116,11 @@ function PenTransferLine({
           type="button"
           data-testid="pen-transfer-mark-moved"
           data-ready={s.canMarkMoved ? 'yes' : 'no'}
-          onClick={() =>
-            s.canMarkMoved
-              ? setConfirming(true)
-              : toast.info(t('penMoveTooEarly', { date, before: s.daysBeforeFarrowing }))
-          }
+          onClick={() => {
+            if (!s.canMarkMoved) return void toast.info(t('penMoveTooEarly', { date, before: s.daysBeforeFarrowing }))
+            setMovePen(farrowingPenOf(pens))
+            setConfirming(true)
+          }}
           disabled={busy}
           className={`flex-shrink-0 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${s.canMarkMoved ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700' : 'border-neutral-200 bg-white text-neutral-400 hover:bg-neutral-50'}`}
         >
@@ -145,15 +156,28 @@ function PenTransferLine({
           confirmLabel={t('penTransferMarkMoved')}
           onCancel={() => setConfirming(false)}
           children={
-            cleaningOpen ? (
-              <p data-testid="pen-transfer-not-cleaned" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                {t('penMoveNotCleaned')}
-              </p>
-            ) : undefined
+            <>
+              {cleaningOpen && (
+                <p data-testid="pen-transfer-not-cleaned" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  {t('penMoveNotCleaned')}
+                </p>
+              )}
+              {pens.length > 0 && (
+                <PenPickField
+                  testId="pen-move-pick"
+                  label={t('penQNow')}
+                  hint={t('penNowHint')}
+                  pens={pens}
+                  current={sowPen}
+                  value={movePen}
+                  onChange={setMovePen}
+                />
+              )}
+            </>
           }
           onConfirm={() => {
             setConfirming(false)
-            onMarkMoved?.()
+            onMarkMoved?.(movePen.trim() || undefined)
           }}
         />
       )}
@@ -332,9 +356,14 @@ interface GestationCardProps {
   farrowingDayPlan?: VaccinationRecord[]
   /** This cycle's "Transfer to Farrowing Pen" plan — shown only when one exists. */
   penTransfer?: VaccinationRecord | null
-  onMarkMoved?: () => void
+  /** [pen]: "Which pen is she in now?", when picked. */
+  onMarkMoved?: (pen?: string) => void
   onUndoMoved?: () => void
   markingMoved?: boolean
+  /** The farm's pens (the move asks for one; her card shows hers). */
+  pens?: string[]
+  /** Her pen now. */
+  sowPen?: string
   /** This cycle's "Clean Farrowing Pen" plan (null: not planned). */
   penCleaning?: VaccinationRecord | null
   onMarkCleaned?: () => void
@@ -367,6 +396,8 @@ export function GestationCard({
   onMarkMoved,
   onUndoMoved,
   markingMoved = false,
+  pens = [],
+  sowPen = '',
   penCleaning = null,
   onMarkCleaned,
   onUndoCleaned,
@@ -407,6 +438,8 @@ export function GestationCard({
           <p data-testid="gestation-card-subtitle" className="truncate text-sm text-neutral-500">
             {breeding.breed || '—'} · {t('sowCardBredOn', { date: formatDisplayDate(breeding.breedingDate, language).replace(/,? \d{4}$/, '') })}
           </p>
+          {/* Where she is (farms that record pens). */}
+          <PenTag pen={sowPen} farmHasPens={pens.length > 0} />
         </div>
         <div className="flex flex-shrink-0 items-center gap-1">
           <button
@@ -497,6 +530,8 @@ export function GestationCard({
                 onMarkMoved={onMarkMoved}
                 onUndoMoved={onUndoMoved}
                 busy={markingMoved}
+                pens={pens}
+                sowPen={sowPen}
                 cleaningOpen={Boolean(penCleaning && !penCleaning.completed)}
               />
             )}

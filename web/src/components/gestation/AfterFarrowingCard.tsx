@@ -12,11 +12,15 @@ import { useLanguage } from '../../hooks/useLanguage'
 import { SowWithPigletIcon } from '../icons/PigIcons'
 import { Button } from '../ui/Button'
 import { SowDiedLink } from './SowDiedLink'
+import { PenTag } from '../pens/PenControls'
 
 interface Props {
   /** Her farrowed breeding (the litter she's nursing). */
   breeding: Breeding
   sowTag: string
+  /** The farm's pens (none: no pen on the card, not asked at weaning) and hers. */
+  pens?: string[]
+  sowPen?: string
   breed: string
   /** Her caretaker's name, or null (the Owner looks after her). */
   caretakerName: string | null
@@ -50,6 +54,8 @@ const TONE = {
 export function AfterFarrowingCard({
   breeding,
   sowTag,
+  pens = [],
+  sowPen = '',
   breed,
   caretakerName,
   records,
@@ -89,6 +95,7 @@ export function AfterFarrowingCard({
         <p className="truncate text-sm text-neutral-500">
           {breed || '—'} · {t('cardFarrowedOn', { date: short(farrowed) })}
         </p>
+        <PenTag pen={sowPen} farmHasPens={pens.length > 0} />
       </div>
 
       <div className="space-y-2">
@@ -200,6 +207,8 @@ export function AfterFarrowingCard({
         <LitterEndWindow
           breeding={breeding}
           sowTag={sowTag}
+          pens={pens}
+          sowPen={sowPen}
           busy={busy}
           onClose={() => setAsking(false)}
           onSave={onRecordWeaning}

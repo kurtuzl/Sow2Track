@@ -9,6 +9,7 @@ import { FieldError, FieldNote, StillNeeded } from '../ui/FormNotes'
 import { addDaysToDate } from '../../lib/vaccinationTimeline'
 import { REQUIRED_MARK } from '../../lib/formStyles'
 import { useFormCheck } from '../../hooks/useFormCheck'
+import { PenPickField } from '../pens/PenControls'
 
 // How a confirmed pregnancy is found to have failed (RRL 3.2.7 [51][52]; abortion [12]); "Other"
 // needs a short note.
@@ -23,17 +24,25 @@ const NOTE_MAX = 200
 export function PregnancyLostModal({
   breeding,
   onClose,
+  pens = [],
+  sowPen = '',
   onSave,
 }: {
   breeding: Breeding
+  /** The farm's pens, and hers now (moved to farrow: asks where she goes back). */
+  pens?: string[]
+  sowPen?: string
   onClose: () => void
-  onSave: (input: { lostDate: string; reason: LostReason; note?: string }) => Promise<boolean>
+  onSave: (input: { lostDate: string; reason: LostReason; note?: string; backPen?: string }) => Promise<boolean>
 }) {
   const { t, language } = useLanguage()
   const [lostDate, setLostDate] = useState(getTodayString())
   const [reason, setReason] = useState<LostReason | null>(null)
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
+  // Moved to a farrowing pen before it was lost: which pen she goes back to.
+  const askBack = pens.length > 0 && Boolean(breeding.penMovedTo)
+  const [backPen, setBackPen] = useState(breeding.penBeforeMove ?? '')
   // "Didn't farrow by her due date" — only from her due date.
   const beforeDue = Boolean(lostDate) && lostDate < breeding.expectedFarrowingDate
   const noteMissing = reason === 'other' && !note.trim()
@@ -55,7 +64,12 @@ export function PregnancyLostModal({
   async function save() {
     if (!check.passes(Object.values(problems)) || !reason) return
     setSaving(true)
-    const ok = await onSave({ lostDate, reason, ...(reason === 'other' ? { note: note.trim() } : {}) })
+    const ok = await onSave({
+      lostDate,
+      reason,
+      ...(reason === 'other' ? { note: note.trim() } : {}),
+      ...(askBack && backPen.trim() ? { backPen: backPen.trim() } : {}),
+    })
     if (!ok) setSaving(false)
   }
 
@@ -143,6 +157,17 @@ export function PregnancyLostModal({
             />
             <FieldError error={check.show(problems.note)} />
           </div>
+        )}
+        {askBack && (
+          <PenPickField
+            testId="lost-back-pen"
+            label={t('penQBack')}
+            hint={t('penBackHint')}
+            pens={pens}
+            current={sowPen}
+            value={backPen}
+            onChange={setBackPen}
+          />
         )}
         <ModalFooter>
           <StillNeeded

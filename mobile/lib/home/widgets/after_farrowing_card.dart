@@ -1,3 +1,4 @@
+import '../../shared/widgets/pen_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -144,6 +145,7 @@ class AfterFarrowingCard extends StatelessWidget {
           weanedCount: picked.weanedCount,
           why: picked.why,
           note: picked.note,
+          backPen: picked.backPen,
           onSaved: onSaved,
           keepFor: JustDone.duration,
         );
@@ -155,6 +157,7 @@ class AfterFarrowingCard extends StatelessWidget {
           weanedCount: picked.weanedCount,
           why: picked.why,
           note: picked.note,
+          backPen: picked.backPen,
           onSaved: onSaved,
           keepFor: JustDone.duration,
         );
@@ -246,6 +249,11 @@ class AfterFarrowingCard extends StatelessWidget {
                     fontSize: 14,
                     color: AppColors.neutral500,
                   ),
+                ),
+                // Where she is (farms that record pens). Same as Web.
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: PenTag(pen: sow.pen, farmHasPens: farmPensOf(context).isNotEmpty),
                 ),
                 const SizedBox(height: 10),
                 // One big number for what matters now: days to weaning.

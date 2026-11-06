@@ -10,6 +10,7 @@ import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/date_field.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import '../../shared/widgets/primary_button.dart';
+import '../../shared/widgets/pen_controls.dart';
 import 'litter_end_words.dart';
 
 /// Piglets are weaned from 3 weeks old (same as the server).
@@ -23,6 +24,8 @@ typedef LitterEndResult = ({
   int? weanedCount,
   String? why,
   String? note,
+  /// Out of the farrowing pen: the pen she goes back to (optional).
+  String? backPen,
 });
 
 /// "What happened to all her piglets?" — weaned (from 3 weeks old), all died
@@ -42,6 +45,9 @@ Future<LitterEndResult?> openLitterEndSheet(
   // Read, not watch: this runs in a tap handler, outside any build.
   String short(String iso) =>
       context.fmtDateRead(iso).replaceFirst(RegExp(r',? \d{4}$'), '');
+  // Moved to a farrowing pen this cycle: which pen she goes back to (not
+  // when fixing a saved record). Same as Web.
+  final pens = initial || breeding.penMovedTo == null ? const <String>[] : farmPensOf(context);
   return showAppBottomSheet<LitterEndResult>(
     context,
     title: context.tRead('litterEndTitle', {'sow': sowTag}),
@@ -49,6 +55,8 @@ Future<LitterEndResult?> openLitterEndSheet(
       breeding: breeding,
       initial: initial,
       startWeaned: startWeaned,
+      pens: pens,
+      sowPen: pens.isEmpty ? '' : sowPenOf(context, breeding.sowId),
       subtitle: context.tRead('litterWindowSub', {
         'date': short(farrowed),
         'alive': breeding.bornAlive ?? 0,
@@ -66,9 +74,16 @@ class _LitterEndForm extends StatefulWidget {
     required this.subtitle,
     this.initial = false,
     this.startWeaned = false,
+    this.pens = const [],
+    this.sowPen = '',
   });
 
   final Breeding breeding;
+
+  /// The farm's pens (empty: "which pen does she go back to?" isn't asked)
+  /// and hers now.
+  final List<String> pens;
+  final String sowPen;
 
   /// Fixing a saved record: start from what was saved.
   final bool initial;
@@ -96,6 +111,8 @@ class _LitterEndFormState extends State<_LitterEndForm> {
                 ? 'weaned'
                 : null);
   late String _date = _saved?.weanedOn ?? _today;
+  // Her pen before the farrowing pen, picked for her.
+  late String _backPen = widget.breeding.penBeforeMove ?? '';
   late final _count = TextEditingController(
     text: _saved?.weanedCount == null ? '' : '${_saved!.weanedCount}',
   );
@@ -354,6 +371,16 @@ class _LitterEndFormState extends State<_LitterEndForm> {
             '${context.t(_reason == 'weaned' ? 'litterSumWeaned' : 'litterSumEnded')} '
             '${context.t('litterHeatSoon')}',
           ),
+          if (widget.pens.isNotEmpty)
+            PenPickField(
+              key: const Key('litterBackPen'),
+              label: context.t('penQBack'),
+              hint: context.t('penBackHint'),
+              pens: widget.pens,
+              current: widget.sowPen,
+              initial: _backPen,
+              onChanged: (v) => _backPen = v,
+            ),
         ],
         const SizedBox(height: 16),
         PrimaryButton(
@@ -375,6 +402,7 @@ class _LitterEndFormState extends State<_LitterEndForm> {
                           _why == 'other'
                       ? _typed(_whyText)
                       : null,
+                  backPen: widget.pens.isNotEmpty && _backPen.trim().isNotEmpty ? _backPen.trim() : null,
                 )),
         ),
       ],

@@ -1,3 +1,4 @@
+import '../../shared/widgets/pen_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -117,6 +118,8 @@ class HealthCardHeader extends StatelessWidget {
                   Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: fg)),
                 ],
               ),
+              // Where she is (farms that record pens). Same as Web.
+              PenTag(pen: sowPenOf(context, sowId), farmHasPens: farmPensOf(context).isNotEmpty),
             ],
           ),
         ),

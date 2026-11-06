@@ -91,7 +91,7 @@ class _FakeBreedingApi extends BreedingApi {
   @override
   Future<List<Breeding>> list() async => breedings;
   @override
-  Future<Breeding> markLost(String id, {required String lostDate, required String reason, String? note}) async {
+  Future<Breeding> markLost(String id, {required String lostDate, required String reason, String? note, String? backPen}) async {
     lost = (id: id, lostDate: lostDate, reason: reason, note: note);
     return breedings.first;
   }

@@ -321,6 +321,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
             weanedCount: picked.weanedCount,
             why: picked.why,
             note: picked.note,
+            backPen: picked.backPen,
           );
         } else if (breedings != null) {
           await breedings.recordWeaning(
@@ -330,6 +331,7 @@ class _VaccinationTabState extends State<VaccinationTab> {
             weanedCount: picked.weanedCount,
             why: picked.why,
             note: picked.note,
+            backPen: picked.backPen,
           );
         }
         await vax.load(silent: true);

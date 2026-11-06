@@ -9,6 +9,7 @@ import { useLanguage } from '../../hooks/useLanguage'
 import { Modal, ModalFooter } from '../ui/Modal'
 import { DateField } from '../ui/DateField'
 import { Button } from '../ui/Button'
+import { PenPickField } from '../pens/PenControls'
 
 /** Piglets are weaned from 3 weeks old (same as the server). */
 const WEAN_MIN_DAYS = 21
@@ -32,6 +33,8 @@ export function LitterEndWindow({
   onSave,
   initial = false,
   startWeaned = false,
+  pens = [],
+  sowPen = '',
 }: {
   breeding: Breeding
   sowTag: string
@@ -42,6 +45,9 @@ export function LitterEndWindow({
   initial?: boolean
   /** Opened from her Weaning plan's Mark done: Weaned picked (from Day 21). */
   startWeaned?: boolean
+  /** The farm's pens, and hers now (moved to a farrowing pen: asks where she goes back). */
+  pens?: string[]
+  sowPen?: string
 }) {
   const { t, language } = useLanguage()
   const today = getTodayString()
@@ -66,6 +72,10 @@ export function LitterEndWindow({
     savedReason === 'died' || savedReason === 'gone' ? saved?.litterEndWhy ?? (savedText ? 'other' : null) : null,
   )
   const [whyText, setWhyText] = useState(savedText)
+  // Moved to a farrowing pen this cycle: which pen she goes back to — her
+  // pen before it picked for her (not when fixing a saved record).
+  const askBack = !initial && pens.length > 0 && Boolean(breeding.penMovedTo)
+  const [backPen, setBackPen] = useState(breeding.penBeforeMove ?? '')
 
   const minDate = reason === 'weaned' ? weanFrom : farrowed
   const pick = (next: Choice) => {
@@ -91,6 +101,7 @@ export function LitterEndWindow({
       weanedCount: reason === 'weaned' && countNumber != null && Number.isInteger(countNumber) ? countNumber : null,
       why: reason === 'died' || reason === 'gone' ? why : null,
       note: (reason === 'died' || reason === 'gone') && why === 'other' ? whyText.trim() || null : null,
+      ...(askBack && backPen.trim() ? { backPen: backPen.trim() } : {}),
     })
     if (ok) onClose()
   }
@@ -264,6 +275,18 @@ export function LitterEndWindow({
             {reason === 'weaned' ? t('litterSumWeaned') : t('litterSumEnded')}{' '}
             {t('litterHeatSoon')}
           </p>
+        )}
+
+        {reason && askBack && (
+          <PenPickField
+            testId="litter-back-pen"
+            label={t('penQBack')}
+            hint={t('penBackHint')}
+            pens={pens}
+            current={sowPen}
+            value={backPen}
+            onChange={setBackPen}
+          />
         )}
 
         <ModalFooter>

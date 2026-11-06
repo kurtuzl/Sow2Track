@@ -89,7 +89,7 @@ class _FakeVaxApi extends VaccinationRecordApi {
   Future<List<VaccinationRecord>> list() async => _records;
 
   @override
-  Future<VaccinationRecord> complete(String id) async {
+  Future<VaccinationRecord> complete(String id, {String? pen}) async {
     completed.add(id);
     final r = _records.firstWhere((r) => r.id == id);
     return VaccinationRecord.fromJson({

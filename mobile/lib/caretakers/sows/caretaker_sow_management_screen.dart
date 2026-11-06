@@ -1,3 +1,5 @@
+import '../../core/pens.dart';
+import '../../shared/widgets/pen_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -52,10 +54,16 @@ class _CaretakerSowManagementScreenState extends State<CaretakerSowManagementScr
   final _search = TextEditingController();
   String _query = '';
   _StatusTab _tab = _StatusTab.all;
+  // Pens: the Pen filter and "Group by pen" (remembered on this device),
+  // same as the Owner's list.
+  String _pen = '';
+  bool _grouped = true;
 
   @override
   void initState() {
     super.initState();
+    loadGroupByPen().then((on) => mounted ? setState(() => _grouped = on) : null);
+    loadPenFilter('farmSows').then((v) => mounted ? setState(() => _pen = v) : null);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final isActive =
           context.read<MyCaretakerController>().record?.status == CaretakerStatus.active;
@@ -121,6 +129,16 @@ class _CaretakerSowManagementScreenState extends State<CaretakerSowManagementScr
         tab: _tab,
         onTab: (t) => setState(() => _tab = t),
         onOpen: _openDetail,
+        penFilter: _pen,
+        onPenFilter: (v) {
+          setState(() => _pen = v);
+          savePenFilter('farmSows', v);
+        },
+        grouped: _grouped,
+        onGrouped: (on) {
+          setState(() => _grouped = on);
+          saveGroupByPen(on);
+        },
       ),
     );
   }
@@ -140,6 +158,10 @@ class _Body extends StatelessWidget {
     required this.tab,
     required this.onTab,
     required this.onOpen,
+    required this.penFilter,
+    required this.onPenFilter,
+    required this.grouped,
+    required this.onGrouped,
   });
 
   final TextEditingController search;
@@ -148,6 +170,10 @@ class _Body extends StatelessWidget {
   final _StatusTab tab;
   final ValueChanged<_StatusTab> onTab;
   final ValueChanged<String> onOpen;
+  final String penFilter;
+  final ValueChanged<String> onPenFilter;
+  final bool grouped;
+  final ValueChanged<bool> onGrouped;
 
   @override
   Widget build(BuildContext context) {
@@ -187,7 +213,9 @@ class _Body extends StatelessWidget {
       };
     }
     int countOf(_StatusTab g) => sows.where((s) => groupOf(s) == g).length;
-    final searched = sows.where((s) => _matches(s, query)).toList();
+    // Only the picked pen's sows (farms that record pens).
+    final pens = farmPens(sows.map((s) => s.pen));
+    final searched = sows.where((s) => _matches(s, query) && (pens.isEmpty || inPen(s.pen, penFilter))).toList();
     final filtered = tab == _StatusTab.all ? searched : searched.where((s) => groupOf(s) == tab).toList();
 
     final careRecords =
@@ -238,6 +266,18 @@ class _Body extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 _StatusTabSwitch(tab: tab, onTab: onTab, countOf: (g) => g == _StatusTab.all ? count : countOf(g)),
+                if (pens.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 16,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      PenFilter(pens: [for (final s in sows) s.pen], value: penFilter, onChanged: onPenFilter),
+                      GroupByPenSwitch(on: grouped, onChanged: onGrouped),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -272,9 +312,15 @@ class _Body extends StatelessWidget {
                     ),
                   )
                 else
-                  for (final sow in filtered) ...[
-                    buildCard(sow),
-                    if (sow != filtered.last) const SizedBox(height: 12),
+                  // Grouped by pen (pens A–Z, "No pen" last) — or one list.
+                  for (final g in grouped && pens.isNotEmpty
+                      ? groupByPen(filtered, (s) => s.pen)
+                      : [(pen: '\u0000', items: filtered)]) ...[
+                    if (g.pen != '\u0000') PenGroupHeader(pen: g.pen, count: g.items.length),
+                    for (final sow in g.items) ...[
+                      buildCard(sow),
+                      const SizedBox(height: 12),
+                    ],
                   ],
               ],
             ),

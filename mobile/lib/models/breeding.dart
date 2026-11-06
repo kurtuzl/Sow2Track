@@ -115,6 +115,11 @@ class Breeding {
     this.litterTakenSowTag,
     this.litterEndWhy,
     this.litterEndNote,
+    this.penMovedTo,
+    this.penMovedOn,
+    this.penBeforeMove,
+    this.penBackTo,
+    this.penBackOn,
     this.actualGestationDays,
     this.createdAt,
   });
@@ -183,6 +188,15 @@ class Breeding {
   /// What the farmer typed: the "Other" reason (all died) or what happened
   /// (gone early). Same as Web.
   final String? litterEndNote;
+
+  /// Her pen moves in this cycle (null = not moved): to the farrowing pen
+  /// ([penMovedTo], from [penBeforeMove]) and back ([penBackTo]). Dates
+  /// `yyyy-MM-dd`. Same as Web.
+  final String? penMovedTo;
+  final String? penMovedOn;
+  final String? penBeforeMove;
+  final String? penBackTo;
+  final String? penBackOn;
 
   /// Whole days from breedingDate to farrowingDate, computed by the backend.
   /// Null while not completed.
@@ -267,6 +281,11 @@ class Breeding {
         litterTakenSowTag: json['litterTakenSowTag'] as String?,
         litterEndWhy: json['litterEndWhy'] as String?,
         litterEndNote: json['litterEndNote'] as String?,
+        penMovedTo: json['penMovedTo'] as String?,
+        penMovedOn: json['penMovedOn'] as String?,
+        penBeforeMove: json['penBeforeMove'] as String?,
+        penBackTo: json['penBackTo'] as String?,
+        penBackOn: json['penBackOn'] as String?,
         actualGestationDays: (json['actualGestationDays'] as num?)?.toInt(),
         createdAt: json['createdAt'] is String
             ? DateTime.tryParse(json['createdAt'] as String)

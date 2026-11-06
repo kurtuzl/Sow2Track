@@ -14,6 +14,8 @@ import { sowListGroupOf, type SowListGroup } from '../../lib/vaccinationTimeline
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Sow, VaccinationRecord } from '../../lib/types'
 import { archiveLine } from '../../lib/archiveReason'
+import { GroupByPenSwitch, PenFilter, PenGroupHeading } from '../../components/pens/PenControls'
+import { farmPens, groupByPen, groupByPenOn, inPen, savePenFilter, savedPenFilter, setGroupByPenOn } from '../../lib/pens'
 import { sowCard, useFlash } from '../../hooks/useFlash'
 import { SowRegistrationForm } from './SowRegistrationForm'
 import { BoarRegistrationForm } from './BoarRegistrationForm'
@@ -156,6 +158,15 @@ export function SowManagementPage() {
 
   const q = searchQuery.trim().toLowerCase()
 
+  // Pens: a Pen filter for each tab and "Group by pen" (both remembered on
+  // this device) — only when some sow / boar has a pen.
+  const sowPens = useMemo(() => farmPens(activeSows.map((s) => s.pen)), [activeSows])
+  const boarPens = useMemo(() => farmPens(activeBoars.map((b) => b.pen)), [activeBoars])
+  const [sowPenFilter, setSowPenFilter] = useState(() => savedPenFilter('sows'))
+  const [boarPenFilter, setBoarPenFilter] = useState(() => savedPenFilter('boars'))
+  const [grouped, setGrouped] = useState(groupByPenOn)
+  const tabPens = activeTab === 'sows' ? sowPens : boarPens
+
   const matchesSow = useCallback(
     (sow: Sow) =>
       !q ||
@@ -163,6 +174,7 @@ export function SowManagementPage() {
       [sow.tagId, sow.looks ?? '', sow.pen ?? ''].some((v) => v.toLowerCase().includes(q)),
     [q],
   )
+  const inSowPen = useCallback((sow: Sow) => sowPens.length === 0 || inPen(sow.pen, sowPenFilter), [sowPens, sowPenFilter])
   const matchesBoar = useCallback(
     (boar: Boar) =>
       !q ||
@@ -171,8 +183,8 @@ export function SowManagementPage() {
   )
 
   const filteredSows = useMemo(
-    () => activeSows.filter(matchesSow),
-    [activeSows, matchesSow],
+    () => activeSows.filter((sow) => matchesSow(sow) && inSowPen(sow)),
+    [activeSows, matchesSow, inSowPen],
   )
   const filteredSowsInGestation = useMemo(
     () => filteredSows.filter((sow) => stageGroupOf(sow) === 'gestation'),
@@ -205,8 +217,8 @@ export function SowManagementPage() {
     [archivedSows, matchesSow],
   )
   const filteredBoars = useMemo(
-    () => activeBoars.filter(matchesBoar),
-    [activeBoars, matchesBoar],
+    () => activeBoars.filter((b) => matchesBoar(b) && (boarPens.length === 0 || inPen(b.pen, boarPenFilter))),
+    [activeBoars, matchesBoar, boarPens, boarPenFilter],
   )
   const filteredArchivedBoars = useMemo(
     () => archivedBoars.filter(matchesBoar),
@@ -288,6 +300,26 @@ export function SowManagementPage() {
             className="w-full rounded-xl border border-neutral-300 py-3 pl-12 pr-4 text-sm text-neutral-900 transition placeholder:text-neutral-400 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
         </div>
+        {tabPens.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <PenFilter
+              pens={activeTab === 'sows' ? activeSows.map((s) => s.pen) : activeBoars.map((b) => b.pen)}
+              value={activeTab === 'sows' ? sowPenFilter : boarPenFilter}
+              onChange={(v) => {
+                if (activeTab === 'sows') setSowPenFilter(v)
+                else setBoarPenFilter(v)
+                savePenFilter(activeTab, v)
+              }}
+            />
+            <GroupByPenSwitch
+              on={grouped}
+              onChange={(on) => {
+                setGrouped(on)
+                setGroupByPenOn(on)
+              }}
+            />
+          </div>
+        )}
       </div>
 
       {/* Content */}
@@ -371,20 +403,26 @@ export function SowManagementPage() {
                 </div>
 
                 {statusFilteredSows.length > 0 ? (
-                  <div className="anim-list grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-                    {statusFilteredSows.map((sow) => (
-                      <div key={sow.id} data-sow-id={sow.id} className="rounded-2xl">
-                        <SowCard
-                          sow={sow}
-                          breedings={breedings}
-                          careRecords={careRecords}
-                          onCareChanged={(updated) =>
-                            setCareRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
-                          }
-                        />
+                  // Grouped by pen (pens A–Z, "No pen" last) — or one grid.
+                  (grouped && sowPens.length > 0 ? groupByPen(statusFilteredSows, (s) => s.pen) : [{ pen: null, items: statusFilteredSows }]).map((g) => (
+                    <section key={g.pen ?? 'all'} className="space-y-2">
+                      {g.pen !== null && <PenGroupHeading pen={g.pen} count={g.items.length} />}
+                      <div className="anim-list grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                        {g.items.map((sow) => (
+                          <div key={sow.id} data-sow-id={sow.id} className="rounded-2xl">
+                            <SowCard
+                              sow={sow}
+                              breedings={breedings}
+                              careRecords={careRecords}
+                              onCareChanged={(updated) =>
+                                setCareRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+                              }
+                            />
+                          </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
+                    </section>
+                  ))
                 ) : (
                   <div className="py-12 text-center">
                     <p className="text-neutral-500">
@@ -477,13 +515,18 @@ export function SowManagementPage() {
               </div>
             ) : (
               <>
-                <div className="anim-list grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-                  {filteredBoars.map((boar) => (
-                    <div key={boar.id} data-boar-id={boar.id} className="rounded-2xl">
-                      <BoarCard boar={boar} breedings={breedings} />
+                {(grouped && boarPens.length > 0 ? groupByPen(filteredBoars, (b) => b.pen) : [{ pen: null, items: filteredBoars }]).map((g) => (
+                  <section key={g.pen ?? 'all'} className="space-y-2">
+                    {g.pen !== null && <PenGroupHeading pen={g.pen} count={g.items.length} />}
+                    <div className="anim-list grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                      {g.items.map((boar) => (
+                        <div key={boar.id} data-boar-id={boar.id} className="rounded-2xl">
+                          <BoarCard boar={boar} breedings={breedings} />
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
+                  </section>
+                ))}
                 {filteredBoars.length === 0 && (
                   <div className="py-12 text-center">
                     <p className="text-neutral-500">{t('noBoarsFoundSearch')}</p>

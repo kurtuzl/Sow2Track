@@ -38,6 +38,7 @@ class _WeanBreedingApi extends BreedingApi {
     String? takenSowId,
     String? why,
     String? note,
+    String? backPen,
   }) async {
     weaned.add((id, weanedOn, reason, weanedCount));
     return Breeding.fromJson({'id': id});
@@ -63,7 +64,7 @@ class _FakeVaxApi extends VaccinationRecordApi {
   final completed = <String>[];
 
   @override
-  Future<VaccinationRecord> complete(String id) async {
+  Future<VaccinationRecord> complete(String id, {String? pen}) async {
     completed.add(id);
     final r = records.firstWhere((x) => x.id == id);
     return VaccinationRecord.fromJson({

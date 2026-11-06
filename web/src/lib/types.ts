@@ -288,6 +288,13 @@ export interface Breeding {
   litterEndWhy?: LitterEndWhy | null
   /** What the farmer typed: the "Other" reason (all died) or what happened (gone early). */
   litterEndNote?: string | null
+  /** Her pen moves in this cycle (null = not moved): to the farrowing pen
+   *  (penMovedTo, from penBeforeMove) and back (penBackTo). Dates YYYY-MM-DD. */
+  penMovedTo?: string | null
+  penMovedOn?: string | null
+  penBeforeMove?: string | null
+  penBackTo?: string | null
+  penBackOn?: string | null
   /** Who confirmed the pregnancy / marked the breeding unsuccessful (null:
    *  not decided yet, or decided before this was recorded). */
   decidedBy?: { role: 'Owner' | 'Caretaker'; userId: string | null; name: string; at: string | null } | null

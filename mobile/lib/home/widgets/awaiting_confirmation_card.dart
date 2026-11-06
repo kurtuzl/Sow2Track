@@ -1,3 +1,4 @@
+import '../../shared/widgets/pen_controls.dart';
 import '../../pregnancy_check/heat_check_sheet.dart' show heatCheckErrorText;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -397,6 +398,8 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                               color: AppColors.neutral500,
                             ),
                           ),
+                          // Where she is (farms that record pens). Same as Web.
+                          PenTag(pen: sowPenOf(context, b.sowId), farmHasPens: farmPensOf(context).isNotEmpty),
                           if (_isUnsuccessful)
                             Padding(
                               padding: const EdgeInsets.only(top: 4),

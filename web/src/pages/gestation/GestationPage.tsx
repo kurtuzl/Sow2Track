@@ -52,6 +52,8 @@ import { calendarReturnState, type BackToCalendar } from '../../lib/backToCalend
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { ViewAllSowsButton } from '../../components/ui/ViewAllSowsButton'
 import { useLiveRefresh } from '../../hooks/useLiveRefresh'
+import { PenFilter } from '../../components/pens/PenControls'
+import { farmPens, inPen, savePenFilter, savedPenFilter } from '../../lib/pens'
 
 /** A Heat Check task the page was opened from. */
 type HeatTaskFocus = {
@@ -167,7 +169,7 @@ export function GestationPage() {
   // "Rebreed her": her card in Needs Rebreeding opens its Rebreed window.
   const [rebreedNow, setRebreedNow] = useState<string | null>(null)
 
-  async function handleLost(input: { lostDate: string; reason: LostReason; note?: string }): Promise<boolean> {
+  async function handleLost(input: { lostDate: string; reason: LostReason; note?: string; backPen?: string }): Promise<boolean> {
     if (!losing) return false
     try {
       const updated = await breedingApi.markLost(losing.id, input)
@@ -181,11 +183,16 @@ export function GestationPage() {
             setAskAfterLost(null)
             void runAction(lostId, () => breedingApi.undoLost(lostId), t('lostUndone', { sow: updated.sowNumber }), (b) =>
               showHer(b.sowId, 'gestation', 'flashMovedHere'),
-            ).then(() => loadVaccinationRecords())
+            ).then(() => {
+              loadVaccinationRecords()
+              void sowApi.list().then(setSows).catch(() => {})
+            })
           },
         },
       })
       setLosing(null)
+      // Moved back to her pen.
+      if (input.backPen) void sowApi.list().then(setSows).catch(() => {})
       setAskAfterLost({
         breedingId: updated.id,
         sowId: updated.sowId,
@@ -231,12 +238,14 @@ export function GestationPage() {
     }
   }
 
-  async function handleMarkMoved(record: VaccinationRecord, doneToast: TranslationKey = 'penTransferMovedToast') {
+  async function handleMarkMoved(record: VaccinationRecord, doneToast: TranslationKey = 'penTransferMovedToast', pen?: string) {
     setMarkingMovedId(record.id)
     try {
-      const updated = await vaccinationRecordApi.complete(record.id)
+      const updated = await vaccinationRecordApi.complete(record.id, pen ? { pen } : undefined)
       setVaccinationRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
       toast.success(t(doneToast))
+      // She's in her new pen now.
+      if (pen) void sowApi.list().then(setSows).catch(() => {})
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotSaveRecordGeneric'))
     } finally {
@@ -251,6 +260,8 @@ export function GestationPage() {
       const updated = await vaccinationRecordApi.undo(record.id)
       setVaccinationRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
       toast.success(t(undoneToast))
+      // Her pen as before the move.
+      void sowApi.list().then(setSows).catch(() => {})
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t('couldNotSaveRecordGeneric'))
     } finally {
@@ -422,12 +433,21 @@ export function GestationPage() {
       />
     )
   }
+  // Pens: the farm's pens (none: no Pen filter, no pen on the cards) and the
+  // Pen filter — only that pen's sows, still most urgent first. From a
+  // Calendar card she's always shown.
+  const pens = useMemo(() => farmPens(sows.filter((s) => !s.archived).map((s) => s.pen)), [sows])
+  const [penFilter, setPenFilter] = useState(() => savedPenFilter('gestation'))
+  const sowPenOf = (sowId: string) => sows.find((s) => s.id === sowId)?.pen ?? ''
+  const penShown = (sowId: string) =>
+    Boolean(calFocus) || pens.length === 0 || inPen(sows.find((s) => s.id === sowId)?.pen, penFilter)
   // An archived sow (died, sold) isn't worked on: her breedings stay out
   // of both lists (archiving ends a pregnancy she was in).
   const activeBreedings = useMemo(() => {
     const archived = new Set(sows.filter((s) => s.archived).map((s) => s.id))
-    return breedings.filter((b) => !b.completed && !archived.has(b.sowId))
-  }, [breedings, sows])
+    return breedings.filter((b) => !b.completed && !archived.has(b.sowId) && penShown(b.sowId))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [breedings, sows, penFilter, calFocus])
   // Soonest first: the sow whose pregnancy check comes first (earliest
   // breeding) on top.
   const pending = useMemo(
@@ -454,7 +474,7 @@ export function GestationPage() {
     const today = getTodayString()
     const out: { breeding: Breeding; sow: Sow }[] = []
     for (const sow of sows) {
-      if (sow.archived) continue
+      if (sow.archived || !penShown(sow.id)) continue
       const life = sowLifecycleOf(
         breedings.filter((b) => b.sowId === sow.id),
         today,
@@ -464,7 +484,8 @@ export function GestationPage() {
         out.push({ breeding: life.breeding, sow })
     }
     return out.sort((a, b) => a.breeding.farrowingDate!.localeCompare(b.breeding.farrowingDate!))
-  }, [sows, breedings])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sows, breedings, penFilter, calFocus])
 
   // From a Calendar card: the list she's in (none — she's left them all).
   const calFocusView: GestationView | null = !calFocus
@@ -531,6 +552,8 @@ export function GestationPage() {
     }
     // Her Weaning plan is done; her litter's leftovers have ended.
     loadVaccinationRecords()
+    // Back in her pen (when one was picked).
+    if (input.backPen) void sowApi.list().then(setSows).catch(() => {})
     // Her card says "✓ Weaned" for a moment (still disabled), then fades out
     // of After Farrowing — she's Open now.
     flash(sowCard(breeding.sowId), t('flashWeaned'))
@@ -564,6 +587,8 @@ export function GestationPage() {
               toast.success(t('weanUndone', { sow: tag }))
               showHer(back.sowId, 'after', 'flashMovedHere')
               loadVaccinationRecords()
+              // Her pen as before her litter ended.
+              void sowApi.list().then(setSows).catch(() => {})
             })
             .catch((error) => toast.error(error instanceof Error ? error.message : t('couldNotUpdateBreeding')))
             .finally(() => setBusyId(null))
@@ -994,6 +1019,7 @@ export function GestationPage() {
             {/* One switch, same as Health and Sows & Boars: a coloured dot
                 and a count for each list. */}
             {!focused && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
             <div
               role="tablist"
               data-testid="gestation-view-tabs"
@@ -1026,6 +1052,15 @@ export function GestationPage() {
                 )
               })}
             </div>
+            <PenFilter
+              pens={sows.filter((s) => !s.archived).map((s) => s.pen)}
+              value={penFilter}
+              onChange={(v) => {
+                setPenFilter(v)
+                savePenFilter('gestation', v)
+              }}
+            />
+            </div>
             )}
 
             {shownView === 'after' ? (
@@ -1043,6 +1078,8 @@ export function GestationPage() {
                         key={breeding.id}
                         breeding={breeding}
                         sowTag={sow.tagId}
+                        pens={pens}
+                        sowPen={sow.pen ?? ''}
                         breed={sow.breed}
                         // Who farrowed her: the caretaker who recorded it (any may, once
                         // she was close), else the one picked; you otherwise.
@@ -1087,6 +1124,8 @@ export function GestationPage() {
                           <PendingBreedingCard
                             caretakerName={null}
                             key={breeding.id}
+                            pens={pens}
+                            sowPen={sowPenOf(breeding.sowId)}
                             openRebreed={rebreedNow === breeding.id}
                             onRebreedOpened={() => setRebreedNow(null)}
                             breeding={breeding}
@@ -1203,14 +1242,16 @@ export function GestationPage() {
                       <GestationCard
                         key={breeding.id}
                         breeding={breeding}
+                        pens={pens}
+                        sowPen={sowPenOf(breeding.sowId)}
                         onEdit={() => setEditing(breeding)}
                         onDelete={() => startDelete(breeding.id)}
                         onFarrowed={() => setFarrowingFor(breeding)}
                         farrowingDayPlan={farrowingDayPlanOf(vaccinationRecords, breeding.id)}
                         penTransfer={penTransferOf(vaccinationRecords, breeding.id)}
-                        onMarkMoved={() => {
+                        onMarkMoved={(newPen) => {
                           const pen = penTransferOf(vaccinationRecords, breeding.id)
-                          if (pen) void handleMarkMoved(pen)
+                          if (pen) void handleMarkMoved(pen, 'penTransferMovedToast', newPen)
                         }}
                         onUndoMoved={() => {
                           const pen = penTransferOf(vaccinationRecords, breeding.id)
@@ -1279,7 +1320,15 @@ export function GestationPage() {
         />
       )}
 
-      {losing && <PregnancyLostModal breeding={losing} onClose={() => setLosing(null)} onSave={handleLost} />}
+      {losing && (
+        <PregnancyLostModal
+          breeding={losing}
+          pens={pens}
+          sowPen={sowPenOf(losing.sowId)}
+          onClose={() => setLosing(null)}
+          onSave={handleLost}
+        />
+      )}
       {askAfterLost && (
         <RebreedAskDialog
           sowTag={askAfterLost.sowTag}

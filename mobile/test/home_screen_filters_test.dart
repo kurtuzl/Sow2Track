@@ -47,6 +47,7 @@ class _BreedingApi extends BreedingApi {
     String? takenSowId,
     String? why,
     String? note,
+    String? backPen,
   }) async {
     weaned.add((id, weanedOn, reason));
     return items.firstWhere((b) => b.id == id);

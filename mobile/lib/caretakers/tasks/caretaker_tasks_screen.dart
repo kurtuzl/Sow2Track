@@ -381,6 +381,7 @@ class _CaretakerTasksScreenState extends State<CaretakerTasksScreen> {
         weanedCount: picked.weanedCount,
         why: picked.why,
         note: picked.note,
+        backPen: picked.backPen,
       );
       await tasks.load(silent: true);
       showSnackIn(

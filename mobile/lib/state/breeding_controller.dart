@@ -254,6 +254,7 @@ class BreedingController extends ChangeNotifier {
     String? takenSowId,
     String? why,
     String? note,
+    String? backPen,
     VoidCallback? onSaved,
     Duration? keepFor,
   }) => _mutate(() async {
@@ -266,14 +267,20 @@ class BreedingController extends ChangeNotifier {
       takenSowId: takenSowId,
       why: why,
       note: note,
+      backPen: backPen,
     );
+    // Back in her pen: the sows show it.
+    if (backPen != null) await onFarrowingSynced?.call();
     onSaved?.call();
     if (keepFor != null) await Future<void>.delayed(keepFor);
   });
 
   /// Remove her litter's end (a mistake): nursing again, Weaning plan back.
-  Future<void> clearWeaning(String id) =>
-      _mutate(() async => breedingApi.clearWean(id));
+  Future<void> clearWeaning(String id) => _mutate(() async {
+    await breedingApi.clearWean(id);
+    // Her pen as before her litter ended.
+    await onFarrowingSynced?.call();
+  });
 
   Future<void> confirmPregnancy(String id) =>
       _mutate(() async => breedingApi.confirmPregnancy(id));
@@ -289,22 +296,28 @@ class BreedingController extends ChangeNotifier {
       _mutate(() async => breedingApi.undoConfirm(id));
 
   /// Undo "Pregnancy lost" (pregnant again, plans back).
-  Future<void> undoLost(String id) =>
-      _mutate(() async => breedingApi.undoLost(id));
+  Future<void> undoLost(String id) => _mutate(() async {
+    await breedingApi.undoLost(id);
+    await onFarrowingSynced?.call();
+  });
 
   Future<void> markLost(
     String id, {
     required String lostDate,
     required String reason,
     String? note,
-  }) => _mutate(
-    () async => breedingApi.markLost(
+    String? backPen,
+  }) => _mutate(() async {
+    await breedingApi.markLost(
       id,
       lostDate: lostDate,
       reason: reason,
       note: note,
-    ),
-  );
+      backPen: backPen,
+    );
+    // Moved back to her pen: the sows show it.
+    if (backPen != null) await onFarrowingSynced?.call();
+  });
 
   Future<void> rebreed(
     String id, {

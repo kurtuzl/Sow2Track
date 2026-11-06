@@ -1,3 +1,5 @@
+import '../../shared/widgets/pen_controls.dart';
+import '../../core/pens.dart';
 import 'package:flutter/material.dart';
 import '../../shared/widgets/rise_in.dart';
 import 'package:provider/provider.dart';
@@ -67,6 +69,16 @@ class _GestationListsState extends State<GestationLists> {
   /// Sows in Gestation: 'all' / 'owner' (you farrow her) / a caretaker's id.
   String _farrowFilter = 'all';
 
+  /// The Pen filter (farms that record pens), remembered on this device —
+  /// only that pen's sows, still most urgent first. Same as Web.
+  String _pen = '';
+
+  @override
+  void initState() {
+    super.initState();
+    loadPenFilter('gestation').then((v) => mounted ? setState(() => _pen = v) : null);
+  }
+
   GestationView get _view => widget.view ?? _ownView;
   DueFilter get _due => widget.dueFilter ?? _ownDue;
 
@@ -83,7 +95,11 @@ class _GestationListsState extends State<GestationLists> {
   @override
   Widget build(BuildContext context) {
     final focus = widget.focusSowId;
-    bool hers(String sowId) => focus == null || sowId == focus;
+    final sowsAll = context.watch<BreedingController>().sows.where((s) => !s.archived).toList();
+    final pens = farmPens(sowsAll.map((s) => s.pen));
+    String penOf(String sowId) => sowsAll.where((s) => s.id == sowId).firstOrNull?.pen ?? '';
+    bool hers(String sowId) =>
+        focus == null ? (pens.isEmpty || inPen(penOf(sowId), _pen)) : sowId == focus;
     final needsRebreeding = widget.pending
         .where((b) => b.pregnancyStatus == Breeding.statusUnsuccessful && hers(b.sowId))
         .toList();
@@ -96,7 +112,7 @@ class _GestationListsState extends State<GestationLists> {
       for (final b in widget.confirmed)
         if (focus != null
             ? b.sowId == focus
-            : switch (_farrowFilter) {
+            : hers(b.sowId) && switch (_farrowFilter) {
                   'all' => true,
                   'owner' => b.farrowingCaretakerId == null,
                   final id => b.farrowingCaretakerId == id,
@@ -133,10 +149,10 @@ class _GestationListsState extends State<GestationLists> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final (view, labelKey, count, dot) in [
-                  (GestationView.gestation, 'inGestation', widget.confirmed.length, AppColors.emerald500),
+                  (GestationView.gestation, 'inGestation', widget.confirmed.where((b) => hers(b.sowId)).length, AppColors.emerald500),
                   (GestationView.awaiting, 'awaitingCheckGroup', awaitingCheck.length, AppColors.amber500),
                   (GestationView.rebreed, 'needsRebreedingGroup', needsRebreeding.length, AppColors.red500),
-                  (GestationView.after, 'afterFarrowingPhase', c.afterFarrowing.length, AppColors.pink500),
+                  (GestationView.after, 'afterFarrowingPhase', afterFarrowing.length, AppColors.pink500),
                 ])
                   Expanded(
                     child: GestationViewTab(
@@ -153,6 +169,20 @@ class _GestationListsState extends State<GestationLists> {
           ),
         ),
         const SizedBox(height: 16),
+        if (pens.isNotEmpty) ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: PenFilter(
+              pens: [for (final s in sowsAll) s.pen],
+              value: _pen,
+              onChanged: (v) {
+                setState(() => _pen = v);
+                savePenFilter('gestation', v);
+              },
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
         ],
         // After Farrowing: until her litter is weaned — then she's Open.
         // Switching tabs: the new tab's content rises in (core/motion.dart).

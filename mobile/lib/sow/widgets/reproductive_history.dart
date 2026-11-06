@@ -424,6 +424,26 @@ class _CycleBlock extends StatelessWidget {
             const SizedBox(height: 12),
             _Attempts(attempts: b.breedingAttempts, boarLabel: boarLabel),
           ],
+          // Her pen moves this cycle: to the farrowing pen and back. Same as Web.
+          if (b.penMovedTo != null || b.penBackTo != null) ...[
+            const SizedBox(height: 10),
+            Column(
+              key: Key('cyclePenMoves-${b.id}'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (b.penMovedTo != null)
+                  Text(
+                    '🏠 ${context.t('penMovedTo', {'pen': b.penMovedTo!, 'date': b.penMovedOn == null ? '—' : context.fmtDate(b.penMovedOn!)})}',
+                    style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
+                  ),
+                if (b.penBackTo != null)
+                  Text(
+                    '↩ ${context.t('penBackTo', {'pen': b.penBackTo!, 'date': b.penBackOn == null ? '—' : context.fmtDate(b.penBackOn!)})}',
+                    style: const TextStyle(fontSize: 12, color: AppColors.neutral600),
+                  ),
+              ],
+            ),
+          ],
           if (b.decidedBy != null && b.pregnancyStatus != Breeding.statusPending) ...[
             const SizedBox(height: 10),
             Text(

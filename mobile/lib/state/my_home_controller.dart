@@ -285,6 +285,7 @@ class MyHomeController extends ChangeNotifier {
     String? takenSowId,
     String? why,
     String? note,
+    String? backPen,
     VoidCallback? onSaved,
     Duration? keepFor,
   }) async {
@@ -297,6 +298,7 @@ class MyHomeController extends ChangeNotifier {
       takenSowId: takenSowId,
       why: why,
       note: note,
+      backPen: backPen,
     );
     // Her card says "✓ Weaned" for a moment before she leaves the list.
     onSaved?.call();

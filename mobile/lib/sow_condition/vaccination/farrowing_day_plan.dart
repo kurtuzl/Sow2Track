@@ -13,6 +13,8 @@ import '../../models/vaccination_record.dart';
 import '../../shared/widgets/card_info_row.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import '../../shared/widgets/confirm_dialog.dart';
+import '../../core/pens.dart' show farrowingPenOf;
+import '../../shared/widgets/pen_controls.dart';
 import '../../shared/widgets/snack.dart';
 import '../../state/vaccination_controller.dart';
 import 'vax_record_card.dart';
@@ -264,6 +266,10 @@ class PenTransferLine extends StatelessWidget {
     // Her pen cleaning not marked yet: said, never blocks.
     final cleaning = penCleaningOf(controller.records, breeding.id);
     final notCleaned = cleaning != null && !cleaning.completed;
+    // "Which pen is she in now?" (farms that record pens) — a farrowing pen
+    // picked first, if the farm has one. Same as Web.
+    final pens = farmPensOf(context);
+    var movePen = farrowingPenOf(pens);
     // Asked before saving — a stray tap shouldn't mark her as moved.
     final ok = await showConfirmDialog(
       context,
@@ -279,10 +285,22 @@ class PenTransferLine extends StatelessWidget {
           (notCleaned ? '\n\n${context.tRead('penMoveNotCleaned')}' : ''),
       confirmLabel: context.tRead('penTransferMarkMoved'),
       confirmColor: AppColors.emerald600,
+      extra: pens.isEmpty
+          ? null
+          : PenPickField(
+              label: context.tRead('penQNow'),
+              hint: context.tRead('penNowHint'),
+              pens: pens,
+              current: sowPenOf(context, breeding.sowId),
+              initial: movePen,
+              onChanged: (v) => movePen = v,
+            ),
     );
     if (!ok || !context.mounted) return;
     try {
-      await controller.complete(record);
+      await controller.complete(record, pen: movePen.trim().isEmpty ? null : movePen.trim());
+      // She's in her new pen now (her sow, cards and lists).
+      if (movePen.trim().isNotEmpty && context.mounted) refreshPens(context);
       if (context.mounted) {
         showSnack(context, context.tRead('penTransferMovedToast'));
       }

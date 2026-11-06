@@ -39,6 +39,7 @@ const {
   readableDate,
 } = require("../utils/gestation");
 const { findMyActiveCaretaker, canRecordFarrowing, isAssignedSow } = require("../utils/caretakerAccess");
+const { cleanPen, moveBack, undoMoveBack, serializePenMoves, PEN_MOVE_COLUMNS } = require("../utils/penMoves");
 
 const isUniqueViolation = (error) => error && error.code === "23505";
 const isForeignKeyViolation = (error) => error && error.code === "23503";
@@ -58,6 +59,7 @@ const SELECT_COLUMNS = `id, sow_id, sow_number, breed,
   pregnancy_decided_by_role, pregnancy_decided_at, farrowing_caretaker_id,
   weaned_on::text AS weaned_on, litter_end_reason, weaned_count, litter_taken_to,
   litter_taken_sow_id, litter_taken_sow_tag, litter_end_why, litter_end_note, undo_snapshot, corrections,
+  ${PEN_MOVE_COLUMNS},
   farm_id, owner_id, created_at, updated_at`;
 
 // ── Mistakes you can take back ──
@@ -252,6 +254,8 @@ const resolveMyFarrowableBreeding = async (req, breedingId) => {
 // Shape returned to clients — matches the Breeding type used by the
 // Sow2Track Web UI (web/src/lib/types.ts).
 const serializeBreeding = (row) => ({
+  // Her pen moves in this cycle (to the farrowing pen and back).
+  ...serializePenMoves(row),
   id: row.id,
   sowId: row.sow_id,
   sowNumber: row.sow_number,
@@ -1221,6 +1225,9 @@ const markPregnancyLost = async (req, res) => {
         SELECT_COLUMNS,
       );
       await setSowStatus(client, current.sow_id, req.farmId, "Open");
+      // Moved to the farrowing pen before it was lost: back to her pen (optional).
+      const backPen = cleanPen(body.backPen);
+      if (backPen) await moveBack(client, current.id, backPen, lostDate);
       // For Undo: her farrowing hand-over and who had confirmed her.
       const { rows: withSnap } = await client.query(
         `UPDATE breedings SET undo_snapshot = $2 WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,
@@ -1362,6 +1369,8 @@ const takeBackLost = async (current, actor) => {
     delete a.lostNote;
   }
   const saved = await withTransaction(async (client) => {
+    // Her pen as before the loss (if she was moved back).
+    await undoMoveBack(client, current.id);
     const { rows } = await client.query(
       `UPDATE breedings SET pregnancy_status = 'confirmed', breeding_attempts = $2,
          farrowing_caretaker_id = COALESCE($3, farrowing_caretaker_id),
@@ -2355,6 +2364,8 @@ const addDaysIso = (iso, n) => {
 /** Her litter open again: no end recorded, her Weaning plan back to planned
  *  (or planned again if it was removed). Inside a transaction. */
 const reopenLitter = async (client, current) => {
+  // Her pen as before her litter ended (if she was moved back).
+  await undoMoveBack(client, current.id);
   await client.query(
     `UPDATE breedings SET weaned_on = NULL, litter_end_reason = NULL, weaned_count = NULL,
        litter_taken_to = NULL, litter_taken_sow_id = NULL, litter_taken_sow_tag = NULL,
@@ -2620,6 +2631,9 @@ const saveLitterEnd = async (req, res, caretaker = null) => {
          WHERE id = $2 RETURNING ${SELECT_COLUMNS}`,
         [weanedOn, current.id, reason, weanedCount, takenTo, takenSowId, takenSowTag, why, note]
       );
+      // Out of the farrowing pen: the pen she goes back to (optional).
+      const backPen = cleanPen(req.body?.backPen);
+      if (backPen) await moveBack(client, current.id, backPen, weanedOn);
       // For Undo (the caretaker's own, within 5 minutes).
       const { rows: withSnap } = await client.query(
         `UPDATE breedings SET undo_snapshot = $2 WHERE id = $1 RETURNING ${SELECT_COLUMNS}`,

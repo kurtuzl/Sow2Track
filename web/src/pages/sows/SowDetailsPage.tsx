@@ -60,6 +60,7 @@ import { IdTypeBadge } from '../../components/sows/IdentificationFields'
 import { useFlash } from '../../hooks/useFlash'
 import { useLiveRefresh } from '../../hooks/useLiveRefresh'
 import { litterEndDetails, litterEndSummaryKey } from '../../lib/litterEnd'
+import { farmPens } from '../../lib/pens'
 import { LitterFixDialog } from '../../components/gestation/LitterFixDialog'
 
 // Cycle numbers: lib/cycles.ts compareChronology (when each cycle was entered,
@@ -124,6 +125,8 @@ export function SowDetailsPage() {
   // windows as her gestation card's.
   const [losing, setLosing] = useState<Breeding | null>(null)
   const [endingLitter, setEndingLitter] = useState<Breeding | null>(null)
+  // The farm's pens — asked when she goes back after farrowing.
+  const [pens, setPens] = useState<string[]>([])
 
   const loadData = useCallback(async (quiet = false) => {
     try {
@@ -140,6 +143,11 @@ export function SowDetailsPage() {
         caretakerApi.list().catch(() => null),
         getMyProfile().catch(() => null),
       ])
+      // The farm's pens (extra: the page loads without them).
+      void sowApi
+        .list()
+        .then((all) => setPens(farmPens(all.filter((x) => !x.archived).map((x) => x.pen))))
+        .catch(() => {})
       if (caretakerList) setCaretakers(caretakerList)
       if (profile) {
         setHeatRemindersOn(profile.user.notificationSettings?.heatCheckReminders !== false)
@@ -379,7 +387,7 @@ export function SowDetailsPage() {
   }
 
   // ⋮ "Pregnancy lost?": same as her gestation card — Undo puts it back.
-  async function handleLost(input: { lostDate: string; reason: LostReason; note?: string }): Promise<boolean> {
+  async function handleLost(input: { lostDate: string; reason: LostReason; note?: string; backPen?: string }): Promise<boolean> {
     if (!losing || !sow) return false
     const lostId = losing.id
     try {
@@ -741,6 +749,22 @@ export function SowDetailsPage() {
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* Her pen moves this cycle: to the farrowing pen and back. */}
+        {(breeding.penMovedTo || breeding.penBackTo) && (
+          <div data-testid={`cycle-pen-moves-${breeding.id}`} className="mb-2 space-y-0.5 text-xs text-neutral-600">
+            {breeding.penMovedTo && (
+              <p>
+                🏠 {t('penMovedTo', { pen: breeding.penMovedTo, date: breeding.penMovedOn ? formatDisplayDate(breeding.penMovedOn, language) : '—' })}
+              </p>
+            )}
+            {breeding.penBackTo && (
+              <p>
+                ↩ {t('penBackTo', { pen: breeding.penBackTo, date: breeding.penBackOn ? formatDisplayDate(breeding.penBackOn, language) : '—' })}
+              </p>
+            )}
           </div>
         )}
 
@@ -1191,11 +1215,21 @@ export function SowDetailsPage() {
         />
       )}
 
-      {losing && <PregnancyLostModal breeding={losing} onClose={() => setLosing(null)} onSave={handleLost} />}
+      {losing && (
+        <PregnancyLostModal
+          breeding={losing}
+          pens={pens}
+          sowPen={sow?.pen ?? ''}
+          onClose={() => setLosing(null)}
+          onSave={handleLost}
+        />
+      )}
       {endingLitter && sow && (
         <LitterEndWindow
           breeding={endingLitter}
           sowTag={sow.tagId}
+          pens={pens}
+          sowPen={sow.pen ?? ''}
           busy={false}
           onClose={() => setEndingLitter(null)}
           onSave={handleLitterEnd}

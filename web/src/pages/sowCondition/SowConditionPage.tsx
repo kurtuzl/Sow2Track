@@ -51,6 +51,8 @@ import { ViewAllSowsButton } from '../../components/ui/ViewAllSowsButton'
 import { WhoBox } from '../../components/ui/WhoBox'
 import { daysBetweenDates } from '../../lib/gestation'
 import { useLiveRefresh } from '../../hooks/useLiveRefresh'
+import { PenFilter, PenTag } from '../../components/pens/PenControls'
+import { farmPens, inPen, savePenFilter, savedPenFilter } from '../../lib/pens'
 
 type RiskFilter = 'all' | RiskLevel | 'none'
 
@@ -264,12 +266,17 @@ export function SowConditionPage() {
   // Open & waiting (weaned / not bred, or bred and waiting for her check).
   // "All" first: the counts cover the whole farm.
   const [stageTab, setStageTab] = useState<StageTab>('all')
+  // Pens: the farm's pens and the Pen filter (a sow-focused link shows her
+  // whatever her pen) — the order stays: who needs a check first.
+  const pens = useMemo(() => farmPens(sows.filter((s) => !s.archived).map((s) => s.pen)), [sows])
+  const [penFilter, setPenFilter] = useState(() => savedPenFilter('health'))
   const stageRows = useMemo(() => {
     const today = getTodayString()
     return sows
       .filter((sow) => !sow.archived && (!focusedSowId || sow.id === focusedSowId))
+      .filter((sow) => Boolean(focusedSowId) || pens.length === 0 || inPen(sow.pen, penFilter))
       .map((sow) => ({ sow, ...assessmentStageOf(breedings.filter((b) => b.sowId === sow.id), today) }))
-  }, [sows, breedings, focusedSowId])
+  }, [sows, breedings, focusedSowId, pens, penFilter])
   const stageCounts = {
     all: stageRows.length,
     gestation: stageRows.filter((r) => tabOf(r.stage) === 'gestation').length,
@@ -562,6 +569,18 @@ export function SowConditionPage() {
             ))}
           </div>
         )}
+        {!focusedSowId && (
+          <div className="mt-3">
+            <PenFilter
+              pens={sows.filter((s) => !s.archived).map((s) => s.pen)}
+              value={penFilter}
+              onChange={(v) => {
+                setPenFilter(v)
+                savePenFilter('health', v)
+              }}
+            />
+          </div>
+        )}
 
         {!focusedSowId && (
           <>
@@ -728,6 +747,8 @@ export function SowConditionPage() {
                                         : t('stageOpen')}
                               </span>
                             </div>
+                            {/* Where she is (farms that record pens). */}
+                            <PenTag pen={sow.pen} farmHasPens={pens.length > 0} />
                           </div>
                           <span
                             data-testid={latestAssessment && latestAssessment.riskIndicators.length > 0 ? undefined : `health-signs-${sow.id}`}

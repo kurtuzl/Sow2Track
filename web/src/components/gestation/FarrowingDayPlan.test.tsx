@@ -284,6 +284,30 @@ describe('Sow in Gestation card — Transfer to Farrowing Pen', () => {
     expect(onMarkMoved).toHaveBeenCalledTimes(1)
   })
 
+  it('farm with pens: her pen on the card; Mark as moved asks which pen (a farrowing pen picked first)', () => {
+    at('2026-12-25')
+    const onMarkMoved = vi.fn()
+    withLanguage(
+      <GestationCard
+        breeding={BREEDING}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onFarrowed={vi.fn()}
+        penTransfer={pen()}
+        onMarkMoved={onMarkMoved}
+        onUndoMoved={vi.fn()}
+        pens={['Pen 2', 'Farrowing pen 1']}
+        sowPen="Pen 2"
+      />,
+    )
+    expect(screen.getByTestId('pen-tag').textContent).toBe('Pen 2')
+    fireEvent.click(screen.getByTestId('pen-transfer-mark-moved'))
+    expect(screen.getByText(en.penQNow)).toBeTruthy()
+    expect(screen.getByTestId('pen-move-pick-select').textContent).toBe('Farrowing pen 1')
+    fireEvent.click(screen.getByTestId('pen-transfer-confirm-yes'))
+    expect(onMarkMoved).toHaveBeenCalledWith('Farrowing pen 1')
+  })
+
   it('after the day: "N days late — was due …"', () => {
     at('2026-12-27')
     const c = card()

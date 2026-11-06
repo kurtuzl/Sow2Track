@@ -242,6 +242,7 @@ class MyHomeApi {
     String? takenSowId,
     String? why,
     String? note,
+    String? backPen,
   }) async {
     await _client.post(
       '/api/breedings/mine/$breedingId/wean',
@@ -253,6 +254,7 @@ class MyHomeApi {
         'takenSowId': ?takenSowId,
         'why': ?why,
         'note': ?note,
+        'backPen': ?backPen,
       },
     );
   }

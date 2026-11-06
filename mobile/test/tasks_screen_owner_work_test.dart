@@ -166,7 +166,7 @@ class _VaxApi extends VaccinationRecordApi {
         _plan('v2', task: {'id': 'tk', 'assignedTo': 'c1', 'assigneeName': 'Kurtaker', 'completed': false, 'dueDate': _today, 'title': 'Iron'}),
       ];
   @override
-  Future<VaccinationRecord> complete(String id) async {
+  Future<VaccinationRecord> complete(String id, {String? pen}) async {
     completed.add(id);
     return _plan(id, completed: true);
   }

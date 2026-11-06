@@ -12,6 +12,8 @@ export interface LitterEndInput {
   takenSowId?: string | null
   why?: LitterEndWhy | null
   note?: string | null
+  /** Out of the farrowing pen: the pen she goes back to (optional). */
+  backPen?: string
 }
 
 /**
@@ -66,7 +68,7 @@ export interface BreedingApi {
   /** Undo "Pregnancy lost" — pregnant again, her plans and tasks back. */
   undoLost(id: string): Promise<Breeding>
   /** A confirmed pregnancy lost before farrowing — kept as a failed breeding. */
-  markLost(id: string, input: { lostDate: string; reason: LostReason; note?: string }): Promise<Breeding>
+  markLost(id: string, input: { lostDate: string; reason: LostReason; note?: string; backPen?: string }): Promise<Breeding>
   rebreed(id: string, input: RebreedInput): Promise<Breeding>
   /** Record the farrowing result and complete the gestation. */
   farrow(id: string, input: FarrowingResultInput): Promise<Breeding>

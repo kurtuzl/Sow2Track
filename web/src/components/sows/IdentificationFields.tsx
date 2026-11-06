@@ -5,6 +5,9 @@ import { REQUIRED_MARK } from '../../lib/formStyles'
 import { BoarHeadIcon, SowHeadIcon } from '../icons/PigIcons'
 import { useLanguage } from '../../hooks/useLanguage'
 import { ID_TYPES, ID_TYPE_TEXT, type IdType } from '../../lib/identification'
+import { useFarmPens } from '../../hooks/useFarmPens'
+import { PenSuggestions } from '../pens/PenControls'
+import { penToSave } from '../../lib/pens'
 
 type Kind = 'sow' | 'boar'
 
@@ -73,6 +76,8 @@ export function IdentificationFields({
   editing = false,
 }: IdentificationFieldsProps) {
   const { t } = useLanguage()
+  // The farm's pens, to tap — so "pen2" and "Pen 2" stay one pen.
+  const pens = useFarmPens()
   const text = idType ? ID_TYPE_TEXT[idType] : null
   const example = idType === 'name' ? (kind === 'boar' ? 'Big Boy' : 'Bebang') : (text?.example ?? '')
   const optional = <span className="font-normal text-neutral-500">({t('optional')})</span>
@@ -148,9 +153,12 @@ export function IdentificationFields({
         }
         value={pen}
         onChange={(e) => onPen(e.target.value)}
+        // Typed like one of the farm's pens: saved in its spelling.
+        onBlur={() => pen.trim() && onPen(penToSave(pen, pens))}
         placeholder={t('penPlaceholder')}
         hint={t('penHint')}
       />
+      <PenSuggestions typed={pen} pens={pens} onPick={onPen} />
     </>
   )
 }

@@ -82,8 +82,9 @@ class VaccinationRecordApi {
         'completionNotes': ?completionNotes,
       }));
 
-  Future<VaccinationRecord> complete(String id) =>
-      _one(_client.post('$_base/$id/complete'));
+  /// [pen]: "Transfer to Farrowing Pen" — the pen she is in now (optional).
+  Future<VaccinationRecord> complete(String id, {String? pen}) =>
+      _one(_client.post('$_base/$id/complete', body: pen == null ? null : {'pen': pen}));
 
   /// "Record as done" on an ended cycle: the day it was actually done.
   Future<VaccinationRecord> recordDone(String id, String completedDate) =>

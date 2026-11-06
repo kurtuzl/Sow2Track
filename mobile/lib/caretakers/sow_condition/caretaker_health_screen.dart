@@ -1,3 +1,5 @@
+import '../../core/pens.dart';
+import '../../shared/widgets/pen_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -86,6 +88,9 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
   // In Gestation · After Farrowing — one stage at a time.
   // null = All (all their sows) — first.
   HealthStageTab? _stage;
+  // The Pen filter (farms that record pens), remembered on this device —
+  // same as the Owner's Health page.
+  String _pen = '';
   HealthTab get _tab =>
       widget.care ? HealthTab.vaccination : HealthTab.assessment;
   late String? _focusSowId = widget.focusSowId ?? widget.task?.sowId;
@@ -105,6 +110,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
   @override
   void initState() {
     super.initState();
+    loadPenFilter('health').then((v) => mounted ? setState(() => _pen = v) : null);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // A not-yet-active caretaker has no farm to load data for — this would
       // just 404 (see NotJoinedFarmView, shown instead below).
@@ -405,13 +411,15 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
     }
 
     final focus = _focusSowId;
+    final pens = farmPens(c.sows.where((s) => !s.archived).map((s) => s.pen));
     // Awaiting Check and Open have their own tabs: no groups inside a tab.
     final matching = [
       for (final row in c.rows)
         if (focus != null
             ? row.sowId == focus
             : (_stage == null || healthTabOf(row.stage, row.assessStage) == _stage) &&
-                  matchesHealthRiskFilter(_filter, row.latest?.riskLevel))
+                  matchesHealthRiskFilter(_filter, row.latest?.riskLevel) &&
+                  (pens.isEmpty || inPen(row.sow?.pen, _pen)))
           row,
     ];
     final rows = matching;
@@ -422,6 +430,20 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
       _focusSowId = null;
     });
     final header = <Widget>[
+      if (focus == null && pens.isNotEmpty) ...[
+        Align(
+          alignment: Alignment.centerLeft,
+          child: PenFilter(
+            pens: [for (final s in c.sows) if (!s.archived) s.pen],
+            value: _pen,
+            onChanged: (v) {
+              setState(() => _pen = v);
+              savePenFilter('health', v);
+            },
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
       // From a task: "View all sows ›" is inside the banner below.
       if (focus != null && !fromTask)
         // "See all" (forward), on the right — ← top-left is the only "back".

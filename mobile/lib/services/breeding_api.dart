@@ -85,10 +85,11 @@ class BreedingApi {
     required String lostDate,
     required String reason,
     String? note,
+    String? backPen,
   }) => _one(
     _client.post(
       '/api/breedings/$id/lost',
-      body: {'lostDate': lostDate, 'reason': reason, 'note': ?note},
+      body: {'lostDate': lostDate, 'reason': reason, 'note': ?note, 'backPen': ?backPen},
     ),
   );
 
@@ -114,6 +115,7 @@ class BreedingApi {
     String? takenSowId,
     String? why,
     String? note,
+    String? backPen,
   }) => _one(
     _client.post(
       '/api/breedings/$id/wean',
@@ -125,6 +127,7 @@ class BreedingApi {
         'takenSowId': ?takenSowId,
         'why': ?why,
         'note': ?note,
+        'backPen': ?backPen,
       },
     ),
   );

@@ -3,6 +3,7 @@ const { findMyActiveCaretaker, canSubmitHealthAssessment } = require("../utils/c
 const { manilaToday, isRealDate, readableDate } = require("../utils/gestation");
 const careRules = require("../utils/caretakerCare");
 const rules = require("../utils/vaccinationRules");
+const { cleanPen, moveIn, undoMoveIn } = require("../utils/penMoves");
 const {
   completeLinkedTask,
   reopenLinkedTask,
@@ -912,6 +913,11 @@ const applyComplete = async (req, current, exec = pool) => {
      WHERE id = $4 RETURNING ${SELECT_COLUMNS}`,
     [completedDate, completedBy, completionNotes, current.id, req.user?.uid ?? null]
   );
+  // Moved to the farrowing pen: the pen she is in now (optional).
+  const pen = cleanPen(req.body?.pen);
+  if (pen && current.breeding_id && rules.isPenTransfer(recordOf(current))) {
+    await moveIn(exec, current.breeding_id, pen, completedDate);
+  }
   // Weaning done: her litter is weaned on that day.
   if (current.breeding_id && rules.isWeaningPlan(recordOf(current))) {
     await exec.query(
@@ -956,6 +962,8 @@ const applyUndo = async (current, exec = pool) => {
     if (access.error) return { error: access.error };
   }
   const id = current.id;
+  // Her move undone: her pen as before.
+  if (current.breeding_id && rules.isPenTransfer(recordOf(current))) await undoMoveIn(exec, current.breeding_id);
   if (weaning) {
     await exec.query(`UPDATE breedings SET weaned_on = NULL, litter_end_reason = NULL, updated_at = now() WHERE id = $1`, [
       current.breeding_id,

@@ -260,6 +260,13 @@ CREATE TABLE breedings (
                             'crushed', 'diarrhea', 'cold', 'sold', 'to-sow', 'bottle')),
   -- What the farmer typed (2026-10-27): the "Other" reason, or the Gone early note.
   litter_end_note         TEXT CHECK (litter_end_note IS NULL OR char_length(litter_end_note) <= 120),
+  -- Her pen moves in this cycle (2026-11-08): to the farrowing pen and back.
+  pen_before_move         TEXT,
+  pen_moved_to            TEXT,
+  pen_moved_on            DATE,
+  pen_before_back         TEXT,
+  pen_back_to             TEXT,
+  pen_back_on             DATE,
   created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
   -- Behavior-preserving: only checked once a litter has actually been

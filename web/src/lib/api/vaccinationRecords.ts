@@ -23,7 +23,8 @@ export interface VaccinationRecordApi {
   update(id: string, patch: VaccinationRecordUpdateInput): Promise<VaccinationRecord>
   complete(
     id: string,
-    details?: { completedDate?: string; completedBy?: string; completionNotes?: string },
+    /** pen: "Transfer to Farrowing Pen" — the pen she is in now (optional). */
+    details?: { completedDate?: string; completedBy?: string; completionNotes?: string; pen?: string },
   ): Promise<VaccinationRecord>
   undo(id: string): Promise<VaccinationRecord>
   remove(id: string): Promise<void>

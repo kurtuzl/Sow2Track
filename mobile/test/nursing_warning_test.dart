@@ -96,6 +96,7 @@ class _FakeBreedingApi extends BreedingApi {
     String? takenSowId,
     String? why,
     String? note,
+    String? backPen,
   }) async {
     weaned.add((id, weanedOn));
     final b = existing.firstWhere((x) => x.id == id);

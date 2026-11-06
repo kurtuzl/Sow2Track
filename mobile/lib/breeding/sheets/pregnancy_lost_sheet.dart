@@ -18,6 +18,7 @@ import '../../shared/widgets/highlight_frame.dart';
 import '../../shared/widgets/form_notes.dart';
 import '../../home/widgets/awaiting_confirmation_card.dart' show openRebreedFor;
 import 'rebreed_ask_dialog.dart';
+import '../../shared/widgets/pen_controls.dart';
 
 /// "Pregnancy lost?" on a confirmed card — she came back into heat or
 /// aborted before farrowing (`POST /api/breedings/:id/lost`). Kept as a
@@ -33,7 +34,12 @@ Future<void> openPregnancyLostSheet(
   final reason = await showAppBottomSheet<String>(
     context,
     title: context.tRead('pregnancyLostTitle', {'sow': breeding.sowNumber}),
-    child: _PregnancyLostForm(breeding: breeding),
+    child: _PregnancyLostForm(
+      breeding: breeding,
+      // Moved to a farrowing pen: which pen she goes back to. Same as Web.
+      pens: breeding.penMovedTo == null ? const [] : farmPensOf(context),
+      sowPen: breeding.penMovedTo == null ? '' : sowPenOf(context, breeding.sowId),
+    ),
   );
   if (reason == null || !root.mounted) return;
   final choice = await showRebreedAskDialog(
@@ -63,9 +69,13 @@ const _choices = [
 const _noteMax = 200;
 
 class _PregnancyLostForm extends StatefulWidget {
-  const _PregnancyLostForm({required this.breeding});
+  const _PregnancyLostForm({required this.breeding, this.pens = const [], this.sowPen = ''});
 
   final Breeding breeding;
+
+  /// The farm's pens (empty: not asked) and hers now.
+  final List<String> pens;
+  final String sowPen;
 
   @override
   State<_PregnancyLostForm> createState() => _PregnancyLostFormState();
@@ -73,6 +83,8 @@ class _PregnancyLostForm extends StatefulWidget {
 
 class _PregnancyLostFormState extends State<_PregnancyLostForm> {
   String _lostDate = todayString();
+  // Her pen before the farrowing pen, picked for her.
+  late String _backPen = widget.breeding.penBeforeMove ?? '';
   String? _reason;
   final _note = TextEditingController();
   bool _saving = false;
@@ -118,6 +130,7 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
         lostDate: _lostDate,
         reason: reason,
         note: reason == 'other' ? _note.text.trim() : null,
+        backPen: widget.pens.isNotEmpty && _backPen.trim().isNotEmpty ? _backPen.trim() : null,
       );
       // Her open plans for this pregnancy are gone.
       await vax?.load(silent: true);
@@ -291,6 +304,16 @@ class _PregnancyLostFormState extends State<_PregnancyLostForm> {
             ),
           ),
         ],
+        if (widget.pens.isNotEmpty)
+          PenPickField(
+            key: const Key('lostBackPen'),
+            label: context.t('penQBack'),
+            hint: context.t('penBackHint'),
+            pens: widget.pens,
+            current: widget.sowPen,
+            initial: _backPen,
+            onChanged: (v) => _backPen = v,
+          ),
         const SizedBox(height: 16),
         Row(
           children: [

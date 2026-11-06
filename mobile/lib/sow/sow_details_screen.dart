@@ -195,6 +195,7 @@ class _SowDetailsScreenState extends State<SowDetailsScreen> {
         weanedCount: picked.weanedCount,
         why: picked.why,
         note: picked.note,
+        backPen: picked.backPen,
       );
       await vax?.load(silent: true);
     } catch (error) {

@@ -1,7 +1,7 @@
 import { useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Lock, Mail, Phone } from 'lucide-react'
+import { Lock, Mail, Smartphone } from 'lucide-react'
 import { AuthShell } from '../../components/auth/AuthShell'
 import { AuthLink } from '../../components/auth/AuthLink'
 import { Button } from '../../components/ui/Button'
@@ -135,7 +135,7 @@ export function LoginPage() {
           </AuthLink>
         </p>
         <p className="!mt-3.5 flex items-start gap-2 rounded-[11px] bg-neutral-50 px-3 py-[9px] text-[11.5px] leading-[1.45] text-neutral-600">
-          <Phone className="mt-px size-3.5 flex-shrink-0 text-emerald-600" aria-hidden="true" />
+          <Smartphone className="mt-px size-3.5 flex-shrink-0 text-emerald-600" aria-hidden="true" />
           {t('authCaretakerNote')}
         </p>
       </form>

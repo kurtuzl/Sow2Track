@@ -343,17 +343,21 @@ class _SessionTransitionsState extends State<SessionTransitions>
     setState(() => _phase = _Phase.logout);
     final still = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     if (!_ambient.isAnimating && !still) _ambient.repeat(reverse: true);
-    _spread.forward(from: 0);
+    final spread = _spread.forward(from: 0);
     // Like the opening: the rings start once the logo has popped in.
     _pulseStart?.cancel();
     _pulseStart = Timer(const Duration(milliseconds: 500), () {
       if (mounted && !still) _pulse.repeat();
     });
+    // Log out only once the green covers the screen — never Login showing
+    // first (same as Web).
+    await spread;
+    if (!mounted) return;
     try {
       // The app swaps to Login underneath; the green lifts at 2.2 s (like Web).
       await Future.wait([
         auth.signOut(),
-        Future<void>.delayed(const Duration(milliseconds: 2200)),
+        Future<void>.delayed(const Duration(milliseconds: 2200) - _spread.duration!),
       ]);
     } catch (_) {
       _finish();

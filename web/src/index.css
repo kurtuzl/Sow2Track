@@ -144,6 +144,8 @@
 .mo-green { background: radial-gradient(130% 90% at 50% 20%, #12a87d 0%, #047857 50%, #053d2f 100%) }
 .mo-on { animation: mo-fade .35s ease backwards }
 @keyframes mo-fade { from { opacity: 0 } to { opacity: 1 } }
+/* The opening is up at once — the page loading under it never shows. */
+.mo-instant { animation: none }
 .mo-dg { position: absolute; border-radius: 50%; filter: blur(26px); opacity: .55 }
 .mo-d1 { width: 70%; aspect-ratio: 1; left: -22%; top: -14%; background: radial-gradient(circle, rgba(110,231,183,.42), transparent 70%); animation: mo-drift1 9s ease-in-out infinite alternate }
 .mo-d2 { width: 60%; aspect-ratio: 1; right: -18%; bottom: -10%; background: radial-gradient(circle, rgba(16,185,129,.38), transparent 70%); animation: mo-drift2 11s ease-in-out infinite alternate }

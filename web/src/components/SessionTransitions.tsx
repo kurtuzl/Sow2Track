@@ -7,6 +7,8 @@ import { markLaunched, setWelcomeHandler } from '../lib/sessionMoments'
 
 /** When the opening's green lifts away (ms) — the mockup's timing. */
 const LAUNCH_MS = 2000
+/** How long the logging-out green takes to cover the page (.mo-spread). */
+const SPREAD_MS = 750
 
 const LEAF = 'M10 90 C 10 40, 45 8, 92 8 C 92 55, 60 92, 10 90 Z'
 
@@ -130,6 +132,8 @@ export function SessionTransitions() {
   const greetName = firstName(user?.displayName)
 
   useEffect(() => {
+    // The page's own green (index.html) until this opening is up.
+    document.documentElement.style.removeProperty('background')
     const go = setTimeout(() => setLaunchGo(true), 60)
     const timer = setTimeout(() => setIntroDone(true), LAUNCH_MS)
     return () => {
@@ -165,9 +169,11 @@ export function SessionTransitions() {
       setBye({ name, go: false, leaving: false, x, y })
       await nextFrame()
       setBye({ name, go: true, leaving: false, x, y })
+      // Log out only once the green covers the page (its spread is .7 s) —
+      // never Sign in showing first. It lifts at 2.2 s.
+      await wait(SPREAD_MS)
       try {
-        // Sign in shows under the green; it lifts at 2.2 s.
-        await Promise.all([run(), wait(2200)])
+        await Promise.all([run(), wait(2200 - SPREAD_MS)])
       } catch (error) {
         setBye(null)
         throw error
@@ -204,7 +210,8 @@ export function SessionTransitions() {
           open
           go={launchGo}
           bar
-          className={launch === 'leaving' ? (user ? 'mo-fade' : 'mo-lift') : ''}
+          // Up at once (no fade-in): the page loading underneath never shows.
+          className={`mo-instant ${launch === 'leaving' ? (user ? 'mo-fade' : 'mo-lift') : ''}`}
           discRef={discRef}
           hideDisc={!!fly}
           title="Sow2Track"

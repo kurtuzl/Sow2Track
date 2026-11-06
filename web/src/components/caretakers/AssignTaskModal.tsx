@@ -18,7 +18,8 @@ import { ownerHeatWork, ownerPlanWork, type HeatWork, type PlanWork } from '../.
 import { SowStageChip } from '../sows/SowStageChip'
 import type { TranslationKey } from '../../lib/i18n/translations'
 import type { Caretaker, Task, Sow } from '../../lib/types'
-import { FieldError } from '../ui/FormNotes'
+import { FieldError, FieldNote } from '../ui/FormNotes'
+import { isPenPrep } from '../../lib/vaccinationTimeline'
 
 interface Props {
   /** The farm's sows — to show each item's sow and her stage. */
@@ -42,6 +43,8 @@ type Item =
  *     for that plan, as "Who will do it?" does;
  *   - heat checks of any sow — a Heat Check task, as the Tasks page's heat
  *     check does.
+ * Her pen cleaning / pen move isn't listed: it goes with whoever farrows her
+ * (the server refuses it alone) — a note says where to change that.
  * No sow assignment any more: any caretaker can be given any sow's work.
  */
 export function AssignTaskModal({ caretaker, sows = [], onClose, onAssigned }: Props) {
@@ -52,6 +55,8 @@ export function AssignTaskModal({ caretaker, sows = [], onClose, onAssigned }: P
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [submitting, setSubmitting] = useState(false)
+  // Pen cleaning / pen move left out of the list (they go with who farrows her).
+  const [penPrepLeftOut, setPenPrepLeftOut] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -67,12 +72,14 @@ export function AssignTaskModal({ caretaker, sows = [], onClose, onAssigned }: P
       .then(([mine, breedings, plans, checks, caretakerTasks]) => {
         if (cancelled) return
         const open = (w: { state: string }) => w.state !== 'completed' && w.state !== 'ended'
+        const planWork = ownerPlanWork(plans, sows, breedings, today).filter((w) => open(w) && w.writable)
+        setPenPrepLeftOut(planWork.some((w) => isPenPrep(w.record)))
         setItems([
           ...mine
             .filter((task) => !task.assignedTo && !task.completed)
             .map((task): Item => ({ kind: 'task', id: `task-${task.id}`, task })),
-          ...ownerPlanWork(plans, sows, breedings, today)
-            .filter((w) => open(w) && w.writable)
+          ...planWork
+            .filter((w) => !isPenPrep(w.record))
             .map((work): Item => ({ kind: 'plan', id: work.id, work })),
           ...ownerHeatWork(breedings, checks, [...mine, ...caretakerTasks], today)
             .filter((w) => open(w))
@@ -259,6 +266,12 @@ export function AssignTaskModal({ caretaker, sows = [], onClose, onAssigned }: P
                   )
                 })}
               </div>
+            )}
+
+            {penPrepLeftOut && (
+              <FieldNote tone="tip" testId="give-pen-prep-note">
+                {t('givePenPrepNote')}
+              </FieldNote>
             )}
 
             <FieldError error={nonePicked && selectedIds.length === 0 && t('pickAtLeastOneTask')} testId="give-none-picked" />

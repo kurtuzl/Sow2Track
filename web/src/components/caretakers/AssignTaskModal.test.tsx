@@ -46,8 +46,14 @@ const heat = (sow: Sow) =>
     date: '2027-11-01',
     state: 'upcoming',
   }) as unknown as HeatWork
+// Her pen move goes with whoever farrows her — never listed here.
+const penMove = () =>
+  ({
+    ...plan('p3', HER),
+    record: { id: 'p3', name: 'Transfer to Farrowing Pen', type: 'sow', timingKey: '7d-bf', sowId: 's1', scheduledDate: '2027-01-22' },
+  }) as unknown as PlanWork
 vi.mock('../../lib/ownerWork', () => ({
-  ownerPlanWork: () => [plan('p1', HER), plan('p2', OTHER)],
+  ownerPlanWork: () => [plan('p1', HER), plan('p2', OTHER), penMove()],
   ownerHeatWork: () => [heat(HER), heat(OTHER)],
 }))
 
@@ -82,6 +88,14 @@ describe('AssignTaskModal', () => {
     expect(screen.getByText('Deworm OTHER-2')).toBeTruthy()
     expect(screen.getByTestId('give-item-heat-s1')).toBeTruthy()
     expect(screen.getByTestId('give-item-heat-s2')).toBeTruthy()
+  })
+
+  it('her pen cleaning / pen move is not listed — a note says to change who farrows her', async () => {
+    renderModal()
+    expect(await screen.findByTestId('give-group-plan')).toBeTruthy()
+    expect(screen.queryByText('Transfer to Farrowing Pen')).toBeNull()
+    expect(screen.queryByTestId('give-item-plan-p3')).toBeNull()
+    expect(screen.getByTestId('give-pen-prep-note').textContent).toContain(en.givePenPrepNote)
   })
 
   it('giving: my task changes hands; a plan and a heat check become their tasks', async () => {

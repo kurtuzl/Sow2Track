@@ -100,6 +100,8 @@ class _CreateTaskForCaretakerFormState
 
   TaskCategory _category = TaskCategory.general;
   String? _sowId;
+  // A plain task: any sows of the farm — one task per sow (none = one task).
+  List<String> _sowIds = const [];
   String _dueDate = todayString();
   // 9:00 AM — or, today and that has passed, the next full hour.
   String _dueTime = isPastTimeToday(todayString(), '09:00') ? nextFullHour() : '09:00';
@@ -122,6 +124,8 @@ class _CreateTaskForCaretakerFormState
   VaccinationRecord? get _plan => _plans.length == 1 ? _plans.first : null;
   // Several plans: each task is named after its own plan.
   bool get _manyPlans => _isVaccination && _plans.length > 1;
+  bool get _plain => !_isVaccination && !_healthAssessment && !_heatCheck;
+  bool get _manySows => _plain && _sowIds.length > 1;
   String _autoTitle = '';
   String? _planError;
 
@@ -280,6 +284,8 @@ class _CreateTaskForCaretakerFormState
         description: _description.text,
         sowIds: _isVaccination
             ? [plan!.sowId]
+            : _plain
+            ? _sowIds
             : _sowId == null
             ? const []
             : [_sowId!],
@@ -287,7 +293,12 @@ class _CreateTaskForCaretakerFormState
       );
       if (!mounted) return;
       Navigator.of(context).pop();
-      showSnack(context, context.tRead('taskCreatedSuccess'));
+      showSnack(
+        context,
+        _manySows
+            ? context.tRead('tasksCreatedSuccess', {'n': _sowIds.length})
+            : context.tRead('taskCreatedSuccess'),
+      );
       JustDone.mark(
         context.read<TaskController>().lastCreatedIds.map(JustDone.task),
         context.tRead('flashJustAdded'),
@@ -501,15 +512,17 @@ class _CreateTaskForCaretakerFormState
             Text(context.t('heatCheckTaskHelp'), style: const TextStyle(fontSize: 12, color: AppColors.blue800)),
           ]
           else ...[
-            TaskFormLabel(context.t('relatedSowLabel'), optional: true),
+            TaskFormLabel(context.t('relatedSowsLabel'), optional: true),
             const SizedBox(height: 6),
-            // Any sow of the farm (no sow assignment).
-            SowSingleSelect(
+            // Any sows of the farm — one task per sow, like the Tasks page.
+            SowMultiSelect(
+              key: const Key('caretakerTaskSows'),
               sows: sows,
-              value: _sowId,
+              selectedIds: _sowIds,
               enabled: !_saving,
+              caretakerId: _caretakerId,
               stageOf: stageOf,
-              onChanged: (v) => setState(() => _sowId = v),
+              onChanged: (ids) => setState(() => _sowIds = ids),
             ),
           ],
           if (_healthTaskError != null) ...[
@@ -590,10 +603,21 @@ class _CreateTaskForCaretakerFormState
             const SizedBox(height: 8),
             FieldNote(key: const Key('taskPastTime'), tone: NoteTone.error, text: context.t('pickLaterTime')),
           ],
+          if (_manySows) ...[
+            Text(
+              context.t('taskEachSowNote', {'name': _caretakerName, 'n': _sowIds.length}),
+              key: const Key('taskEachSowNote'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+            ),
+            const SizedBox(height: 8),
+          ],
           StillNeeded(items: _stillNeeded(context), tried: _tried),
           PrimaryButton(
             label: _manyPlans
                 ? context.t('vaxTaskCreateN', {'n': _plans.length})
+                : _manySows
+                ? context.t('vaxTaskCreateN', {'n': _sowIds.length})
                 : context.t('createTaskForCaretaker'),
             loading: _saving,
             // Missing fields turn red on Create; a past date/time says why

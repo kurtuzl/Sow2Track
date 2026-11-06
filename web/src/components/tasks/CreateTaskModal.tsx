@@ -34,6 +34,7 @@ import type { Caretaker, Sow, Task, TaskCategory } from '../../lib/types'
 import { FieldNote, StillNeeded } from '../ui/FormNotes'
 import { goToFirstProblem } from '../../hooks/useFormCheck'
 import { TaskKindsGuide } from './TaskKindsGuide'
+import { compareSowTags } from '../../lib/sowOrder'
 
 interface CreateTaskModalProps {
   sows: Sow[]
@@ -144,11 +145,14 @@ export function CreateTaskModal({ sows, caretakers, onClose, onCreated }: Create
   // Each sow's stage tag (In Gestation / Lactating / Open).
   const stageOf = useSowStages()
 
-  const filteredSows = activeSows.filter(
-    (s) =>
-      s.tagId.toLowerCase().includes(sowSearch.toLowerCase()) ||
-      s.breed.toLowerCase().includes(sowSearch.toLowerCase()),
-  )
+  // By tag, numbers counted (2 before 10).
+  const filteredSows = activeSows
+    .filter(
+      (s) =>
+        s.tagId.toLowerCase().includes(sowSearch.toLowerCase()) ||
+        s.breed.toLowerCase().includes(sowSearch.toLowerCase()),
+    )
+    .sort(compareSowTags)
   // Related Sows: every sow of the farm (no sow assignment any more); for
   // Health Monitoring, the ones that can be assessed first.
   // A Health Assessment task: sows that can be assessed (every active sow, at

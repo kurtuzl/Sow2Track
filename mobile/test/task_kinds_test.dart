@@ -147,16 +147,37 @@ void main() {
     expect(api.creates.single['category'], 'general');
   });
 
-  testWidgets('which sow: any sow of the farm, one plain list — no "their sows" note', (tester) async {
+  testWidgets('which sows: any sow of the farm, one list — no "their sows" note', (tester) async {
     await _open(tester);
-    await tester.ensureVisible(find.text('No specific sow'));
-    await tester.tap(find.text('No specific sow'));
+    await tester.ensureVisible(find.text('Select sows'));
+    await tester.tap(find.text('Select sows'));
     await tester.pumpAndSettle();
     expect(find.text("Kurtaker's sows"), findsNothing);
     expect(find.text("Other sows (not Kurtaker's)"), findsNothing);
-    await tester.tap(find.textContaining('BELLA').last);
+    await tester.tap(find.textContaining('BELLA', findRichText: true).last);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('taskNotTheirSow')), findsNothing);
+  });
+
+  testWidgets('several sows: one task per sow for this caretaker, same name', (tester) async {
+    final api = await _open(tester);
+    await tester.enterText(find.byType(TextFormField).first, 'Clean pen');
+    await tester.ensureVisible(find.text('Select sows'));
+    await tester.tap(find.text('Select sows'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select All'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Done · 2 selected'));
+    await tester.pumpAndSettle();
+    expect(find.text('Kurtaker gets 1 task for each sow (2 tasks).'), findsOneWidget);
+    await tester.ensureVisible(find.text('Create 2 tasks'));
+    await tester.tap(find.text('Create 2 tasks'));
+    await tester.pumpAndSettle();
+    expect(api.creates.map((c) => c['sowId']), ['s1', 's2']);
+    for (final c in api.creates) {
+      expect(c['title'], 'Clean pen');
+      expect(c['assignedTo'], 'c1');
+    }
   });
 
   test('kind of work: Farm tasks takes General, Cleaning and the old kinds', () {

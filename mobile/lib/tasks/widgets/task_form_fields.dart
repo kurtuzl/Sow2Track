@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/motion.dart';
 
 import '../../core/app_colors.dart';
+import '../../core/sow_order.dart';
 import '../../core/task_sow_eligibility.dart';
 import '../../core/task_categories.dart';
 import '../../i18n/t.dart';
@@ -630,16 +631,18 @@ class _SowPickerSheetState extends State<_SowPickerSheet> {
     super.dispose();
   }
 
+  /// By tag, numbers counted (2 before 10) — same as Web.
   List<Sow> get _filtered {
     final q = _query.trim().toLowerCase();
-    if (q.isEmpty) return widget.sows;
     return widget.sows
         .where(
           (s) =>
+              q.isEmpty ||
               s.tagId.toLowerCase().contains(q) ||
               s.breed.toLowerCase().contains(q),
         )
-        .toList();
+        .toList()
+      ..sort(compareSowTags);
   }
 
   void _close() => Navigator.of(context).pop(_selected.toList());

@@ -99,15 +99,46 @@ describe('Farm Task: one kind for every everyday job', () => {
   })
 })
 
-describe("Caretaker's Create Task: which sow", () => {
-  it('any sow of the farm, in one plain list — no "their sows" split or warning', () => {
+describe("Caretaker's Create Task: which sows", () => {
+  const open = () => {
     withLang(<CreateCaretakerTaskModal caretaker={KURTAKER} sows={[AYUN, BELLA]} onClose={vi.fn()} onCreated={vi.fn()} />)
-    const select = screen.getByLabelText(/Which sow/) as HTMLSelectElement
-    expect(select.querySelectorAll('optgroup').length).toBe(0)
-    const values = Array.from(select.options).map((o) => o.value)
-    expect(values).toContain('s1')
-    expect(values).toContain('s2')
-    fireEvent.change(select, { target: { value: 's2' } })
+    fireEvent.change(screen.getByPlaceholderText(en.farmTaskTitlePlaceholder), { target: { value: 'Clean pen' } })
+    fireEvent.click(screen.getByText(en.selectSowsPlaceholder))
+  }
+
+  it('any sow of the farm, in one list — no "their sows" split or warning', () => {
+    open()
+    expect(screen.getByTestId('sow-option-s1')).toBeTruthy()
+    expect(screen.getByTestId('sow-option-s2')).toBeTruthy()
+    fireEvent.click(screen.getByTestId('sow-option-s2'))
     expect(screen.queryByTestId('task-not-their-sow')).toBeNull()
+  })
+
+  it('several sows: one task per sow for this caretaker, same name', async () => {
+    open()
+    fireEvent.click(screen.getByText(en.selectAll))
+    expect(screen.getByTestId('task-each-sow-note').textContent).toBe('Kurtaker gets 1 task for each sow (2 tasks).')
+    fireEvent.click(screen.getByRole('button', { name: 'Create 2 tasks' }))
+    await waitFor(() => expect(create()).toHaveBeenCalledTimes(2))
+    expect(create().mock.calls.map((c) => c[0].sowId)).toEqual(['s1', 's2'])
+    for (const [body] of create().mock.calls) {
+      expect(body).toEqual(expect.objectContaining({ title: 'Clean pen', assignedTo: 'c1', category: 'general' }))
+    }
+  })
+
+  it('one sow → one task on her; none → one task without a sow', async () => {
+    open()
+    fireEvent.click(screen.getByTestId('sow-option-s2'))
+    expect(screen.queryByTestId('task-each-sow-note')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: en.createTask }))
+    await waitFor(() => expect(create()).toHaveBeenCalledTimes(1))
+    expect(create().mock.calls[0][0].sowId).toBe('s2')
+    cleanup()
+    create().mockClear()
+    withLang(<CreateCaretakerTaskModal caretaker={KURTAKER} sows={[AYUN, BELLA]} onClose={vi.fn()} onCreated={vi.fn()} />)
+    fireEvent.change(screen.getByPlaceholderText(en.farmTaskTitlePlaceholder), { target: { value: 'Clean pen' } })
+    fireEvent.click(screen.getByRole('button', { name: en.createTask }))
+    await waitFor(() => expect(create()).toHaveBeenCalledTimes(1))
+    expect(create().mock.calls[0][0].sowId).toBeNull()
   })
 })

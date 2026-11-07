@@ -59,9 +59,40 @@ String dateDisplayLanguage = 'en';
 String formatDate(String? value) =>
     formatDisplayDate(value, dateDisplayLanguage);
 
-/// e.g. `Saturday, August 30, 2026` — the Home hero date line.
-String formatLongDate(DateTime date) =>
-    DateFormat('EEEE, MMMM d, yyyy').format(date);
+/// e.g. `Saturday, August 30, 2026` — the Home hero date line; in Tagalog
+/// `Sabado, Agosto 30, 2026` (the app language).
+String formatLongDate(DateTime date) {
+  if (dateDisplayLanguage == 'tl') {
+    return '${_filipinoDays[date.weekday - 1]}, '
+        '${_filipinoMonths[date.month - 1]} ${date.day}, ${date.year}';
+  }
+  return DateFormat('EEEE, MMMM d, yyyy', 'en_US').format(date);
+}
+
+const List<String> _filipinoDays = [
+  'Lunes',
+  'Martes',
+  'Miyerkules',
+  'Huwebes',
+  'Biyernes',
+  'Sabado',
+  'Linggo',
+];
+
+const List<String> _filipinoMonths = [
+  'Enero',
+  'Pebrero',
+  'Marso',
+  'Abril',
+  'Mayo',
+  'Hunyo',
+  'Hulyo',
+  'Agosto',
+  'Setyembre',
+  'Oktubre',
+  'Nobyembre',
+  'Disyembre',
+];
 
 /// e.g. `4:35 PM` — the Home hero clock.
 String formatClockTime(DateTime date) => DateFormat('h:mm a').format(date);

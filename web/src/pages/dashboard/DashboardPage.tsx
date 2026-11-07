@@ -212,40 +212,41 @@ export function DashboardPage() {
           {/* ① Today */}
           <section aria-labelledby="dash-today" className="space-y-2.5">
             <h2 id="dash-today" className="text-base font-bold text-neutral-900">{t('today')}</h2>
+            {/* Each label keeps room for 2 lines, so the numbers line up in English and Tagalog. */}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
               <button type="button" data-testid="dash-tile-late" onClick={() => focusAttention('late')} className={`${tileBase} border-red-200 bg-red-50 hover:bg-red-100/60`}>
-                <span className="block text-xs font-semibold text-red-700">{t('dashTileLate')}</span>
+                <span className="block min-h-8 text-xs font-semibold leading-4 text-red-700">{t('dashTileLate')}</span>
                 <span className="mt-1 block text-[28px] font-bold tabular-nums text-red-800">{tiles.late}</span>
                 <span className="block text-xs text-neutral-500">{t('dashTileAcrossAreas')}</span>
               </button>
               <button type="button" data-testid="dash-tile-today" onClick={() => focusAttention('today')} className={`${tileBase} border-amber-200 bg-amber-50 hover:bg-amber-100/60`}>
-                <span className="block text-xs font-semibold text-amber-800">{t('dashTileToday')}</span>
+                <span className="block min-h-8 text-xs font-semibold leading-4 text-amber-800">{t('dashTileToday')}</span>
                 <span className="mt-1 block text-[28px] font-bold tabular-nums text-neutral-900">{tiles.today}</span>
                 <span className="block text-xs text-neutral-500">{t('dashTileAcrossAreas')}</span>
               </button>
               <button type="button" onClick={() => go({ path: '/gestation', state: { view: 'gestation' } })} className={`${tileBase} border-neutral-200 bg-white hover:bg-neutral-50`}>
-                <span className="block text-xs font-semibold text-neutral-600">{t('dashTileFarrow7')}</span>
+                <span className="block min-h-8 text-xs font-semibold leading-4 text-neutral-600">{t('dashTileFarrow7')}</span>
                 <span className="mt-1 block text-[28px] font-bold tabular-nums text-neutral-900">{tiles.farrowSoon.length}</span>
                 <span className="block truncate text-xs text-neutral-500">
                   {tiles.farrowSoon.length > 0 ? tiles.farrowSoon.map((b) => b.sowNumber).join(' · ') : '—'}
                 </span>
               </button>
               <button type="button" onClick={() => go({ path: '/gestation', state: { view: 'awaiting' } })} className={`${tileBase} border-neutral-200 bg-white hover:bg-neutral-50`}>
-                <span className="block text-xs font-semibold text-neutral-600">{t('dashTileHeat')}</span>
+                <span className="block min-h-8 text-xs font-semibold leading-4 text-neutral-600">{t('dashTileHeat')}</span>
                 <span className="mt-1 block text-[28px] font-bold tabular-nums text-neutral-900">{tiles.heat}</span>
                 <span className={`block text-xs ${tiles.heatLate > 0 ? 'font-medium text-red-700' : 'text-neutral-500'}`}>
                   {tiles.heatLate > 0 ? t('dashNLate', { n: tiles.heatLate }) : t('dashNoneLate')}
                 </span>
               </button>
               <button type="button" onClick={() => go({ path: '/sow-condition' })} className={`${tileBase} border-neutral-200 bg-white hover:bg-neutral-50`}>
-                <span className="block text-xs font-semibold text-neutral-600">{t('dashTileHighRisk')}</span>
+                <span className="block min-h-8 text-xs font-semibold leading-4 text-neutral-600">{t('dashTileHighRisk')}</span>
                 <span className="mt-1 block text-[28px] font-bold tabular-nums text-neutral-900">{tiles.highRisk.length}</span>
                 <span className="block truncate text-xs text-neutral-500">
                   {tiles.highRisk.length > 0 ? tiles.highRisk.map((i) => i.name).join(' · ') : '—'}
                 </span>
               </button>
               <button type="button" onClick={() => go({ path: '/care' })} className={`${tileBase} border-neutral-200 bg-white hover:bg-neutral-50`}>
-                <span className="block text-xs font-semibold text-neutral-600">{t('dashTileCare')}</span>
+                <span className="block min-h-8 text-xs font-semibold leading-4 text-neutral-600">{t('dashTileCare')}</span>
                 <span className="mt-1 block text-[28px] font-bold tabular-nums text-neutral-900">{tiles.care}</span>
                 <span className={`block text-xs ${tiles.careLate > 0 ? 'font-medium text-red-700' : 'text-neutral-500'}`}>
                   {tiles.careLate > 0 ? t('dashNLate', { n: tiles.careLate }) : t('dashNoneLate')}

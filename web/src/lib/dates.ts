@@ -43,8 +43,15 @@ export function formatTimeString12h(value: string | null | undefined): string {
 /** A Date's calendar date in long form, e.g. "October 5, 2026". Used by the
  *  Dashboard header's prominent date display. */
 export function formatLongDate(date: Date): string {
+  if (dateDisplayLanguage === 'tl') {
+    return `${FILIPINO_MONTHS[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`
+  }
   return date.toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
 }
+
+// Full names in Tagalog (the top bar's date; same as the phone's Home).
+const FILIPINO_MONTHS = ['Enero', 'Pebrero', 'Marso', 'Abril', 'Mayo', 'Hunyo', 'Hulyo', 'Agosto', 'Setyembre', 'Oktubre', 'Nobyembre', 'Disyembre']
+const FILIPINO_DAYS = ['Linggo', 'Lunes', 'Martes', 'Miyerkules', 'Huwebes', 'Biyernes', 'Sabado']
 
 /** A `YYYY-MM-DD` date's short month + day, e.g. "Sep 25" — no year, for a
  *  concise inline helper (a date-range hint) where the year is implied by
@@ -60,6 +67,7 @@ export function formatShortDate(value: string | null | undefined): string {
 /** A Date's weekday name, e.g. "Monday". Pairs with `formatLongDate` on the
  *  Dashboard header. */
 export function formatWeekday(date: Date): string {
+  if (dateDisplayLanguage === 'tl') return FILIPINO_DAYS[date.getDay()]
   return date.toLocaleDateString('en-US', { weekday: 'long' })
 }
 

@@ -235,8 +235,8 @@ export function SowManagementPage() {
     <div className="min-h-full bg-neutral-50">
       {/* Header band */}
       <div className="border-b border-neutral-200 bg-white px-6 pt-6">
-        <div className="mb-5 flex items-center justify-between">
-          <div>
+        <div className="mb-5 flex items-center justify-between gap-4">
+          <div className="min-w-0">
             <h1 className="text-2xl font-bold text-neutral-900">
               {t('sowManagementTitle')}
             </h1>
@@ -253,12 +253,12 @@ export function SowManagementPage() {
             </p>
           </div>
           {activeTab === 'sows' ? (
-            <Button size="sm" onClick={() => setSowModalOpen(true)}>
+            <Button size="sm" className="shrink-0 whitespace-nowrap" onClick={() => setSowModalOpen(true)}>
               <Plus className="size-4" />
               {t('registerSow')}
             </Button>
           ) : (
-            <Button size="sm" onClick={() => setBoarModalOpen(true)}>
+            <Button size="sm" className="shrink-0 whitespace-nowrap" onClick={() => setBoarModalOpen(true)}>
               <Plus className="size-4" />
               {t('registerBoar')}
             </Button>

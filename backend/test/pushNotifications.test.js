@@ -17,7 +17,7 @@ test("pop-up text: the same title and message as the 🔔 list, in the person's 
   assert.match(heat.body, /Nov 1/);
   // The same title style as the lists ("New farm task"); Filipino.
   const assigned = pushTextFor({ type: "taskAssigned", data: { taskTitle: "Clean pen 3" } }, { lang: "tl" });
-  assert.equal(assigned.title, "Bagong gawain sa bukid");
+  assert.equal(assigned.title, "Bagong gawain sa farm");
   assert.match(assigned.body, /Clean pen 3/);
 });
 

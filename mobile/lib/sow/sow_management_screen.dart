@@ -1,6 +1,7 @@
 import '../core/pens.dart';
 import '../shared/widgets/pen_controls.dart';
 import 'package:flutter/material.dart';
+import '../core/sow_order.dart';
 import '../shared/widgets/rise_in.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
@@ -433,15 +434,16 @@ class _SowsSection extends StatelessWidget {
     }
     // Only the picked pen's sows (farms that record pens).
     final pens = farmPens(c.activeSows.map((s) => s.pen));
+    // By tag / name, numbers counted (001, 002 … 010; names A–Z). Same as Web.
     final active = [
       for (final s in c.filterActive(query))
         if (pens.isEmpty || inPen(s.pen, penFilter)) s,
-    ];
+    ]..sort(compareSowTags);
     final statusFiltered = statusTab == _StatusTab.all
         ? active
         : active.where((s) => groupOf(s) == statusTab).toList();
     int countOf(_StatusTab g) => active.where((s) => groupOf(s) == g).length;
-    final archived = c.archivedSows;
+    final archived = [...c.archivedSows]..sort(compareSowTags);
     final isOwner = context.watch<AuthController>().isOwner;
     final careRecords =
         context.watch<VaccinationController?>()?.records ?? const <VaccinationRecord>[];
@@ -717,8 +719,8 @@ class _BoarsSection extends StatelessWidget {
     final active = [
       for (final b in c.filterActive(query))
         if (pens.isEmpty || inPen(b.pen, penFilter)) b,
-    ];
-    final archived = c.archivedBoars;
+    ]..sort((a, b) => compareTags(a.boarNumber, b.boarNumber));
+    final archived = [...c.archivedBoars]..sort((a, b) => compareTags(a.boarNumber, b.boarNumber));
     final isOwner = context.watch<AuthController>().isOwner;
 
     return Column(

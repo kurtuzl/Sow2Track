@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'menu_select.dart';
 
 import '../../core/app_colors.dart';
 import 'lucide_icons.dart';
@@ -28,31 +29,25 @@ class FilterDropdown<T> extends StatelessWidget {
         border: Border.all(color: AppColors.neutral200),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<T>(
-          value: value,
-          isExpanded: true,
-          borderRadius: BorderRadius.circular(12),
-          icon: const LucideIcon(
-            Lucide.chevronDown,
-            size: 20,
-            color: AppColors.neutral400,
-          ),
+      // The app's rounded menu (✓ on the picked one). "All …" is `null`.
+      child: AppMenuButton<T>(
+        value: value,
+        items: items,
+        onChanged: onChanged,
+        child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
-          style: const TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-            color: AppColors.neutral700,
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  items.where((i) => i.value == value).firstOrNull?.label ?? '',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.neutral700),
+                ),
+              ),
+              const LucideIcon(Lucide.chevronDown, size: 20, color: AppColors.neutral400),
+            ],
           ),
-          items: [
-            for (final item in items)
-              DropdownMenuItem<T>(value: item.value, child: Text(item.label)),
-          ],
-          // `T` is always instantiated nullable at every call site (the
-          // dropdown's "All Categories"/"All Events" option is `value: null`)
-          // — forward every selection, including null, instead of dropping
-          // it. The cast is safe: `v` is always a valid `T` at runtime here.
-          onChanged: (v) => onChanged(v as T),
         ),
       ),
     );

@@ -12,6 +12,7 @@ import { actionRecordedByText, assessmentDayText } from '../../lib/actionTaken'
 import { signsOf } from '../../lib/assessmentRules'
 import { AnswersGrid } from './AssessmentAnswers'
 import { AssessmentPhotos } from './AssessmentPhotos'
+import { ScrollHint } from '../ui/ScrollHint'
 
 interface Props {
   breeding: Breeding
@@ -115,7 +116,7 @@ export function GestationAssessmentsModal({
         </div>
 
         {/* Scrollable body */}
-        <div className="flex-1 overflow-y-auto px-6 pb-6">
+        <ScrollHint className="px-6 pb-6">
           {rows.length === 0 ? (
             <div className="py-16 text-center">
               <ClipboardList className="mx-auto mb-3 size-12 text-neutral-300" />
@@ -249,7 +250,7 @@ export function GestationAssessmentsModal({
               ))}
             </div>
           )}
-        </div>
+        </ScrollHint>
 
         {/* Footer */}
         <div className="flex-shrink-0 border-t border-neutral-200 px-6 py-4">

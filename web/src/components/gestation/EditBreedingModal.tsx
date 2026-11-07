@@ -8,7 +8,7 @@ import { formatDisplayDate, formatReadableDate, getTodayString } from '../../lib
 import { expectedFarrowingDate, lastFarrowingOf } from '../../lib/gestation'
 import { FieldError } from '../ui/FormNotes'
 import { BreedingButtons, BreedingDateNote, BreedingInfoLine } from './BreedingFormParts'
-import { REQUIRED_MARK, selectClass } from '../../lib/formStyles'
+import { REQUIRED_MARK } from '../../lib/formStyles'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, VaccinationRecord } from '../../lib/types'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
@@ -20,6 +20,7 @@ import { BreedingEditNotes } from './EditConsequences'
 import { ConfirmDialog } from '../ui/ConfirmDialog'
 import { AlertCircle } from 'lucide-react'
 import { movedToast } from './movedToast'
+import { MenuSelect } from '../../components/ui/MenuSelect'
 
 interface EditBreedingModalProps {
   breeding: Breeding
@@ -233,28 +234,24 @@ export function EditBreedingModal({
           >
             {t('boar')}
           </label>
-          <select
+          <MenuSelect
             id={boarSelectId}
-            required
+            size="field"
             value={boarId}
-            onChange={(e) => {
-              setBoarId(e.target.value)
+            onChange={(v) => {
+              setBoarId(v)
               setBoarError('')
             }}
-            aria-invalid={boarError ? true : undefined}
-            className={selectClass(boarError)}
-          >
-            <option value="">{t('chooseBoar')}</option>
-            {boarOptions.map((boar) => (
-              <option key={boar.id} value={boar.id}>
-                {boar.boarNumber} — {boar.breed || t('unknownBreed')}
-                {boar.archived ? ` ${t('archivedTag')}` : ''}
-              </option>
-            ))}
-            {unknownBoar && (
-              <option value={unknownBoar}>{unknownBoar}</option>
-            )}
-          </select>
+            invalid={Boolean(boarError)}
+            options={[
+              { value: '', label: t('chooseBoar'), muted: true },
+              ...boarOptions.map((boar) => ({
+                value: boar.id,
+                label: `${boar.boarNumber} — ${boar.breed || t('unknownBreed')}${boar.archived ? ` ${t('archivedTag')}` : ''}`,
+              })),
+              ...(unknownBoar ? [{ value: unknownBoar, label: unknownBoar }] : []),
+            ]}
+          />
           <FieldError error={boarError} />
         </div>
 

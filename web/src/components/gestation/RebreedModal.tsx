@@ -6,6 +6,7 @@ import { formatReadableDate, getTodayString } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding } from '../../lib/types'
 import type { RebreedInput } from '../../lib/api/breedings'
+import { MenuSelect } from '../../components/ui/MenuSelect'
 
 /** Rebreed a sow whose breeding didn't take: when, and with which boar —
  *  breed her when she shows heat (no day count). Shared by Breeding &
@@ -76,21 +77,16 @@ export function RebreedModal({
           <label htmlFor={boarSelectId} className="mb-1.5 block text-sm font-medium text-neutral-700">
             {t('boar')}
           </label>
-          <select
+          <MenuSelect
             id={boarSelectId}
+            size="field"
             value={rebreedBoar}
-            onChange={(e) => setRebreedBoar(e.target.value)}
-            className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          >
-            <option value="">
-              {breeding.boarId ? t('sameAsBeforeWithBoar', { name: currentBoarLabel }) : t('sameAsBefore')}
-            </option>
-            {availableBoars.map((boar) => (
-              <option key={boar.id} value={boar.id}>
-                {boar.boarNumber} — {boar.breed || t('unknownBreed')}
-              </option>
-            ))}
-          </select>
+            onChange={setRebreedBoar}
+            options={[
+              { value: '', label: breeding.boarId ? t('sameAsBeforeWithBoar', { name: currentBoarLabel }) : t('sameAsBefore') },
+              ...availableBoars.map((boar) => ({ value: boar.id, label: `${boar.boarNumber} — ${boar.breed || t('unknownBreed')}` })),
+            ]}
+          />
         </div>
         <BreedingButtons
           cancelLabel={t('cancel')}

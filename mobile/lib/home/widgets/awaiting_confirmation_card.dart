@@ -1,6 +1,7 @@
 import '../../shared/widgets/pen_controls.dart';
 import '../../pregnancy_check/heat_check_sheet.dart' show heatCheckErrorText;
 import 'package:flutter/material.dart';
+import '../../shared/widgets/menu_select.dart';
 import 'package:provider/provider.dart';
 
 import '../../breeding/sheets/edit_breeding_sheet.dart';
@@ -871,7 +872,7 @@ class _RebreedForm extends StatelessWidget {
           const SizedBox(height: 14),
           Text(context.t('boar'), style: label),
           const SizedBox(height: 6),
-          DropdownButtonFormField<String?>(
+          AppDropdownField<String?>(
             initialValue: selectedBoarId,
             isExpanded: true,
             decoration: InputDecoration(hintText: sameAsBefore),

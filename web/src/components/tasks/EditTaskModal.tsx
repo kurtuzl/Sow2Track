@@ -17,6 +17,7 @@ import { WhoPicker } from './WhoPicker'
 import { FieldNote, StillNeeded } from '../ui/FormNotes'
 import { goToFirstProblem } from '../../hooks/useFormCheck'
 import { getTodayString, isPastTimeToday } from '../../lib/dates'
+import { MenuSelect } from '../../components/ui/MenuSelect'
 
 interface EditTaskModalProps {
   task: Task
@@ -166,21 +167,20 @@ function GeneralEditTaskModal({
           >
             {t('relatedSowLabel')} <span className="font-normal text-neutral-400">({t('optional')})</span>
           </label>
-          <select
+          <MenuSelect
             id="edit-task-sow"
+            size="field"
             value={sowId}
             disabled={forPlan}
-            onChange={(e) => setSowId(e.target.value)}
-            className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          >
-            <option value="">{t('noSpecificSow')}</option>
-            {activeSows.map((sow) => (
-              <option key={sow.id} value={sow.id}>
-                {sow.tagId} — {sow.breed || '—'}
-                {stageOf(sow.id) ? ` · ${t(sowStageLabelKey(stageOf(sow.id)!))}` : ''}
-              </option>
-            ))}
-          </select>
+            onChange={setSowId}
+            options={[
+              { value: '', label: t('noSpecificSow'), muted: true },
+              ...activeSows.map((sow) => ({
+                value: sow.id,
+                label: `${sow.tagId} — ${sow.breed || '—'}${stageOf(sow.id) ? ` · ${t(sowStageLabelKey(stageOf(sow.id)!))}` : ''}`,
+              })),
+            ]}
+          />
         </div>
 
         <WhoPicker caretakers={assignmentOptions} value={assignedTo} onChange={setAssignedTo} />

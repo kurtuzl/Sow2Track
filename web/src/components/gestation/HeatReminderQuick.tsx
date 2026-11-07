@@ -5,6 +5,7 @@ import { Button } from '../ui/Button'
 import { getMyProfile, updateMyProfile } from '../../lib/api/users'
 import { reminderHourLabel } from '../../lib/pregnancyCheck'
 import { useLanguage } from '../../hooks/useLanguage'
+import { MenuSelect } from '../../components/ui/MenuSelect'
 
 /** Morning hours offered for heat check reminders — same as Settings. */
 const HOURS = [5, 6, 7, 8, 9]
@@ -50,19 +51,15 @@ export function HeatReminderQuick({
       <div className="space-y-4 p-6" data-testid="heat-reminder-quick">
         <label className="block">
           <span className="mb-1.5 block text-sm font-medium text-neutral-700">{t('heatReminderTimeLabel')}</span>
-          <select
-            value={time}
+          <MenuSelect
+            testId="heat-reminder-quick-time"
+            ariaLabel={t('heatReminderTimeLabel')}
+            size="field"
+            value={String(time)}
             disabled={!enabled}
-            onChange={(e) => setTime(parseInt(e.target.value, 10))}
-            data-testid="heat-reminder-quick-time"
-            className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500 disabled:bg-neutral-100 disabled:text-neutral-400"
-          >
-            {HOURS.map((h) => (
-              <option key={h} value={h}>
-                {reminderHourLabel(h)}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => setTime(parseInt(v, 10))}
+            options={HOURS.map((h) => ({ value: String(h), label: reminderHourLabel(h) }))}
+          />
         </label>
         <label className="flex items-center gap-2.5 text-sm text-neutral-800">
           <input

@@ -9,6 +9,7 @@ import { LanguageContext } from '../../context/language-context'
 import { translations, formatTranslation, type TranslationKey } from '../../lib/i18n/translations'
 import * as usersApi from '../../lib/api/users'
 import type { NotificationSettings } from '../../lib/api/users'
+import { pickMenu } from '../ui/menuSelectTesting'
 
 vi.mock('../../lib/api/users', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../lib/api/users')>()
@@ -105,7 +106,7 @@ describe('NotificationSettingsModal — one window, one Save', () => {
     renderModal()
     await waitForLoaded()
 
-    fireEvent.change(screen.getByLabelText('Task Reminder'), { target: { value: '0' } })
+    pickMenu(screen.getByLabelText('Task Reminder'), '0')
     fireEvent.click(screen.getByRole('switch', { name: 'Caretaker updates' }))
     fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }))
 
@@ -130,7 +131,7 @@ describe('NotificationSettingsModal — one window, one Save', () => {
     renderModal()
     await waitForLoaded()
 
-    fireEvent.change(screen.getByLabelText('Task Reminder'), { target: { value: '0' } })
+    pickMenu(screen.getByLabelText('Task Reminder'), '0')
     fireEvent.click(screen.getByRole('button', { name: 'Save Settings' }))
 
     await waitFor(() => expect(usersApi.updateMyProfile).toHaveBeenCalledTimes(1))

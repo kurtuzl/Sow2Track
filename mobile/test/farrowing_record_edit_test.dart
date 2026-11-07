@@ -97,7 +97,9 @@ void main() {
     final api = await _pump(tester, [_farrowed('old', '2025-01-01'), latest], latest);
     expect(find.byKey(const Key('removeFarrowingRecord')), findsNothing); // not on the record
     await openEdit(tester);
-    await tester.ensureVisible(find.byKey(const Key('removeFarrowingRecord')));
+    // Into the middle (the sheet's "↓ More below" sits at its bottom).
+    await Scrollable.ensureVisible(tester.element(find.byKey(const Key('removeFarrowingRecord'))), alignment: 0.5);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('removeFarrowingRecord')));
     await tester.pumpAndSettle();
     expect(find.text("What's wrong with this record?"), findsOneWidget);

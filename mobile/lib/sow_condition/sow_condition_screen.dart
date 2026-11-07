@@ -98,6 +98,9 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
   // The Pen filter (farms that record pens), remembered on this device —
   // the order stays: who needs a check first. Same as Web.
   String _pen = '';
+
+  /// Group by pen — the same switch (and setting) as Sow & Boar.
+  bool _grouped = true;
   HealthTab get _tab =>
       widget.care ? HealthTab.vaccination : HealthTab.assessment;
   late final String? _focusSowId = widget.focusSowId;
@@ -125,6 +128,7 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
     _short.addListener(_shortChanged);
     _short.load();
     loadPenFilter('health').then((v) => mounted ? setState(() => _pen = v) : null);
+    loadGroupByPen().then((on) => mounted ? setState(() => _grouped = on) : null);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final c = context.read<HealthAssessmentController>();
       // Caretakers' tasks (for each sow's pending Health Assessment task)
@@ -464,7 +468,14 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
       for (final row in c.rows)
         if (focus != null ? row.sowId == focus : _matches(row)) row,
     ];
-    final rows = matching;
+    final farmHasPens = farmPens(c.sows.where((s) => !s.archived).map((s) => s.pen)).isNotEmpty;
+    final penGrouped = _grouped && farmHasPens && focus == null;
+    String penOfRow(ConditionRow r) => r.sow?.pen ?? '';
+    // Grouped: pens A–Z ("No pen" last), each still problems first.
+    final rows = penGrouped
+        ? [for (final g in groupByPen(matching, penOfRow)) ...g.items]
+        : matching;
+    int penCount(String pen) => rows.where((r) => penKey(penOfRow(r)) == penKey(pen)).length;
     // One sow shown (from a task): always her full card.
     final shortOn = _short.on && focus == null;
     // Opened from a Health check task (its banner on top).
@@ -498,6 +509,14 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
                   },
                 ),
               // Short list: one row per sow, tap one for her card.
+              if (farmHasPens)
+                GroupByPenSwitch(
+                  on: _grouped,
+                  onChanged: (on) {
+                    setState(() => _grouped = on);
+                    saveGroupByPen(on);
+                  },
+                ),
               ShortListSwitch(on: _short.on, onChanged: _short.setOn),
             ],
           ),
@@ -562,6 +581,10 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
           for (var i = 0; i < rows.length; i++)
             RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (i != 0) SizedBox(height: shortOn ? 8 : 16),
+            if (penGrouped && (i == 0 || penKey(penOfRow(rows[i - 1])) != penKey(penOfRow(rows[i])))) ...[
+              if (i != 0) const SizedBox(height: 8),
+              PenGroupHeader(pen: penOfRow(rows[i]).trim(), count: penCount(penOfRow(rows[i]))),
+            ],
             HighlightFrame(
               key: rows[i].sowId == _highlightSowId
                   ? const Key('highlightedSow')

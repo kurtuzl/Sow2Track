@@ -51,11 +51,12 @@ import { ViewAllSowsButton } from '../../components/ui/ViewAllSowsButton'
 import { WhoBox } from '../../components/ui/WhoBox'
 import { daysBetweenDates } from '../../lib/gestation'
 import { useLiveRefresh } from '../../hooks/useLiveRefresh'
-import { PenFilter, PenTag } from '../../components/pens/PenControls'
+import { GroupByPenSwitch, PenFilter, PenGroupHeading, PenTag } from '../../components/pens/PenControls'
+import { compareSowTags } from '../../lib/sowOrder'
 import { OpenCard, ShortListCount, ShortListSwitch, ShortListTip } from '../../components/shortList/ShortList'
 import { HealthShortRow } from '../../components/sowCondition/HealthShortRow'
 import { useShortList } from '../../hooks/useShortList'
-import { farmPens, inPen, savePenFilter, savedPenFilter } from '../../lib/pens'
+import { farmPens, groupByPen, groupByPenOn, inPen, penKey, savePenFilter, savedPenFilter, setGroupByPenOn } from '../../lib/pens'
 
 type RiskFilter = 'all' | RiskLevel | 'none'
 
@@ -274,6 +275,8 @@ export function SowConditionPage() {
   const pens = useMemo(() => farmPens(sows.filter((s) => !s.archived).map((s) => s.pen)), [sows])
   const [penFilter, setPenFilter] = useState(() => savedPenFilter('health'))
   const shortList = useShortList('health')
+  // Group by pen — the same switch (and setting) as Sow & Boar.
+  const [grouped, setGrouped] = useState(groupByPenOn)
   // One sow shown (from a task): always her full card.
   const shortOn = shortList.on && !focusedSowId
   const stageRows = useMemo(() => {
@@ -343,7 +346,8 @@ export function SowConditionPage() {
       .sort((a, b) => {
         const ra = a.latestAssessment ? rank[a.latestAssessment.riskLevel] : 3
         const rb = b.latestAssessment ? rank[b.latestAssessment.riskLevel] : 3
-        return ra - rb
+        // Attention → Monitoring → Normal → Not assessed; then by tag.
+        return ra - rb || compareSowTags(a.sow, b.sow)
       })
   }, [stageRows, stageTab, focusedSowId, assessments])
 
@@ -365,13 +369,17 @@ export function SowConditionPage() {
   // Awaiting Check and Open have their own tabs now: no groups inside a tab.
   const showGroups = false
   const groupOf = (stage: AssessmentStage) => (stage === 'bred' ? 'waiting' : 'open')
+  const penGrouped = grouped && pens.length > 0 && !focusedSowId
   const displayData = useMemo(
     () =>
-      showGroups
-        ? [...filteredData.filter((d) => d.stage === 'bred'), ...filteredData.filter((d) => d.stage !== 'bred')]
-        : filteredData,
-    [filteredData, showGroups],
+      penGrouped
+        ? groupByPen(filteredData, (d) => d.sow.pen).flatMap((g) => g.items)
+        : showGroups
+          ? [...filteredData.filter((d) => d.stage === 'bred'), ...filteredData.filter((d) => d.stage !== 'bred')]
+          : filteredData,
+    [filteredData, showGroups, penGrouped],
   )
+  const penCount = (pen: string | null | undefined) => displayData.filter((d) => penKey(d.sow.pen ?? '') === penKey(pen ?? '')).length
 
   const assessing = assessingSowId ? (stageRows.find((r) => r.sow.id === assessingSowId) ?? null) : null
 
@@ -585,6 +593,15 @@ export function SowConditionPage() {
                 savePenFilter('health', v)
               }}
             />
+            {pens.length > 0 && (
+              <GroupByPenSwitch
+                on={grouped}
+                onChange={(on) => {
+                  setGrouped(on)
+                  setGroupByPenOn(on)
+                }}
+              />
+            )}
             {/* Short list: one row per sow, tap one for her card. */}
             <ShortListSwitch on={shortList.on} onChange={shortList.setOn} />
           </div>
@@ -1043,8 +1060,15 @@ export function SowConditionPage() {
                       </div>
                     </div>
                   )
+                  const penStarts =
+                    penGrouped && (index === 0 || penKey(displayData[index - 1].sow.pen ?? '') !== penKey(sow.pen ?? ''))
                   return (
                     <Fragment key={sow.id}>
+                    {penStarts && (
+                      <div className="col-span-full pt-1">
+                        <PenGroupHeading pen={(sow.pen ?? '').trim()} count={penCount(sow.pen)} />
+                      </div>
+                    )}
                     {groupStarts && (
                       <div
                         data-testid={`health-group-${group}`}

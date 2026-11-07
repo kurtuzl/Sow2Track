@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../shared/widgets/menu_select.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -12,6 +13,8 @@ import '../../state/boar_controller.dart';
 import '../../shared/widgets/form_notes.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import '../widgets/identification_fields.dart';
+import '../../core/next_id.dart';
+import 'register_in_a_row.dart';
 
 /// Figma `pages/SowProfile.tsx` → `AddBoarSheet` → `POST /api/boars`. Register
 /// Single or Register Multiple (Save & Add Another / Done, with a session chip
@@ -73,6 +76,12 @@ class _AddBoarFormState extends State<_AddBoarForm> {
   bool _tried = false;
   final List<String> _added = [];
 
+  /// Register Multiple: one by one or ear tags in a row.
+  RegisterWay _way = RegisterWay.oneByOne;
+
+  /// One by one: the last one saved and what's kept from it ("Duroc · Pen 2").
+  ({String id, String what})? _lastSaved;
+
   @override
   void dispose() {
     _boarId.dispose();
@@ -85,15 +94,26 @@ class _AddBoarFormState extends State<_AddBoarForm> {
   }
 
   // Register Multiple: the way stays chosen for the next one.
-  void _resetFields() {
-    _boarId.clear();
+  void _resetFields(String savedId, Set<String> taken) {
+    // The same breed and pen as the last one — only the number is new
+    // (suggested: the next free one; names: empty). Weight, looks and notes
+    // clear.
+    _lastSaved = (
+      id: savedId,
+      what: [
+        _breed == _otherBreed ? _otherBreedText.text.trim() : _breed,
+        _pen.text.trim(),
+      ].where((x) => x.isNotEmpty).join(' · '),
+    );
+    final lower = savedId.toLowerCase();
+    _boarId.text = _idType == idTypeName
+        ? ''
+        : nextFreeId(savedId, (x) => x == lower || taken.contains(x)).id;
     _weight.clear();
     _notes.clear();
-    _otherBreedText.clear();
     _looks.clear();
-    _pen.clear();
     _tried = false;
-    setState(() => _breed = _breeds.first);
+    setState(() {});
   }
 
   /// Creates one boar. Returns the trimmed Boar ID on success, `null` on failure.
@@ -165,7 +185,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
       _added.add(id);
       _saving = false;
     });
-    _resetFields();
+    _resetFields(id, _takenIds());
     showSnack(
       context,
       context.tRead('registeredAddNext', {
@@ -190,12 +210,23 @@ class _AddBoarFormState extends State<_AddBoarForm> {
     Navigator.of(context).pop();
   }
 
+  Set<String> _takenIds({bool watch = false}) => {
+        for (final x in watch
+            ? context.watch<BoarController>().boars
+            : context.read<BoarController>().boars)
+          x.boarNumber.trim().toLowerCase(),
+        for (final n in _added) n.trim().toLowerCase(),
+      };
+
   @override
   Widget build(BuildContext context) {
-    final taken = {
-      for (final b in context.watch<BoarController>().boars) b.boarNumber.trim().toLowerCase(),
-      for (final n in _added) n.trim().toLowerCase(),
-    };
+    final taken = _takenIds(watch: true);
+    // The next number after the last one saved (used ones skipped) — with a
+    // note while the box still holds it. Names: none.
+    final suggestion = _mode == _Mode.multiple && _lastSaved != null && _idType != idTypeName
+        ? nextFreeId(_lastSaved!.id, taken.contains)
+        : null;
+    final suggested = suggestion != null && suggestion.id.isNotEmpty && _boarId.text.trim() == suggestion.id;
     final typed = _boarId.text.trim();
     final missing = [
       if (_idType == null) context.t('idTypeStillNeeded'),
@@ -214,12 +245,31 @@ class _AddBoarFormState extends State<_AddBoarForm> {
             enabled: !_saving,
             onChanged: (m) => setState(() {
               _mode = m;
-              if (m == _Mode.single) _added.clear();
+              if (m == _Mode.single) {
+                _added.clear();
+                _lastSaved = null;
+              }
             }),
           ),
+          if (_mode == _Mode.multiple) ...[
+            const SizedBox(height: 12),
+            RegisterWayPicker(way: _way, enabled: !_saving, onWay: (w) => setState(() => _way = w)),
+          ],
           const SizedBox(height: 20),
+          if (_mode == _Mode.multiple && _way == RegisterWay.inARow)
+            RegisterInARow(
+              boar: true,
+              breeds: _breeds,
+              otherBreed: _otherBreed,
+              onSaved: widget.created.add,
+            )
+          else ...[
           if (_mode == _Mode.multiple && _added.isNotEmpty) ...[
             _SessionList(added: _added),
+            const SizedBox(height: 16),
+          ],
+          if (_mode == _Mode.multiple && _lastSaved != null) ...[
+            RegisterKeptLine(prev: _lastSaved!.id, what: _lastSaved!.what),
             const SizedBox(height: 16),
           ],
           BoarFormFields(
@@ -232,6 +282,11 @@ class _AddBoarFormState extends State<_AddBoarForm> {
               pen: _pen,
               enabled: !_saving,
               takenIds: taken,
+              idHint: suggested
+                  ? (suggestion.skipped.isNotEmpty
+                        ? context.t('regNextSkip', {'used': suggestion.skipped.join(', '), 'id': suggestion.id})
+                        : context.t('regNextHint', {'prev': _lastSaved!.id}))
+                  : null,
               idTypeError: _tried && _idType == null ? context.t('pickIdType') : null,
             ),
             boarId: _boarId,
@@ -277,6 +332,7 @@ class _AddBoarFormState extends State<_AddBoarForm> {
                 ),
               ],
             ),
+          ],
         ],
       ),
     );
@@ -454,7 +510,7 @@ class BoarFormFields extends StatelessWidget {
         const SizedBox(height: 16),
         _Label(context.t('breed')),
         const SizedBox(height: 6),
-        DropdownButtonFormField<String>(
+        AppDropdownField<String>(
           initialValue: breed,
           isExpanded: true,
           items: [

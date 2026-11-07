@@ -1,6 +1,7 @@
 import '../../core/pens.dart';
 import '../../shared/widgets/pen_controls.dart';
 import 'package:flutter/material.dart';
+import '../../core/sow_order.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
@@ -207,7 +208,8 @@ class _Body extends StatelessWidget {
       );
     }
 
-    final sows = home.sows;
+    // By tag / name, numbers counted. Same as the Owner's list and Web.
+    final sows = [...home.sows]..sort(compareSowTags);
     final count = sows.length;
     // In Gestation / Awaiting Check / Lactating / Open — from her breeding
     // records (same as the Owner's Sow & Boar Management): bred and waiting

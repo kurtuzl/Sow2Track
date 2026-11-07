@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../shared/widgets/scroll_hint.dart';
 import '../core/motion.dart';
 
 import '../shared/widgets/lucide_icons.dart';
@@ -256,7 +257,7 @@ class _FarmListView extends StatelessWidget {
           onClose: () => Navigator.of(context).pop(),
         ),
         Flexible(
-          child: SingleChildScrollView(
+          child: HintedScrollView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -993,7 +994,7 @@ class _FarmFormState extends State<_FarmForm> {
           onClose: widget.onCancel,
         ),
         Flexible(
-          child: SingleChildScrollView(
+          child: HintedScrollView(
             padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

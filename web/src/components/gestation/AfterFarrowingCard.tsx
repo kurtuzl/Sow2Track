@@ -102,7 +102,7 @@ export function AfterFarrowingCard({
         {/* One big number for what matters now: days to weaning. */}
         <div className={`min-h-[96px] rounded-xl border p-3 ${tone.box}`}>
           <div className="flex items-end justify-between gap-3">
-            <p data-testid={`after-farrowing-weaning-${breeding.id}`} className={`whitespace-nowrap ${tone.big}`}>
+            <p data-testid={`after-farrowing-weaning-${breeding.id}`} className={`min-w-0 ${daysToWeaning > 0 ? "whitespace-nowrap" : ""} ${tone.big}`}>
               {daysToWeaning > 0 ? (
                 <>
                   <span className="text-xl font-bold">{daysToWeaning}</span>{' '}

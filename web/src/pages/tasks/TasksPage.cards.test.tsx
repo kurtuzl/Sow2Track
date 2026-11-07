@@ -14,6 +14,7 @@ import * as tasksApi from '../../lib/api/tasks'
 import * as sowsApi from '../../lib/api/sows'
 import * as caretakersApi from '../../lib/api/caretakers'
 import type { Task } from '../../lib/types'
+import { pickMenu, menuOptionLabels } from '../../components/ui/menuSelectTesting'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('../../lib/api/tasks', async (importOriginal) => {
@@ -413,13 +414,13 @@ describe('TasksPage header — status filter row + full-width category dropdown 
     ])
     renderPage()
     await screen.findByText('Task over')
-    const select = screen.getByTestId('task-category-filter') as HTMLSelectElement
-    expect(select.value).toBe('all')
+    const select = screen.getByTestId('task-category-filter')
+    expect(select.textContent).toBe(en.allKinds)
     expect(select.className).toContain('rounded-xl')
-    expect(select.className).toContain('appearance-none')
-    expect(select.className).toContain('border-neutral-200')
+    expect(select.className).toContain('border-neutral-300')
     expect(screen.getByTestId('task-category-icon').getAttribute('class')).toContain('text-neutral-400')
-    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+    fireEvent.click(select)
+    expect(menuOptionLabels()).toEqual([
       en.allKinds,
       en.kindFarmTasks,
       en.kindHealthCheck,
@@ -427,12 +428,13 @@ describe('TasksPage header — status filter row + full-width category dropdown 
       en.navCare,
     ])
 
-    fireEvent.change(select, { target: { value: 'farm' } })
+    fireEvent.click(select)
+    pickMenu(select, 'farm')
     expect(screen.getByText('Task clean')).toBeTruthy()
     expect(screen.getByText('Task feed')).toBeTruthy()
     expect(screen.getByText('Task gen')).toBeTruthy()
     expect(screen.queryByText('Task over')).toBeNull()
-    expect(select.className).toContain('border-emerald-200')
+    expect(select.className).toContain('border-emerald-500')
     expect(screen.getByTestId('task-category-icon').getAttribute('class')).toContain('text-emerald-600')
   })
 })

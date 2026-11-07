@@ -1,5 +1,6 @@
 import type { ComponentType, ReactNode } from 'react'
 import { ArrowRight, X, type LucideIcon } from 'lucide-react'
+import { ScrollHint } from '../ui/ScrollHint'
 
 /**
  * The one layout every Calendar detail window uses (vaccine / care, task,
@@ -71,10 +72,7 @@ export function CalendarDetail({
           </button>
         </div>
 
-        <div
-          className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-neutral-200"
-          style={{ scrollbarWidth: 'thin', scrollbarColor: '#e5e5e5 transparent' }}
-        >
+        <ScrollHint className="space-y-4 px-6 py-5 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-neutral-200 [&::-webkit-scrollbar-track]:bg-transparent" style={{ scrollbarWidth: 'thin', scrollbarColor: '#e5e5e5 transparent' }}>
           <div
             data-testid="calendar-detail-when"
             className={`flex flex-wrap items-center justify-between gap-2 rounded-xl px-4 py-3 ${iconBg}`}
@@ -83,7 +81,7 @@ export function CalendarDetail({
             {status}
           </div>
           {children}
-        </div>
+        </ScrollHint>
 
         <div className="flex-shrink-0 border-t border-neutral-100 px-6 py-4">
           <div className="flex flex-wrap items-center justify-end gap-2">

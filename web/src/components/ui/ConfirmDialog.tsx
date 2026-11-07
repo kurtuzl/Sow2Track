@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom'
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
+import { ScrollHint } from './ScrollHint'
 
 type Tone = 'red' | 'amber' | 'emerald' | 'blue'
 
@@ -66,7 +67,7 @@ export function ConfirmDialog({
         className={`flex max-h-[90vh] w-full ${wide ? 'max-w-xl' : 'max-w-sm'} flex-col overflow-hidden rounded-2xl bg-white text-left shadow-xl anim-pop`}
       >
         {/* Only the middle scrolls: Cancel and the action stay in view. */}
-        <div className="flex min-h-0 items-start gap-3 overflow-y-auto px-6 pt-6">
+        <ScrollHint className="flex items-start gap-3 px-6 pt-6">
           <div className={`flex size-10 flex-shrink-0 items-center justify-center rounded-full ${t.circle}`}>
             <Icon className={`size-5 ${t.icon}`} />
           </div>
@@ -75,7 +76,7 @@ export function ConfirmDialog({
             {message && <div className="text-sm leading-relaxed text-neutral-500">{message}</div>}
             {children}
           </div>
-        </div>
+        </ScrollHint>
         <div className="flex flex-shrink-0 gap-3 px-6 pb-6 pt-5">
           <button
             type="button"

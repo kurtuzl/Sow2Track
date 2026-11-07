@@ -47,6 +47,7 @@ import type { PlanWork } from '../../lib/ownerWork'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
 import { OwnerWorkCard } from '../tasks/OwnerWorkCard'
 import type { Breeding, Caretaker, Sow, Task, VaccinationRecord } from '../../lib/types'
+import { ScrollHint } from '../ui/ScrollHint'
 
 interface Props {
   /** Opened from a tile on their card: that list. */
@@ -722,10 +723,7 @@ export function CaretakerDetailsModal({
           </button>
         </div>
 
-        <div
-          className="flex-1 overflow-y-auto [scrollbar-gutter:stable] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-neutral-200 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1.5"
-          style={{ scrollbarWidth: 'thin', scrollbarColor: '#e5e5e5 transparent' }}
-        >
+        <ScrollHint className="[scrollbar-gutter:stable] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-neutral-200 [&::-webkit-scrollbar-track]:bg-transparent" style={{ scrollbarWidth: 'thin', scrollbarColor: '#e5e5e5 transparent' }}>
           {/* Their workload — the Tasks page's stat cards, as on their card.
               Each opens its list below (tap again: all); the shown one has a ring. */}
           <div className="border-b border-neutral-100 px-6 py-4">
@@ -870,7 +868,7 @@ export function CaretakerDetailsModal({
               )}
             </section>
           </div>
-        </div>
+        </ScrollHint>
       </div>
 
       {editingTask && (

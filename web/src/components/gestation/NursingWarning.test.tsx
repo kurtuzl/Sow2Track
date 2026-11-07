@@ -13,6 +13,7 @@ import { nursingDayOf } from '../../lib/gestation'
 import { breedBlockOf } from '../../lib/litterCare'
 import * as breedingsApi from '../../lib/api/breedings'
 import type { Boar, Breeding, Sow } from '../../lib/types'
+import { pickMenu, menuButtons } from '../ui/menuSelectTesting'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('../../lib/api/breedings', async (importOriginal) => {
@@ -75,9 +76,10 @@ function renderModal(breedings: Breeding[]) {
       />
     </LanguageContext.Provider>,
   )
-  const [sowSelect, boarSelect] = screen.getAllByRole('combobox')
-  fireEvent.change(sowSelect, { target: { value: 's1' } })
-  fireEvent.change(boarSelect, { target: { value: 'bo1' } })
+  const [sowSelect, boarSelect] = menuButtons()
+  pickMenu(sowSelect, 's1')
+  // Still nursing: the form hides the boar choice (nothing to pick).
+  if (boarSelect.isConnected) pickMenu(boarSelect, 'bo1')
   return { onCreated, onBreedingUpdated, submit: () => fireEvent.submit(sowSelect.closest('form')!) }
 }
 const createButton = () => screen.getByRole('button', { name: en.createBreeding }) as HTMLButtonElement

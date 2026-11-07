@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../shared/widgets/menu_select.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
@@ -368,23 +369,25 @@ class _TimingPicker<T> extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: AppColors.emerald200),
                 ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<T>(
-                    value: current,
-                    isExpanded: true,
-                    isDense: true,
-                    icon: const LucideIcon(Lucide.chevronDown, size: 16, color: AppColors.emerald700),
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.emerald800),
-                    items: [
-                      for (final e in items.entries)
-                        DropdownMenuItem<T>(
-                          value: e.key,
-                          child: Text(e.value, overflow: TextOverflow.ellipsis),
+                child: AppMenuButton<T>(
+                  value: current,
+                  items: [for (final e in items.entries) (value: e.key, label: e.value)],
+                  onChanged: onChanged,
+                  child: SizedBox(
+                    height: 34,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            items[current] ?? '',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.emerald800),
+                          ),
                         ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) onChanged(v);
-                    },
+                        const SizedBox(width: 4),
+                        const LucideIcon(Lucide.chevronDown, size: 16, color: AppColors.emerald700),
+                      ],
+                    ),
                   ),
                 ),
               ),

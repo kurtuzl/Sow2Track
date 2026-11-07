@@ -23,6 +23,7 @@ import * as boarsApi from '../../lib/api/boars'
 import * as breedingsApi from '../../lib/api/breedings'
 import * as vaxApi from '../../lib/api/vaccinationRecords'
 import type { Boar, Breeding, Sow, VaccinationRecord } from '../../lib/types'
+import { pickMenu, menuButtons } from './menuSelectTesting'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('../../lib/api/sows', async (o) => {
@@ -102,8 +103,8 @@ describe('New Breeding — before Create', () => {
 
   it('she farrowed today (no live piglets): the date starts empty and says from when', () => {
     renderForm(today)
-    const [sowSelect] = screen.getAllByRole('combobox')
-    fireEvent.change(sowSelect, { target: { value: 's1' } })
+    const [sowSelect] = menuButtons()
+    pickMenu(sowSelect, 's1')
     expect(screen.getByTestId('breeding-date-note').textContent).toBe(
       t('canBreedFrom', { sow: 'AYUNS', date: fmt(today), from: fmt(addDaysToDate(today, 1)) }),
     )
@@ -123,7 +124,7 @@ describe('New Breeding — before Create', () => {
         breedings={[breeding({ completed: true, farrowingDate: addDaysToDate(today, -5), bornAlive: 9 })]}
       />,
     )
-    fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 's1' } })
+    pickMenu(menuButtons()[0], 's1')
     expect(screen.getByTestId('breed-still-nursing').textContent).toContain(
       t('breedBlockedNursing', { sow: 'AYUNS', n: 5 }),
     )

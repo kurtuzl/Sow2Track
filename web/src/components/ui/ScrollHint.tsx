@@ -1,11 +1,22 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { useLanguage } from '../../hooks/useLanguage'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { LanguageContext } from '../../context/language-context'
 
 /** A window's scrolling part that shows it scrolls: a soft white fade at the
  *  bottom with "↓ More below" while there's more (tap it to scroll down),
  *  and a thin line with a light shadow at the top once scrolled down. */
-export function ScrollHint({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  const { t } = useLanguage()
+export function ScrollHint({
+  children,
+  className = '',
+  testId,
+  style,
+}: {
+  children: React.ReactNode
+  className?: string
+  testId?: string
+  style?: React.CSSProperties
+}) {
+  // Its words (English when shown without the language, e.g. in a test).
+  const moreBelow = useContext(LanguageContext)?.t('moreBelow') ?? '↓ More below'
   const box = useRef<HTMLDivElement>(null)
   const [below, setBelow] = useState(false)
   const [scrolled, setScrolled] = useState(false)
@@ -21,14 +32,15 @@ export function ScrollHint({ children, className = '' }: { children: React.React
   useEffect(() => {
     const el = box.current
     if (!el) return
-    const watch = new ResizeObserver(update)
-    watch.observe(el)
-    for (const child of Array.from(el.children)) watch.observe(child)
+    // (No ResizeObserver, e.g. in a test: the other checks still run.)
+    const watch = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    watch?.observe(el)
+    for (const child of Array.from(el.children)) watch?.observe(child)
     const changes = new MutationObserver(update)
     changes.observe(el, { childList: true, subtree: true })
     update()
     return () => {
-      watch.disconnect()
+      watch?.disconnect()
       changes.disconnect()
     }
   }, [update])
@@ -41,7 +53,7 @@ export function ScrollHint({ children, className = '' }: { children: React.React
           scrolled ? 'opacity-100' : 'opacity-0'
         }`}
       />
-      <div ref={box} onScroll={update} className={`min-h-0 flex-1 overflow-y-auto ${className}`}>
+      <div ref={box} data-testid={testId} onScroll={update} style={style} className={`min-h-0 flex-1 overflow-y-auto ${className}`}>
         {children}
       </div>
       <div
@@ -60,7 +72,7 @@ export function ScrollHint({ children, className = '' }: { children: React.React
           below ? 'opacity-100' : 'pointer-events-none opacity-0'
         }`}
       >
-        {t('moreBelow')}
+        {moreBelow}
       </button>
     </div>
   )

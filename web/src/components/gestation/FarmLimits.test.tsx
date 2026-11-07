@@ -14,6 +14,7 @@ import { farrowingDayIssue } from '../../lib/gestation'
 import * as breedingsApi from '../../lib/api/breedings'
 import { toast } from 'sonner'
 import type { Boar, Breeding, Sow } from '../../lib/types'
+import { pickMenu, menuButtons } from '../ui/menuSelectTesting'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 vi.mock('../../lib/api/breedings', async (importOriginal) => {
@@ -125,12 +126,12 @@ describe('New Breeding — after her last farrowing', () => {
         breedings={[{ ...bredDaysAgo(154), completed: true, farrowingDate: lastFarrowing }]}
       />,
     )
-    const [sowSelect, boarSelect] = screen.getAllByRole('combobox')
+    const [sowSelect, boarSelect] = menuButtons()
     // Date typed first (no sow yet, so no limit on the picker), then the sow.
     const [y, m, d] = lastFarrowing.split('-')
     fireEvent.change(screen.getByLabelText(new RegExp(en.breedingDate)), { target: { value: `${m}${d}${y}` } })
-    fireEvent.change(sowSelect, { target: { value: 's1' } })
-    fireEvent.change(boarSelect, { target: { value: 'bo1' } })
+    pickMenu(sowSelect, 's1')
+    pickMenu(boarSelect, 'bo1')
     // Picking her clears that date: Create says to pick one, in red.
     fireEvent.submit(sowSelect.closest('form')!)
     expect(screen.getByText(en.pickBreedingDate)).toBeTruthy()

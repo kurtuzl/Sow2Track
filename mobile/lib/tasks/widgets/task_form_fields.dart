@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../shared/widgets/menu_select.dart';
 import '../../core/motion.dart';
 
 import '../../core/app_colors.dart';
@@ -63,7 +64,7 @@ class TaskCategoryDropdown extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DropdownButtonFormField<TaskCategory>(
+    return AppDropdownField<TaskCategory>(
       initialValue: value,
       isExpanded: true,
       items: [
@@ -141,7 +142,7 @@ class HealthAssessmentSowSelect extends StatelessWidget {
         );
     String name(Sow s) => '${s.tagId} — ${s.breed.isEmpty ? '—' : s.breed}';
 
-    return DropdownButtonFormField<String?>(
+    return AppDropdownField<String?>(
       key: const Key('healthAssessmentSowSelect'),
       initialValue: safeValue,
       isExpanded: true,
@@ -207,7 +208,7 @@ class SowSingleSelect extends StatelessWidget {
     final ids = sows.map((s) => s.id).toSet();
     final safeValue = value != null && ids.contains(value) ? value : null;
 
-    return DropdownButtonFormField<String?>(
+    return AppDropdownField<String?>(
       initialValue: safeValue,
       isExpanded: true,
       items: [

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../shared/widgets/scroll_hint.dart';
 
 import '../core/motion.dart';
 import '../shared/widgets/phone_scale.dart';
@@ -172,7 +173,7 @@ class _AboutSheetState extends State<_AboutSheet> {
             ),
           ),
         Flexible(
-          child: SingleChildScrollView(
+          child: HintedScrollView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
             child: body,
           ),

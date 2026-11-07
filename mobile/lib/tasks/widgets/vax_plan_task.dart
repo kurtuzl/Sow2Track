@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../shared/widgets/menu_select.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
@@ -189,7 +190,7 @@ class _VaxPlanTaskFieldsState extends State<VaxPlanTaskFields> {
             ),
           )
         else ...[
-          DropdownButtonFormField<String>(
+          AppDropdownField<String>(
             key: const Key('vaxTaskSowSelect'),
             initialValue: eligible.any((s) => s.id == widget.sowId)
                 ? widget.sowId

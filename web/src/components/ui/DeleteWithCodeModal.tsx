@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { AlertTriangle, Archive, Trash2, type LucideIcon } from 'lucide-react'
 import { useLanguage } from '../../hooks/useLanguage'
 import { generateConfirmationCode } from '../../lib/confirmationCode'
+import { ScrollHint } from './ScrollHint'
 
 /**
  * A permanent delete of something with records (a sow, a boar, a cycle):
@@ -69,11 +70,7 @@ export function DeleteWithCodeModal({
         data-testid="delete-with-code"
         className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-xl anim-pop"
       >
-        <div
-          data-testid="delete-with-code-body"
-          className="min-h-0 flex-1 overflow-y-auto px-6 pb-2 pt-6 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-neutral-200 [&::-webkit-scrollbar-track]:bg-transparent"
-          style={{ scrollbarWidth: 'thin', scrollbarColor: '#e5e5e5 transparent' }}
-        >
+        <ScrollHint className="px-6 pb-2 pt-6 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-neutral-200 [&::-webkit-scrollbar-track]:bg-transparent" testId="delete-with-code-body" style={{ scrollbarWidth: 'thin', scrollbarColor: '#e5e5e5 transparent' }}>
           <div className="mb-4 flex items-start gap-3">
             <div className="flex size-10 flex-shrink-0 items-center justify-center rounded-full bg-red-100">
               <Trash2 className="size-5 text-red-600" />
@@ -150,7 +147,7 @@ export function DeleteWithCodeModal({
               {error}
             </p>
           )}
-        </div>
+        </ScrollHint>
 
         <div data-testid="delete-with-code-footer" className="flex flex-shrink-0 flex-col gap-2 border-t border-neutral-100 px-6 pb-6 pt-4">
           <div className="flex gap-3">

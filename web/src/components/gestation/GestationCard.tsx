@@ -465,7 +465,7 @@ export function GestationCard({
         {/* One big number for what matters now — same as the Sows & Boars card. */}
         <div data-testid="gestation-card-main" className={`rounded-xl border p-3 ${tone.box}`}>
           <div className="flex items-end justify-between gap-3">
-            <p data-testid="farrowing-countdown-pill" className={`whitespace-nowrap ${tone.big}`}>
+            <p data-testid="farrowing-countdown-pill" className={`min-w-0 ${daysLeft > 0 ? "whitespace-nowrap" : ""} ${tone.big}`}>
               {daysLeft > 0 ? (
                 <>
                   <span className="text-xl font-bold">{daysLeft}</span>{' '}

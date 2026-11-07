@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../shared/widgets/scroll_hint.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_colors.dart';
@@ -79,7 +80,7 @@ class _LoginHelpSheetState extends State<_LoginHelpSheet> {
   Widget build(BuildContext context) {
     return SafeArea(
       top: false,
-      child: SingleChildScrollView(
+      child: HintedScrollView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

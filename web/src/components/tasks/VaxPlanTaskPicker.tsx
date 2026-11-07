@@ -8,6 +8,7 @@ import { CATEGORY_STYLES } from '../sowCondition/vaccination/categoryStyles'
 import { sowStageLabelKey } from '../../lib/sowStageLabels'
 import { isWeaningPlan, type SowStage } from '../../lib/vaccinationTimeline'
 import type { Caretaker, Sow, TaskVaccinationRecordSummary, VaccinationRecord } from '../../lib/types'
+import { MenuSelect } from '../../components/ui/MenuSelect'
 
 interface FieldsProps {
   /** The farm's sows (archived ones are ignored). */
@@ -116,27 +117,28 @@ export function VaxPlanTaskFields({
           </p>
         ) : (
           <>
-            <select
+            <MenuSelect
               id="vax-task-sow"
+              testId="vax-task-sow"
+              size="field"
               value={sowId}
-              onChange={(e) => {
-                onSowChange(e.target.value)
+              onChange={(v) => {
+                onSowChange(v)
                 onPlansChange([])
               }}
-              className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            >
-              <option value="">{t('vaxTaskSelectSow')}</option>
-              {listed.map((s) => {
-                const reason = whyNot(s)
-                const stage = stageOf?.(s.id)
-                return (
-                  <option key={s.id} value={s.id} disabled={reason !== null}>
-                    {s.tagId} · {s.breed || '—'} — {stage ? `${t(sowStageLabelKey(stage))} · ` : ''}
-                    {reason ?? t('vaxTaskPlansCount', { n: (plansBySow.get(s.id) ?? []).filter(isDated).length })}
-                  </option>
-                )
-              })}
-            </select>
+              options={[
+                { value: '', label: t('vaxTaskSelectSow'), muted: true },
+                ...listed.map((s) => {
+                  const reason = whyNot(s)
+                  const stage = stageOf?.(s.id)
+                  return {
+                    value: s.id,
+                    disabled: reason !== null,
+                    label: `${s.tagId} · ${s.breed || '—'} — ${stage ? `${t(sowStageLabelKey(stage))} · ` : ''}${reason ?? t('vaxTaskPlansCount', { n: (plansBySow.get(s.id) ?? []).filter(isDated).length })}`,
+                  }
+                }),
+              ]}
+            />
             {eligible.length === 0 && (
               <p data-testid="vax-task-none-ready" className="mt-1.5 text-xs text-amber-700">
                 {t('vaxTaskNoneReady')}

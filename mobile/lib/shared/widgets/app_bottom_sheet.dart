@@ -4,6 +4,7 @@ import '../../core/motion.dart';
 
 import '../../core/app_colors.dart';
 import 'lucide_icons.dart';
+import 'scroll_hint.dart';
 
 /// The prototype's modal pattern: a `rounded-t-3xl` bottom sheet with a sticky
 /// header (title + close) and a scrollable body, capped at 90% of the screen.
@@ -60,16 +61,45 @@ Future<T?> showAppBottomSheet<T>(
                   ],
                 ),
               ),
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(24),
-                  child: child,
-                ),
-              ),
+              // Its body scrolls, with "↓ More below" while there's more
+              // (same as Web's windows).
+              Flexible(child: _SheetBody(child: child)),
             ],
           ),
         ),
       );
     },
   );
+}
+
+/// The sheet's scrolling body with the "↓ More below" hint.
+class _SheetBody extends StatefulWidget {
+  const _SheetBody({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_SheetBody> createState() => _SheetBodyState();
+}
+
+class _SheetBodyState extends State<_SheetBody> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ScrollHint(
+      controller: _scroll,
+      child: SingleChildScrollView(
+        controller: _scroll,
+        padding: const EdgeInsets.all(24),
+        child: widget.child,
+      ),
+    );
+  }
 }

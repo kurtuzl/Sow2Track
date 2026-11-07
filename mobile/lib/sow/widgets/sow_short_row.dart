@@ -77,8 +77,9 @@ class SowShortRow extends StatelessWidget {
     for (final b in sowBreedings.where((b) => b.completed)) {
       final fd = b.farrowingDate;
       if (fd == null) continue;
-      if (lastFarrowed == null || fd.compareTo(lastFarrowed.farrowingDate!) > 0)
+      if (lastFarrowed == null || fd.compareTo(lastFarrowed.farrowingDate!) > 0) {
         lastFarrowed = b;
+      }
     }
     final lastFarrowingDate = lastFarrowed?.farrowingDate;
     final stage = sowStageOrSaved(

@@ -87,7 +87,9 @@ class _ScrollHintState extends State<ScrollHint> {
                   child: Container(
                     height: 8,
                     decoration: const BoxDecoration(
-                      border: Border(top: BorderSide(color: AppColors.neutral200)),
+                      border: Border(
+                        top: BorderSide(color: AppColors.neutral200),
+                      ),
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
@@ -136,13 +138,18 @@ class _ScrollHintState extends State<ScrollHint> {
                       color: AppColors.white,
                       elevation: 3,
                       shadowColor: const Color(0x40000000),
-                      shape: const StadiumBorder(side: BorderSide(color: AppColors.neutral200)),
+                      shape: const StadiumBorder(
+                        side: BorderSide(color: AppColors.neutral200),
+                      ),
                       child: InkWell(
                         key: const Key('scrollMoreBelow'),
                         customBorder: const StadiumBorder(),
                         onTap: _moreBelow,
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 5,
+                          ),
                           child: Text(
                             context.t('moreBelow'),
                             style: const TextStyle(
@@ -160,6 +167,54 @@ class _ScrollHintState extends State<ScrollHint> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// A scroll view with its own "↓ More below" (a [ScrollHint] with its own
+/// controller) — for a window's body. [child], or [children] in a column.
+class HintedScrollView extends StatefulWidget {
+  const HintedScrollView({
+    super.key,
+    this.padding,
+    this.keyboardDismissBehavior = ScrollViewKeyboardDismissBehavior.manual,
+    this.child,
+    this.children,
+  }) : assert(child != null || children != null);
+
+  final EdgeInsetsGeometry? padding;
+  final ScrollViewKeyboardDismissBehavior keyboardDismissBehavior;
+  final Widget? child;
+  final List<Widget>? children;
+
+  @override
+  State<HintedScrollView> createState() => _HintedScrollViewState();
+}
+
+class _HintedScrollViewState extends State<HintedScrollView> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ScrollHint(
+      controller: _scroll,
+      child: SingleChildScrollView(
+        controller: _scroll,
+        padding: widget.padding,
+        keyboardDismissBehavior: widget.keyboardDismissBehavior,
+        child:
+            widget.child ??
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: widget.children!,
+            ),
       ),
     );
   }

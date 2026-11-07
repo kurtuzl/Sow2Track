@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../shared/widgets/menu_select.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_colors.dart';
@@ -80,7 +81,7 @@ class _HeatReminderQuickState extends State<_HeatReminderQuick> {
           ),
         ),
         const SizedBox(height: 6),
-        DropdownButtonFormField<int>(
+        AppDropdownField<int>(
           key: const Key('heatReminderQuickTime'),
           initialValue: _hour,
           isExpanded: true,

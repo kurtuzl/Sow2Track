@@ -13,9 +13,10 @@ import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Sow } from '../../lib/types'
 import { LitterEndWindow } from './LitterEndWindow'
 import { FieldError, FieldNote, StillNeeded } from '../ui/FormNotes'
-import { REQUIRED_MARK, selectClass } from '../../lib/formStyles'
+import { REQUIRED_MARK } from '../../lib/formStyles'
 import { useFormCheck } from '../../hooks/useFormCheck'
 import { breedBlockOf } from '../../lib/litterCare'
+import { MenuSelect } from '../../components/ui/MenuSelect'
 
 interface BreedingFormModalProps {
   open: boolean
@@ -165,12 +166,7 @@ export function BreedingFormModal({
   }
   const sowOption = (sow: Sow) => {
     const state = sowState(sow)
-    return (
-      <option key={sow.id} value={sow.id}>
-        {sow.tagId} · {sow.breed || t('unknownBreed')}
-        {state ? ` · ${state}` : ''}
-      </option>
-    )
+    return { value: sow.id, label: `${sow.tagId} · ${sow.breed || t('unknownBreed')}${state ? ` · ${state}` : ''}` }
   }
   const readySows = availableSows.filter((s) => !nursingNow(s))
   const nursingSows = availableSows.filter(nursingNow)
@@ -248,24 +244,18 @@ export function BreedingFormModal({
               {t('noSowsAvailable')}
             </div>
           ) : (
-            <select
+            <MenuSelect
               id={sowSelectId}
-              required
+              size="field"
               value={sowId}
-              onChange={(e) => pickSow(e.target.value)}
-              aria-invalid={check.show(problems.sow) ? true : undefined}
-              className={selectClass(check.show(problems.sow))}
-            >
-              <option value="">{t('chooseSow')}</option>
-              {readySows.length > 0 && (
-                <optgroup label={t('breedGroupReady', { n: readySows.length })}>{readySows.map(sowOption)}</optgroup>
-              )}
-              {nursingSows.length > 0 && (
-                <optgroup label={t('breedGroupNursing', { n: nursingSows.length })}>
-                  {nursingSows.map(sowOption)}
-                </optgroup>
-              )}
-            </select>
+              onChange={pickSow}
+              invalid={Boolean(check.show(problems.sow))}
+              options={[
+                { value: '', label: t('chooseSow'), muted: true },
+                ...readySows.map((s) => ({ ...sowOption(s), group: t('breedGroupReady', { n: readySows.length }) })),
+                ...nursingSows.map((s) => ({ ...sowOption(s), group: t('breedGroupNursing', { n: nursingSows.length }) })),
+              ]}
+            />
           )}
           <FieldError error={check.show(problems.sow)} />
         </div>
@@ -389,22 +379,20 @@ export function BreedingFormModal({
               {t('noBoarsRegisteredLong')}
             </div>
           ) : (
-            <select
+            <MenuSelect
               id={boarSelectId}
-              required
+              size="field"
               value={boarId}
-              onChange={(e) => setBoarId(e.target.value)}
-              aria-invalid={check.show(problems.boar) ? true : undefined}
-              className={selectClass(check.show(problems.boar))}
-            >
-              <option value="">{t('chooseBoar')}</option>
-              {availableBoars.map((boar) => (
-                <option key={boar.id} value={boar.id}>
-                  {boar.boarNumber} — {boar.breed || t('unknownBreed')}
-                  {boar.weight ? ` (${boar.weight} kg)` : ''}
-                </option>
-              ))}
-            </select>
+              onChange={setBoarId}
+              invalid={Boolean(check.show(problems.boar))}
+              options={[
+                { value: '', label: t('chooseBoar'), muted: true },
+                ...availableBoars.map((boar) => ({
+                  value: boar.id,
+                  label: `${boar.boarNumber} — ${boar.breed || t('unknownBreed')}${boar.weight ? ` (${boar.weight} kg)` : ''}`,
+                })),
+              ]}
+            />
           )}
           <FieldError error={check.show(problems.boar)} />
         </div>

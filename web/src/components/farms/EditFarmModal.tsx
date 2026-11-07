@@ -6,6 +6,7 @@ import { useLanguage } from '../../hooks/useLanguage'
 import type { Farm } from '../../lib/types'
 import { FieldError, StillNeeded } from '../ui/FormNotes'
 import { FarmIcon } from '../icons/FarmIcon'
+import { ScrollHint } from '../ui/ScrollHint'
 
 interface Props {
   farm: Farm
@@ -57,7 +58,9 @@ export function EditFarmModal({ farm, onClose }: Props) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 anim-fade">
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white shadow-2xl anim-pop">
+      <div className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl anim-pop">
+        {/* "↓ More below" while there is more (same as every window). */}
+        <ScrollHint>
         <div className="flex items-center justify-between border-b border-neutral-200 bg-white px-6 py-4">
           <div className="flex items-center gap-3">
             <div className="flex size-9 items-center justify-center rounded-xl bg-emerald-50">
@@ -171,6 +174,7 @@ export function EditFarmModal({ farm, onClose }: Props) {
             </button>
           </div>
         </form>
+        </ScrollHint>
       </div>
     </div>
   )

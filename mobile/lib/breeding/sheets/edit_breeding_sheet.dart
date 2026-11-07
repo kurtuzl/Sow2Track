@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../shared/widgets/menu_select.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
@@ -302,7 +303,7 @@ class _EditBreedingFormState extends State<_EditBreedingForm> {
               ),
             )
           else
-            DropdownButtonFormField<String>(
+            AppDropdownField<String>(
               initialValue: _boarId,
               isExpanded: true,
               decoration: InputDecoration(hintText: context.t('chooseBoar')),

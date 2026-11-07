@@ -11,6 +11,7 @@ import {
 } from '../../lib/api/users'
 import { useLanguage } from '../../hooks/useLanguage'
 import { reminderHourLabel } from '../../lib/pregnancyCheck'
+import { MenuSelect } from '../../components/ui/MenuSelect'
 
 interface NotificationSettingsModalProps {
   onClose: () => void
@@ -34,9 +35,6 @@ type ToggleKey = keyof Pick<
 
 /** Morning hours offered for heat check reminders (the feeding round). */
 const HEAT_REMINDER_HOURS = [5, 6, 7, 8, 9]
-
-const SELECT_CLASS =
-  'min-w-0 max-w-full rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-semibold text-emerald-800 focus:outline-none focus:ring-2 focus:ring-emerald-500'
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>
 
@@ -155,18 +153,14 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
           t('nsFarrowOwnerDesc'),
           picker(
             t('nsRemindAt'),
-            <select
-              aria-label={t('farrowingReminderLabel')}
-              value={settings.farrowingPrepDays}
-              onChange={(e) => setSettings({ ...settings, farrowingPrepDays: parseInt(e.target.value, 10) })}
-              className={SELECT_CLASS}
-            >
-              {[3, 5, 7, 10, 14].map((n) => (
-                <option key={n} value={n}>
-                  {t('daysBeforeOption', { n })}
-                </option>
-              ))}
-            </select>,
+            <MenuSelect
+              ariaLabel={t('farrowingReminderLabel')}
+              testId="farrowing-reminder-days"
+              highlight
+              value={String(settings.farrowingPrepDays)}
+              onChange={(v) => setSettings({ ...settings, farrowingPrepDays: parseInt(v, 10) })}
+              options={[3, 5, 7, 10, 14].map((n) => ({ value: String(n), label: t('daysBeforeOption', { n }) }))}
+            />,
           ),
         )}
         {row(
@@ -176,19 +170,14 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
           t('nsHeatDesc'),
           picker(
             t('nsAt'),
-            <select
-              aria-label={t('heatReminderTimeLabel')}
-              data-testid="heat-reminder-time"
-              value={settings.heatCheckReminderHour ?? 6}
-              onChange={(e) => setSettings({ ...settings, heatCheckReminderHour: parseInt(e.target.value, 10) })}
-              className={SELECT_CLASS}
-            >
-              {HEAT_REMINDER_HOURS.map((h) => (
-                <option key={h} value={h}>
-                  {reminderHourLabel(h)}
-                </option>
-              ))}
-            </select>,
+            <MenuSelect
+              ariaLabel={t('heatReminderTimeLabel')}
+              testId="heat-reminder-time"
+              highlight
+              value={String(settings.heatCheckReminderHour ?? 6)}
+              onChange={(v) => setSettings({ ...settings, heatCheckReminderHour: parseInt(v, 10) })}
+              options={HEAT_REMINDER_HOURS.map((h) => ({ value: String(h), label: reminderHourLabel(h) }))}
+            />,
             t('nsHeatTimeNote'),
           ),
         )}
@@ -202,18 +191,20 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
           t('nsTaskOwnerDesc'),
           picker(
             t('nsRemindAt'),
-            <select
-              aria-label={t('taskReminderLabel')}
-              value={settings.taskReminderMinutes}
-              onChange={(e) => setSettings({ ...settings, taskReminderMinutes: parseInt(e.target.value, 10) })}
-              className={SELECT_CLASS}
-            >
-              <option value="0">{t('atTaskTimeOption')}</option>
-              <option value="15">{t('minutesBeforeOption', { n: 15 })}</option>
-              <option value="30">{t('minutesBeforeOption', { n: 30 })}</option>
-              <option value="60">{t('oneHourBeforeOption')}</option>
-              <option value="120">{t('hoursBeforeOption', { n: 2 })}</option>
-            </select>,
+            <MenuSelect
+              ariaLabel={t('taskReminderLabel')}
+              testId="task-reminder-minutes"
+              highlight
+              value={String(settings.taskReminderMinutes)}
+              onChange={(v) => setSettings({ ...settings, taskReminderMinutes: parseInt(v, 10) })}
+              options={[
+                { value: '0', label: t('atTaskTimeOption') },
+                { value: '15', label: t('minutesBeforeOption', { n: 15 }) },
+                { value: '30', label: t('minutesBeforeOption', { n: 30 }) },
+                { value: '60', label: t('oneHourBeforeOption') },
+                { value: '120', label: t('hoursBeforeOption', { n: 2 }) },
+              ]}
+            />,
           ),
         )}
 

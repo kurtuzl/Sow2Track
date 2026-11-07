@@ -5,7 +5,6 @@ import {
   CalendarDays,
   CheckCircle2,
   ClipboardCheck,
-  ChevronDown,
   Circle,
   Clock,
   Edit,
@@ -74,6 +73,7 @@ import { TaskStatTiles } from '../../components/tasks/TaskStatTiles'
 import { flashElements } from '../../lib/flash'
 import { useFlash } from '../../hooks/useFlash'
 import { useLiveRefresh } from '../../hooks/useLiveRefresh'
+import { MenuSelect } from '../../components/ui/MenuSelect'
 
 type Filter = 'all' | 'due-today' | 'missing' | 'upcoming' | 'completed'
 
@@ -767,32 +767,17 @@ export function TasksPage() {
           {/* Category — rounded full-width field: filter icon, label, chevron.
               A chosen category gets a soft emerald border + icon. */}
           <div className="relative">
-            <ListFilter
-              aria-hidden="true"
-              data-testid="task-category-icon"
-              className={`pointer-events-none absolute left-3 top-1/2 size-[18px] -translate-y-1/2 ${
-                categoryFilter === 'all' ? 'text-neutral-400' : 'text-emerald-600'
-              }`}
-            />
-            <select
-              data-testid="task-category-filter"
-              aria-label={t('allKinds')}
+            <MenuSelect
+              testId="task-category-filter"
+              ariaLabel={t('allKinds')}
+              highlight={categoryFilter !== 'all'}
+              leadingIcon={<ListFilter aria-hidden="true" data-testid="task-category-icon" className={`size-[18px] flex-shrink-0 ${categoryFilter === 'all' ? 'text-neutral-400' : 'text-emerald-600'}`} />}
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value as WorkKindKey | 'all')}
-              className={`h-11 w-full cursor-pointer appearance-none rounded-xl border bg-white pl-10 pr-10 text-sm font-medium text-neutral-800 shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
-                categoryFilter === 'all' ? 'border-neutral-200' : 'border-emerald-200'
-              }`}
-            >
-              <option value="all">{t('allKinds')}</option>
-              {TASK_FILTER_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {t(option.labelKey)}
-                </option>
-              ))}
-            </select>
-            <ChevronDown
-              aria-hidden="true"
-              className="pointer-events-none absolute right-3 top-1/2 size-5 -translate-y-1/2 text-neutral-500"
+              onChange={(v) => setCategoryFilter(v as WorkKindKey | 'all')}
+              options={[
+                { value: 'all', label: t('allKinds') },
+                ...TASK_FILTER_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey) })),
+              ]}
             />
           </div>
         </div>

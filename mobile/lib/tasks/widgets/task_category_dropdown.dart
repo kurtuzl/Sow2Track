@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../shared/widgets/menu_select.dart';
 
 import '../../core/app_colors.dart';
 import '../../models/task.dart';
@@ -45,27 +46,25 @@ class TaskCategoryDropdown extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<TaskCategory?>(
-                value: value,
-                isExpanded: true,
-                isDense: true,
-                borderRadius: BorderRadius.circular(12),
-                dropdownColor: AppColors.white,
-                icon: const LucideIcon(Lucide.chevronDown, size: 22, color: AppColors.neutral500),
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.neutral800,
-                ),
-                items: [
-                  for (final item in items)
-                    DropdownMenuItem<TaskCategory?>(
-                      value: item.value,
-                      child: Text(item.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+            child: AppMenuButton<TaskCategory?>(
+              value: value,
+              items: items,
+              onChanged: onChanged,
+              child: SizedBox(
+                height: 42,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        items.where((i) => i.value == value).firstOrNull?.label ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: AppColors.neutral800),
+                      ),
                     ),
-                ],
-                onChanged: onChanged,
+                    const LucideIcon(Lucide.chevronDown, size: 22, color: AppColors.neutral500),
+                  ],
+                ),
               ),
             ),
           ),

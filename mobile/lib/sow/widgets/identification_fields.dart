@@ -128,12 +128,17 @@ class IdentificationFields extends StatelessWidget {
     this.takenIds = const {},
     this.editing = false,
     this.idTypeError,
+    this.idHint,
   });
 
   final bool boar;
 
   /// "Choose how you identify them" — red, after Save was pressed.
   final String? idTypeError;
+
+  /// Instead of the usual hint under the ID box, in green (Register
+  /// Multiple: "Next number after S-040 …").
+  final String? idHint;
 
   /// Null: not chosen yet (a new one), or not set yet (registered before).
   final String? idType;
@@ -202,7 +207,8 @@ class IdentificationFields extends StatelessWidget {
                 : editing
                 ? null
                 : context.t('idPickFirst'),
-            helperText: text == null ? null : context.t(text.hint),
+            helperText: idHint ?? (text == null ? null : context.t(text.hint)),
+            helperStyle: idHint == null ? null : const TextStyle(fontSize: 12, color: AppColors.emerald700),
             helperMaxLines: 2,
           ),
           validator: (v) => (v == null || v.trim().isEmpty)

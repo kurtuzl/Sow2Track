@@ -12,6 +12,7 @@ import { useFormCheck } from '../../hooks/useFormCheck'
 import { useTakenIds } from '../../hooks/useTakenIds'
 import { IdentificationFields } from './IdentificationFields'
 import type { IdType } from '../../lib/identification'
+import { MenuSelect } from '../../components/ui/MenuSelect'
 
 // "Crossbred / Hybrid" is deliberately NOT a predefined option — a crossbred
 // or hybrid animal is entered via "Other" (e.g. "Duroc × Landrace").
@@ -118,19 +119,13 @@ export function EditSowModal({ sow, onClose, onUpdated }: EditSowModalProps) {
           >
             {t('breed')}
           </label>
-          <select
+          <MenuSelect
             id={breedId}
-            required
+            size="field"
             value={breed}
-            onChange={(e) => setBreed(e.target.value)}
-            className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          >
-            {BREEDS.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
+            onChange={setBreed}
+            options={BREEDS.map((b) => ({ value: b, label: b }))}
+          />
         </div>
 
         {breed === OTHER_BREED && (

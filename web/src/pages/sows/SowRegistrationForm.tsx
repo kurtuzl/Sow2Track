@@ -11,6 +11,11 @@ import { ModalFooter } from '../../components/ui/Modal'
 import { useTakenIds } from '../../hooks/useTakenIds'
 import { IdentificationFields } from '../../components/sows/IdentificationFields'
 import { useFormCheck } from '../../hooks/useFormCheck'
+import { RotateCcw } from 'lucide-react'
+import { RegisterWayPicker, type RegisterWay } from '../../components/sows/RegisterWayPicker'
+import { RegisterInARow } from '../../components/sows/RegisterInARow'
+import { nextFreeId } from '../../lib/nextId'
+import { MenuSelect } from '../../components/ui/MenuSelect'
 
 const EMPTY: SowRegistrationInput = {
   tagId: '',
@@ -54,6 +59,10 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
   const [otherBreedText, setOtherBreedText] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [addedThisSession, setAddedThisSession] = useState<string[]>([])
+  // Register Multiple: one by one or ear tags in a row; the last one saved
+  // one by one (its breed and pen stay; the next number is suggested).
+  const [way, setWay] = useState<RegisterWay>('oneByOne')
+  const [lastSaved, setLastSaved] = useState<{ id: string; what: string } | null>(null)
   const breedId = useId()
   // Early warnings: a used ID and what's still needed, before Save.
   const takenIds = useTakenIds('sow')
@@ -61,6 +70,11 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
   const idTaken =
     Boolean(typedId) &&
     (takenIds.has(typedId.toLowerCase()) || addedThisSession.some((n) => n.toLowerCase() === typedId.toLowerCase()))
+  const isTaken = (lower: string) => takenIds.has(lower) || addedThisSession.some((n) => n.toLowerCase() === lower)
+  // The next number after the last one saved (used ones skipped) — with a
+  // note while the box still holds it. Names: none.
+  const suggestion = mode === 'multiple' && lastSaved && form.idType !== 'name' ? nextFreeId(lastSaved.id, isTaken) : null
+  const suggested = Boolean(suggestion?.id) && typedId === suggestion?.id
   const missing = [
     ...(form.idType ? [] : [t('idTypeStillNeeded')]),
     ...(typedId || !form.idType ? [] : [t('sowIdLabel')]),
@@ -84,13 +98,29 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
 
   function switchMode(next: Mode) {
     setMode(next)
-    if (next === 'single') setAddedThisSession([])
+    if (next === 'single') {
+      setAddedThisSession([])
+      setLastSaved(null)
+    }
   }
 
-  // Register Multiple: the next one is usually marked the same way.
-  function resetFields() {
-    setForm((prev) => ({ ...EMPTY, idType: prev.idType }))
-    setOtherBreedText('')
+  // Register Multiple: the next one is usually marked the same way and has
+  // the same breed and pen — only the number is new (suggested: the next
+  // free one). Weight, looks and notes clear.
+  function resetFields(savedId: string) {
+    const lower = savedId.toLowerCase()
+    const used = (x: string) => x === lower || isTaken(x)
+    setLastSaved({
+      id: savedId,
+      what: [form.breed === OTHER_BREED ? otherBreedText.trim() : form.breed, (form.pen ?? '').trim()].filter(Boolean).join(' · '),
+    })
+    setForm((prev) => ({
+      ...EMPTY,
+      idType: prev.idType,
+      breed: prev.breed,
+      pen: prev.pen,
+      tagId: prev.idType === 'name' ? '' : nextFreeId(savedId, used).id,
+    }))
     check.reset()
   }
 
@@ -141,7 +171,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
     if (!sow) return
     onSaved(sow)
     setAddedThisSession((prev) => [...prev, sow.tagId])
-    resetFields()
+    resetFields(sow.tagId)
     toast.success(t('registeredAddNext', { name: sow.tagId, type: t('sow').toLowerCase() }))
   }
 
@@ -189,6 +219,17 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
         </div>
       </div>
 
+      {mode === 'multiple' && <RegisterWayPicker way={way} onWay={setWay} />}
+
+      {mode === 'multiple' && way === 'inARow' ? (
+        <RegisterInARow
+          kind="sow"
+          breeds={BREEDS}
+          otherBreed={OTHER_BREED}
+          onSaved={(animal) => onSaved(animal as Sow)}
+          onDone={onDone}
+        />
+      ) : (
       <form
         onSubmit={mode === 'single' ? handleSingleSubmit : handleSaveAndAddAnother}
         className="space-y-4 p-6"
@@ -212,7 +253,31 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
           </div>
         )}
 
+        {/* One by one: what's kept from the last one. */}
+        {mode === 'multiple' && lastSaved && (
+          <div
+            data-testid="register-kept"
+            className="flex items-start gap-2 rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-xs text-neutral-600"
+          >
+            <RotateCcw className="mt-px size-3.5 flex-shrink-0 text-neutral-400" aria-hidden="true" />
+            <span>
+              <span className="font-semibold text-neutral-800">{t('regKept', { prev: lastSaved.id, what: lastSaved.what })}</span>
+              <br />
+              {t('regKeptNote')}
+            </span>
+          </div>
+        )}
+
         <IdentificationFields
+          idHint={
+            suggested && suggestion && lastSaved ? (
+              <span data-testid="register-next-hint" className="text-emerald-700">
+                {suggestion.skipped.length
+                  ? t('regNextSkip', { used: suggestion.skipped.join(', '), id: suggestion.id })
+                  : t('regNextHint', { prev: lastSaved.id })}
+              </span>
+            ) : undefined
+          }
           kind="sow"
           idType={form.idType ?? null}
           onIdType={(type) => update('idType', type)}
@@ -233,19 +298,13 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
           >
             {t('breed')}
           </label>
-          <select
+          <MenuSelect
             id={breedId}
-            required
+            size="field"
             value={form.breed}
-            onChange={(e) => update('breed', e.target.value)}
-            className="block w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 transition focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          >
-            {BREEDS.map((breed) => (
-              <option key={breed} value={breed}>
-                {breed}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => update('breed', v)}
+            options={BREEDS.map((b) => ({ value: b, label: b }))}
+          />
         </div>
 
         {form.breed === OTHER_BREED && (
@@ -306,6 +365,7 @@ export function SowRegistrationForm({ onSaved, onDone }: SowRegistrationFormProp
           )}
         </ModalFooter>
       </form>
+      )}
     </>
   )
 }

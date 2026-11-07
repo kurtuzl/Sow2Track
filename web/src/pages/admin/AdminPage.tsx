@@ -19,13 +19,11 @@ import {
   type HelpRequest,
 } from '../../lib/api/admin'
 import type { UserRole } from '../../lib/types'
+import { MenuSelect } from '../../components/ui/MenuSelect'
 
 type Tab = 'requests' | 'accounts' | 'log'
 type RoleFilter = 'all' | UserRole
 type StatusFilter = 'all' | 'active' | 'disabled' | 'notVerified'
-
-const SELECT =
-  'rounded-xl border border-neutral-300 bg-white px-3 py-2.5 text-sm text-neutral-800 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500'
 
 /**
  * Sow2Track Admin — the team's account help desk (account recovery, step 3).
@@ -363,18 +361,28 @@ function AccountsView() {
           />
         </label>
         <div className="flex gap-2">
-          <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value as RoleFilter)} className={SELECT}>
-            <option value="all">All roles</option>
-            <option value="Owner">Owners</option>
-            <option value="Caretaker">Caretakers</option>
-            <option value="Admin">Team</option>
-          </select>
-          <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} className={SELECT}>
-            <option value="all">All statuses</option>
-            <option value="active">Active</option>
-            <option value="disabled">Disabled</option>
-            <option value="notVerified">Email not verified</option>
-          </select>
+          <MenuSelect
+            ariaLabel="Role"
+            value={role}
+            onChange={(v) => setRole(v as RoleFilter)}
+            options={[
+              { value: 'all', label: 'All roles' },
+              { value: 'Owner', label: 'Owners' },
+              { value: 'Caretaker', label: 'Caretakers' },
+              { value: 'Admin', label: 'Team' },
+            ]}
+          />
+          <MenuSelect
+            ariaLabel="Status"
+            value={status}
+            onChange={(v) => setStatus(v as StatusFilter)}
+            options={[
+              { value: 'all', label: 'All statuses' },
+              { value: 'active', label: 'Active' },
+              { value: 'disabled', label: 'Disabled' },
+              { value: 'notVerified', label: 'Email not verified' },
+            ]}
+          />
         </div>
       </div>
 

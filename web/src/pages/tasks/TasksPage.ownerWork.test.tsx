@@ -17,6 +17,7 @@ import * as breedingsApi from '../../lib/api/breedings'
 import * as vaxApi from '../../lib/api/vaccinationRecords'
 import * as checksApi from '../../lib/api/pregnancyChecks'
 import type { Breeding, Sow, Task, VaccinationRecord } from '../../lib/types'
+import { pickMenu } from '../../components/ui/menuSelectTesting'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn() } }))
 // The plan's edit window reads the signed-in user.
@@ -160,7 +161,7 @@ describe('Tasks page — my own care work', () => {
   it('the category filter keeps only heat checks', async () => {
     renderPage()
     await screen.findByTestId('work-plan-v1')
-    fireEvent.change(screen.getByTestId('task-category-filter'), { target: { value: 'heat-check' } })
+    pickMenu(screen.getByTestId('task-category-filter'), 'heat-check')
     expect(screen.queryByTestId('work-plan-v1')).toBeNull()
     expect(screen.getByTestId('work-record-heat-b2')).toBeTruthy()
   })

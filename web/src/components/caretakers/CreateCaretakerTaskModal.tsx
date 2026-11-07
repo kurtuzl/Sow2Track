@@ -24,11 +24,11 @@ import {
 } from '../../lib/healthAssessmentTasks'
 import type { Caretaker, Sow, Task, TaskCategory, VaccinationRecord } from '../../lib/types'
 import { FieldError, FieldNote, StillNeeded } from '../ui/FormNotes'
-import { selectClass } from '../../lib/formStyles'
 import { goToFirstProblem } from '../../hooks/useFormCheck'
 import { TaskKindsGuide } from '../tasks/TaskKindsGuide'
 import { WhoPicker } from '../tasks/WhoPicker'
 import { SowMultiPicker } from '../tasks/SowMultiPicker'
+import { MenuSelect } from '../../components/ui/MenuSelect'
 
 interface Props {
   /** The caretaker it's for (from their card) — or, with [chooseFrom], none:
@@ -382,46 +382,42 @@ export function CreateCaretakerTaskModal({ caretaker: fixed, chooseFrom, sows, o
             >
               {t('relatedSowLabel')} <span className="text-red-500">*</span>
             </label>
-            <select
+            <MenuSelect
               id="caretaker-task-sow"
+              testId="caretaker-task-sow"
+              size="field"
               value={sowId}
-              onChange={(e) => {
-                setSowId(e.target.value)
+              onChange={(v) => {
+                setSowId(v)
                 setErrors((p) => ({ ...p, sow: undefined }))
               }}
-              aria-invalid={errors.sow ? true : undefined}
-              className={selectClass(errors.sow)}
-            >
-              {/* A Health Assessment task: any sow of the farm — the ones that
-                  can be assessed now first, the rest greyed with why. */}
-              <>
-                  <option value="">{t('selectSow')}</option>
-                  {(['ok', 'no'] as const).map((group) => {
-                    const list = activeSows.filter(
-                      (s) => (taskSowIneligibility(s, true, caretakerId, stageDetails(s.id).stage) === null) === (group === 'ok'),
-                    )
-                    if (list.length === 0) return null
-                    return (
-                      <optgroup key={group} label={t(group === 'ok' ? 'healthCanBeAssessed' : 'healthNotAssessable')}>
-                        {list.map((sow) => {
-                          const info = stageDetails(sow.id)
-                          const reason = taskSowIneligibility(sow, true, caretakerId, info.stage)
-                          return (
-                            <option key={sow.id} value={sow.id} disabled={reason !== null}>
-                              {sow.tagId} — {sow.breed || '—'} ·{' '}
-                              {reason
-                                ? t(reason, { name: caretaker?.name ?? '' })
-                                : info.stage === 'lactating'
-                                  ? t('healthSowLactationDay', { day: info.day ?? '—' })
-                                  : t('healthSowGestationDay', { day: info.day ?? '—' })}
-                            </option>
-                          )
-                        })}
-                      </optgroup>
-                    )
-                  })}
-                </>
-            </select>
+              invalid={Boolean(errors.sow)}
+              options={[
+                { value: '', label: t('selectSow'), muted: true },
+                // A Health Assessment task: any sow of the farm — the ones that can be
+                // assessed now first, the rest greyed with why.
+                ...(['ok', 'no'] as const).flatMap((group) =>
+                  activeSows
+                    .filter((s) => (taskSowIneligibility(s, true, caretakerId, stageDetails(s.id).stage) === null) === (group === 'ok'))
+                    .map((sow) => {
+                      const info = stageDetails(sow.id)
+                      const reason = taskSowIneligibility(sow, true, caretakerId, info.stage)
+                      return {
+                        value: sow.id,
+                        disabled: reason !== null,
+                        group: t(group === 'ok' ? 'healthCanBeAssessed' : 'healthNotAssessable'),
+                        label: `${sow.tagId} — ${sow.breed || '—'} · ${
+                          reason
+                            ? t(reason, { name: caretaker?.name ?? '' })
+                            : info.stage === 'lactating'
+                              ? t('healthSowLactationDay', { day: info.day ?? '—' })
+                              : t('healthSowGestationDay', { day: info.day ?? '—' })
+                        }`,
+                      }
+                    }),
+                ),
+              ]}
+            />
             {errors.sow && <p role="alert" className="mt-1.5 text-sm text-red-600">{errors.sow}</p>}
           </div>
         )}

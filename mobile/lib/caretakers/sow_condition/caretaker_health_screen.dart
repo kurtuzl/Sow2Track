@@ -93,6 +93,9 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
   // The Pen filter (farms that record pens), remembered on this device —
   // same as the Owner's Health page.
   String _pen = '';
+
+  /// Group by pen — the same switch (and setting) as Sow & Boar.
+  bool _grouped = true;
   HealthTab get _tab =>
       widget.care ? HealthTab.vaccination : HealthTab.assessment;
   late String? _focusSowId = widget.focusSowId ?? widget.task?.sowId;
@@ -129,6 +132,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
     _short.addListener(_shortChanged);
     _short.load();
     loadPenFilter('health').then((v) => mounted ? setState(() => _pen = v) : null);
+    loadGroupByPen().then((on) => mounted ? setState(() => _grouped = on) : null);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // A not-yet-active caretaker has no farm to load data for — this would
       // just 404 (see NotJoinedFarmView, shown instead below).
@@ -440,7 +444,14 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
                   (pens.isEmpty || inPen(row.sow?.pen, _pen)))
           row,
     ];
-    final rows = matching;
+    final farmHasPens = farmPens(c.sows.where((s) => !s.archived).map((s) => s.pen)).isNotEmpty;
+    final penGrouped = _grouped && farmHasPens && focus == null;
+    String penOfRow(MyConditionRow r) => r.sow?.pen ?? '';
+    // Grouped: pens A–Z ("No pen" last), each still problems first.
+    final rows = penGrouped
+        ? [for (final g in groupByPen(matching, penOfRow)) ...g.items]
+        : matching;
+    int penCount(String pen) => rows.where((r) => penKey(penOfRow(r)) == penKey(pen)).length;
     // One sow shown (from a task): always her full card.
     final shortOn = _short.on && focus == null;
     final task = _pendingTask;
@@ -468,6 +479,14 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
                   },
                 ),
               // Short list: one row per sow, tap one for her card.
+              if (farmHasPens)
+                GroupByPenSwitch(
+                  on: _grouped,
+                  onChanged: (on) {
+                    setState(() => _grouped = on);
+                    saveGroupByPen(on);
+                  },
+                ),
               ShortListSwitch(on: _short.on, onChanged: _short.setOn),
             ],
           ),
@@ -525,6 +544,10 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
           ...header,
           for (var i = 0; i < rows.length; i++) ...[
             if (i != 0) SizedBox(height: shortOn ? 8 : 16),
+            if (penGrouped && (i == 0 || penKey(penOfRow(rows[i - 1])) != penKey(penOfRow(rows[i])))) ...[
+              if (i != 0) const SizedBox(height: 8),
+              PenGroupHeader(pen: penOfRow(rows[i]).trim(), count: penCount(penOfRow(rows[i]))),
+            ],
             Builder(
               builder: (context) {
                 final row = rows[i];

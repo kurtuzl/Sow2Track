@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Scissors, Tag } from 'lucide-react'
 import { TextField } from '../ui/TextField'
 import { FieldError } from '../ui/FormNotes'
@@ -45,6 +46,9 @@ interface IdentificationFieldsProps {
   idValue: string
   onIdValue: (value: string) => void
   idError?: string
+  /** Instead of the usual hint under the ID box (Register Multiple: "Next
+   *  number after S-040 …"). */
+  idHint?: ReactNode
   /** "Choose how you identify them" — red, after Save was pressed. */
   idTypeError?: string
   looks: string
@@ -68,6 +72,7 @@ export function IdentificationFields({
   idValue,
   onIdValue,
   idError,
+  idHint,
   idTypeError,
   looks,
   onLooks,
@@ -128,7 +133,7 @@ export function IdentificationFields({
         onChange={(e) => onIdValue(e.target.value)}
         disabled={!idType && !editing}
         placeholder={idType ? (example ? t('exampleShort', { example }) : '') : editing ? '' : t('idPickFirst')}
-        hint={text ? t(text.hint) : undefined}
+        hint={idHint ?? (text ? t(text.hint) : undefined)}
         error={idError}
       />
 

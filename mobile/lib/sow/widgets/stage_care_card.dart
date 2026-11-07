@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../shared/widgets/scroll_hint.dart';
 import '../../core/motion.dart';
 
 import '../../core/app_colors.dart';
@@ -493,8 +494,7 @@ class _CareRecordsSheet extends StatelessWidget {
                 ),
               ),
             Flexible(
-              child: ListView(
-                shrinkWrap: true,
+              child: HintedScrollView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
                 children: [
                   if (items.isEmpty)

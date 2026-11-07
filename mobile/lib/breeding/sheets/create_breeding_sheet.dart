@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../shared/widgets/menu_select.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/app_colors.dart';
@@ -316,7 +317,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
           if (available.isEmpty)
             _MutedBox(context.t('noSowsAvailable'))
           else
-            DropdownButtonFormField<String>(
+            AppDropdownField<String>(
               initialValue: _sowId,
               isExpanded: true,
               decoration: InputDecoration(hintText: context.t('chooseSow')),
@@ -516,7 +517,7 @@ class _CreateBreedingFormState extends State<_CreateBreedingForm> {
                 tone: _BoxTone.error,
               )
             else
-              DropdownButtonFormField<String>(
+              AppDropdownField<String>(
                 initialValue: _boarId,
                 isExpanded: true,
                 decoration: InputDecoration(hintText: context.t('chooseBoar')),

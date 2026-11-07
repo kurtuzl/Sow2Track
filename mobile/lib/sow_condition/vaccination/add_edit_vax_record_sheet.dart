@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../shared/widgets/scroll_hint.dart';
 import '../../core/motion.dart';
 import 'package:provider/provider.dart';
 
@@ -977,7 +978,7 @@ class _VaxRecordFormState extends State<_VaxRecordForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Flexible(
-          child: SingleChildScrollView(
+          child: HintedScrollView(
             keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
             child: Column(

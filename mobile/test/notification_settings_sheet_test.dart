@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
+import 'package:mobile/shared/widgets/menu_select.dart';
 import 'package:mobile/core/api_client.dart';
 import 'package:mobile/services/user_api.dart';
 import 'package:mobile/settings/sheets/notification_settings_sheet.dart';
@@ -70,7 +71,7 @@ Future<void> _pumpHost(WidgetTester tester, _FakeUserApi api, {AuthController? a
 Future<void> _pick(WidgetTester tester, Key picker, String option) async {
   await tester.ensureVisible(find.byKey(picker));
   await tester.pumpAndSettle();
-  await tester.tap(find.descendant(of: find.byKey(picker), matching: find.byType(DropdownButton<int>)));
+  await tester.tap(find.descendant(of: find.byKey(picker), matching: find.byType(AppMenuButton<int>)));
   await tester.pumpAndSettle();
   await tester.tap(find.text(option).last);
   await tester.pumpAndSettle();

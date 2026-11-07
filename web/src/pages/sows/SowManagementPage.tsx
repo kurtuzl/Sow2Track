@@ -23,6 +23,7 @@ import { sowCard, useFlash } from '../../hooks/useFlash'
 import { SowRegistrationForm } from './SowRegistrationForm'
 import { BoarRegistrationForm } from './BoarRegistrationForm'
 import { useLiveRefresh } from '../../hooks/useLiveRefresh'
+import { compareBoarTags, compareSowTags } from '../../lib/sowOrder'
 
 type Tab = 'sows' | 'boars'
 
@@ -145,8 +146,9 @@ export function SowManagementPage() {
   }
 
   // ── Sow data ──────────────────────────────────────────────────────────────
-  const activeSows = useMemo(() => sows.filter((sow) => !sow.archived), [sows])
-  const archivedSows = useMemo(() => sows.filter((sow) => sow.archived), [sows])
+  // By tag / name, numbers counted (001, 002 … 010; names A–Z). Same as Mobile.
+  const activeSows = useMemo(() => sows.filter((sow) => !sow.archived).sort(compareSowTags), [sows])
+  const archivedSows = useMemo(() => sows.filter((sow) => sow.archived).sort(compareSowTags), [sows])
 
   // In Gestation / Awaiting Check / Lactating / Open — from each sow's
   // breeding records (a farrowed sow nursing her litter is Lactating; a bred
@@ -156,8 +158,8 @@ export function SowManagementPage() {
     [breedings],
   )
   // ── Boar data ─────────────────────────────────────────────────────────────
-  const activeBoars = useMemo(() => boars.filter((b) => !b.archived), [boars])
-  const archivedBoars = useMemo(() => boars.filter((b) => b.archived), [boars])
+  const activeBoars = useMemo(() => boars.filter((b) => !b.archived).sort(compareBoarTags), [boars])
+  const archivedBoars = useMemo(() => boars.filter((b) => b.archived).sort(compareBoarTags), [boars])
 
   const q = searchQuery.trim().toLowerCase()
 

@@ -1,3 +1,4 @@
+import '../core/sow_order.dart' show compareTags;
 import 'package:flutter/foundation.dart';
 
 import '../core/assessment_rules.dart';
@@ -235,7 +236,8 @@ class HealthAssessmentController extends ChangeNotifier {
     list.sort((a, b) {
       final ra = a.latest == null ? 3 : (_riskRank[a.latest!.riskLevel] ?? 3);
       final rb = b.latest == null ? 3 : (_riskRank[b.latest!.riskLevel] ?? 3);
-      return ra.compareTo(rb);
+      // Attention → Monitoring → Normal → Not assessed; then by tag.
+      return ra != rb ? ra.compareTo(rb) : compareTags(a.sowNumber, b.sowNumber);
     });
     return list;
   }

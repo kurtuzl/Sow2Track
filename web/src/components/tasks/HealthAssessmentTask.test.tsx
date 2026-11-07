@@ -124,7 +124,7 @@ describe('Owner assigns a Health Assessment (Health page card → Assign)', () =
   it('the sow is set and no category is asked; sends one health_assessment task with a default title', async () => {
     open()
     expect(screen.queryByLabelText('Category')).toBeNull()
-    expect((screen.getByLabelText(/Which sow/) as HTMLSelectElement).value).toBe('s1')
+    expect(screen.getByLabelText(/Which sow/).textContent).toMatch(/^AYUN/)
     fireEvent.click(screen.getByRole('button', { name: 'Create Task' }))
     await waitFor(() => expect(create()).toHaveBeenCalledTimes(1))
     expect(create()).toHaveBeenCalledWith(

@@ -875,7 +875,8 @@ export function SowConditionPage() {
                           const today = getTodayString()
                           const ago = latestAssessment ? daysBetweenDates(latestAssessment.assessmentDate, today) : null
                           const short = (d: string) => formatDate(d).replace(/,? \d{4}$/, '')
-                          const head = 'text-[10.5px] font-semibold uppercase tracking-wider text-neutral-400'
+                          // Each header keeps room for 2 lines, so the values line up in English and Tagalog.
+                          const head = 'min-h-[28px] text-[10.5px] font-semibold uppercase leading-[14px] tracking-wider text-neutral-400'
                           const val = 'mt-0.5 truncate text-[13.5px] font-semibold'
                           const sub = 'mt-px truncate text-[11.5px] text-neutral-500'
                           return (

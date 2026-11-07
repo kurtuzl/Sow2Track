@@ -33,6 +33,8 @@ import 'sheets/add_sow_sheet.dart';
 import 'sheets/edit_boar_sheet.dart';
 import 'widgets/boar_list_card.dart';
 import 'widgets/sow_list_card.dart';
+import 'widgets/sow_short_row.dart';
+import '../shared/widgets/short_list.dart';
 import 'widgets/sow_stat_card.dart';
 import '../shared/widgets/lucide_icons.dart';
 import 'widgets/identification_fields.dart';
@@ -64,10 +66,14 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
   String _sowPen = '';
   String _boarPen = '';
   bool _grouped = true;
+  // Short list: one row per sow, tap one for her card. Same as Web.
+  final _short = ShortListModel('sows');
 
   @override
   void initState() {
     super.initState();
+    _short.addListener(_shortChanged);
+    _short.load();
     loadGroupByPen().then((on) => mounted ? setState(() => _grouped = on) : null);
     loadPenFilter('sows').then((v) => mounted ? setState(() => _sowPen = v) : null);
     loadPenFilter('boars').then((v) => mounted ? setState(() => _boarPen = v) : null);
@@ -82,8 +88,14 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
     });
   }
 
+  void _shortChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _short.removeListener(_shortChanged);
+    _short.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -165,6 +177,7 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
                 },
                 grouped: _grouped,
                 onGrouped: _setGrouped,
+                short: _short,
               ))
             else
               RiseIn(key: const ValueKey('boars'), child: _BoarsSection(
@@ -366,6 +379,7 @@ class _SowsSection extends StatelessWidget {
     required this.onPenFilter,
     required this.grouped,
     required this.onGrouped,
+    required this.short,
   });
 
   final SowController controller;
@@ -378,6 +392,7 @@ class _SowsSection extends StatelessWidget {
   final ValueChanged<String> onPenFilter;
   final bool grouped;
   final ValueChanged<bool> onGrouped;
+  final ShortListModel short;
 
   @override
   Widget build(BuildContext context) {
@@ -494,18 +509,20 @@ class _SowsSection extends StatelessWidget {
                   ),
                 ),
               ),
-              if (pens.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 16,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (pens.isNotEmpty) ...[
                     PenFilter(pens: [for (final s in c.activeSows) s.pen], value: penFilter, onChanged: onPenFilter),
                     GroupByPenSwitch(on: grouped, onChanged: onGrouped),
                   ],
-                ),
-              ],
+                  // Short list: one row per sow, tap one for her card.
+                  ShortListSwitch(on: short.on, onChanged: short.setOn),
+                ],
+              ),
             ],
           ),
         ),
@@ -557,6 +574,7 @@ class _SowsSection extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (short.on) ShortListTop(model: short, count: statusFiltered.length),
                       // Grouped by pen (pens A–Z, "No pen" last) — or one list.
                       for (final g in grouped && pens.isNotEmpty
                           ? groupByPen(statusFiltered, (s) => s.pen)
@@ -564,7 +582,18 @@ class _SowsSection extends StatelessWidget {
                       if (g.pen != '\u0000') PenGroupHeader(pen: g.pen, count: g.items.length),
                       for (final (i, sow) in g.items.indexed)
                         RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        HighlightFrame(
+                        if (short.on && short.openId != sow.id) ...[
+                          HighlightFrame(
+                            markKey: JustDone.sow(sow.id),
+                            child: SowShortRow(sow: sow, breedings: c.breedings, onOpen: () => short.toggle(sow.id)),
+                          ),
+                          const SizedBox(height: 8),
+                        ] else ...[
+                        OpenCardIf(
+                          open: short.on,
+                          id: sow.id,
+                          onHide: short.close,
+                          child: HighlightFrame(
                           markKey: JustDone.sow(sow.id),
                           child: SowListCard(
                             sow: sow,
@@ -582,7 +611,9 @@ class _SowsSection extends StatelessWidget {
                                 : null,
                           ),
                         ),
+                        ),
                         const SizedBox(height: 12),
+                        ],
                         ])),
                       ],
                     ],

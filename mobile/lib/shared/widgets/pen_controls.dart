@@ -368,12 +368,13 @@ class PenFilter extends StatelessWidget {
               side: const BorderSide(color: AppColors.neutral200),
             ),
             itemBuilder: (_) => [
-              row('', context.t('penFilterAll'), pens.length),
+              // Built on tap: tRead (a tap may not listen for language changes).
+              row('', context.tRead('penFilterAll'), pens.length),
               const PopupMenuDivider(height: 8),
               for (final p in list) row(p, p, countOf(p), pin: true),
               if (noneCount > 0) ...[
                 const PopupMenuDivider(height: 8),
-                row(noPen, context.t('penNone'), noneCount, muted: true),
+                row(noPen, context.tRead('penNone'), noneCount, muted: true),
               ],
             ],
             // The button: green while a pen is picked.

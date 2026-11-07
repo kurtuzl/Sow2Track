@@ -15,6 +15,8 @@ import 'after_farrowing_card.dart';
 import 'awaiting_confirmation_section.dart';
 import 'empty_gestations.dart';
 import 'gestation_card.dart';
+import 'breeding_short_rows.dart';
+import '../../shared/widgets/short_list.dart';
 import '../../models/notification.dart';
 import '../../shared/widgets/highlight_frame.dart';
 import '../../shared/widgets/lucide_icons.dart';
@@ -73,10 +75,26 @@ class _GestationListsState extends State<GestationLists> {
   /// only that pen's sows, still most urgent first. Same as Web.
   String _pen = '';
 
+  /// Short list: one row per sow, tap one for her card. Same as Web.
+  final _short = ShortListModel('gestation');
+
   @override
   void initState() {
     super.initState();
+    _short.addListener(_shortChanged);
+    _short.load();
     loadPenFilter('gestation').then((v) => mounted ? setState(() => _pen = v) : null);
+  }
+
+  void _shortChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _short.removeListener(_shortChanged);
+    _short.dispose();
+    super.dispose();
   }
 
   GestationView get _view => widget.view ?? _ownView;
@@ -134,6 +152,8 @@ class _GestationListsState extends State<GestationLists> {
         if (b.farrowingCaretakerId != null) b.farrowingCaretakerId!,
     };
     final hasCaretaker = farrowerIds.isNotEmpty;
+    // One sow shown (from the Calendar): always her full card.
+    final shortOn = _short.on && focus == null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -169,20 +189,25 @@ class _GestationListsState extends State<GestationLists> {
           ),
         ),
         const SizedBox(height: 16),
-        if (pens.isNotEmpty) ...[
-          Align(
-            alignment: Alignment.centerLeft,
-            child: PenFilter(
-              pens: [for (final s in sowsAll) s.pen],
-              value: _pen,
-              onChanged: (v) {
-                setState(() => _pen = v);
-                savePenFilter('gestation', v);
-              },
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
+        Wrap(
+          spacing: 16,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (pens.isNotEmpty)
+              PenFilter(
+                pens: [for (final s in sowsAll) s.pen],
+                value: _pen,
+                onChanged: (v) {
+                  setState(() => _pen = v);
+                  savePenFilter('gestation', v);
+                },
+              ),
+            // Short list: one row per sow, tap one for her card.
+            ShortListSwitch(on: _short.on, onChanged: _short.setOn),
+          ],
+        ),
+        const SizedBox(height: 12),
         ],
         // After Farrowing: until her litter is weaned — then she's Open.
         // Switching tabs: the new tab's content rises in (core/motion.dart).
@@ -208,19 +233,34 @@ class _GestationListsState extends State<GestationLists> {
                 style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
               ),
             ),
+          if (shortOn) ShortListTop(model: _short, count: afterFarrowing.length),
           for (final (i, a) in afterFarrowing.indexed)
             RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            HighlightFrame(
+            if (shortOn && _short.openId != a.breeding.id) ...[
+              HighlightFrame(
+                markKey: JustDone.sow(a.sow.id),
+                child: AfterFarrowingShortRow(breeding: a.breeding, name: a.sow.tagId, onOpen: () => _short.toggle(a.breeding.id)),
+              ),
+              const SizedBox(height: 8),
+            ] else ...[
+            OpenCardIf(
+              open: shortOn,
+              id: a.breeding.id,
+              onHide: _short.close,
+              child: HighlightFrame(
               markKey: JustDone.sow(a.sow.id),
               child: AfterFarrowingCard(breeding: a.breeding, sow: a.sow, showSowDied: true),
             ),
+            ),
             const SizedBox(height: 12),
+            ],
             ])),
         ])) else if (_view != GestationView.gestation)
           RiseIn(key: ValueKey(_view), child: AwaitingConfirmationSection(
             pending: _view == GestationView.rebreed ? needsRebreeding : awaitingCheck,
             group: _view == GestationView.rebreed ? AwaitingGroup.needsRebreeding : AwaitingGroup.awaitingCheck,
             highlight: widget.highlight,
+            short: shortOn ? _short : null,
           ))
         else if (widget.confirmed.isEmpty)
           EmptyGestations(onCreate: () => openCreateBreedingSheet(context))
@@ -292,10 +332,21 @@ class _GestationListsState extends State<GestationLists> {
                 style: const TextStyle(fontSize: 14, color: AppColors.neutral500),
               ),
             ),
+          if (shortOn) ShortListTop(model: _short, count: shown.length),
           for (final (i, b) in shown.indexed)
             RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            HighlightFrame(markKey: JustDone.sow(b.sowId), child: GestationCard(breeding: b, showSowDied: true)),
+            if (shortOn && _short.openId != b.id) ...[
+              HighlightFrame(markKey: JustDone.sow(b.sowId), child: GestationShortRow(breeding: b, onOpen: () => _short.toggle(b.id))),
+              const SizedBox(height: 8),
+            ] else ...[
+            OpenCardIf(
+              open: shortOn,
+              id: b.id,
+              onHide: _short.close,
+              child: HighlightFrame(markKey: JustDone.sow(b.sowId), child: GestationCard(breeding: b, showSowDied: true)),
+            ),
             const SizedBox(height: 12),
+            ],
             ])),
         ])),
       ],

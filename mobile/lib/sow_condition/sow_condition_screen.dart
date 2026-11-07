@@ -32,6 +32,8 @@ import 'sheets/plan_health_check_sheet.dart';
 import '../models/caretaker.dart';
 import '../shared/widgets/highlight_frame.dart';
 import '../shared/widgets/view_all_sows_button.dart';
+import '../shared/widgets/short_list.dart';
+import '../sow_condition/widgets/health_short_row.dart';
 
 /// Sow Condition ("Health") — Figma Make `pages/SowCondition.tsx`, with the
 /// same two tabs as Web's `SowConditionPage`: Health Risk Assessment (daily
@@ -103,9 +105,25 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
   /// After "View all sows": the sow you were on, outlined.
   late final String? _highlightSowId = widget.highlightSowId;
 
+  /// Short list: one row per sow, tap one for her card. Same as Web.
+  final _short = ShortListModel('health');
+
+  void _shortChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _short.removeListener(_shortChanged);
+    _short.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    _short.addListener(_shortChanged);
+    _short.load();
     loadPenFilter('health').then((v) => mounted ? setState(() => _pen = v) : null);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       final c = context.read<HealthAssessmentController>();
@@ -447,6 +465,8 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
         if (focus != null ? row.sowId == focus : _matches(row)) row,
     ];
     final rows = matching;
+    // One sow shown (from a task): always her full card.
+    final shortOn = _short.on && focus == null;
     // Opened from a Health check task (its banner on top).
     final fromTask =
         focus != null &&
@@ -460,20 +480,31 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
       extra: HealthHighlightLaunch(sowId: focus ?? ''),
     );
     final header = <Widget>[
-      if (focus == null && farmPens(c.sows.where((s) => !s.archived).map((s) => s.pen)).isNotEmpty) ...[
+      if (focus == null) ...[
         Align(
           alignment: Alignment.centerLeft,
-          child: PenFilter(
-            pens: [for (final s in c.sows) if (!s.archived) s.pen],
-            value: _pen,
-            onChanged: (v) {
-              setState(() => _pen = v);
-              savePenFilter('health', v);
-            },
+          child: Wrap(
+            spacing: 16,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (farmPens(c.sows.where((s) => !s.archived).map((s) => s.pen)).isNotEmpty)
+                PenFilter(
+                  pens: [for (final s in c.sows) if (!s.archived) s.pen],
+                  value: _pen,
+                  onChanged: (v) {
+                    setState(() => _pen = v);
+                    savePenFilter('health', v);
+                  },
+                ),
+              // Short list: one row per sow, tap one for her card.
+              ShortListSwitch(on: _short.on, onChanged: _short.setOn),
+            ],
           ),
         ),
         const SizedBox(height: 8),
       ],
+      if (focus == null && _short.on) ShortListTop(model: _short, count: rows.length),
       // From a task: "View all sows ›" is inside the banner below.
       if (focus != null && !fromTask)
         // "See all" (forward), on the right — ← top-left is the only "back".
@@ -530,13 +561,29 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
           ...header,
           for (var i = 0; i < rows.length; i++)
             RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (i != 0) const SizedBox(height: 16),
+            if (i != 0) SizedBox(height: shortOn ? 8 : 16),
             HighlightFrame(
               key: rows[i].sowId == _highlightSowId
                   ? const Key('highlightedSow')
                   : null,
               on: rows[i].sowId == _highlightSowId,
               markKey: JustDone.sow(rows[i].sowId),
+              child: shortOn && _short.openId != rows[i].sowId
+                  ? HealthShortRow(
+                sowId: rows[i].sowId,
+                sowNumber: rows[i].sowNumber,
+                stage: rows[i].lactation != null ? 'lactating' : rows[i].assessStage,
+                needsRebreeding: rows[i].breeding != null &&
+                    !rows[i].breeding!.completed &&
+                    rows[i].breeding!.pregnancyStatus == Breeding.statusUnsuccessful,
+                latest: rows[i].latest,
+                assessedToday: rows[i].assessedToday,
+                onOpen: () => _short.toggle(rows[i].sowId),
+              )
+                  : OpenCardIf(
+              open: shortOn,
+              id: rows[i].sowId,
+              onHide: _short.close,
               child: ConditionSowCard(
                 forTask: taskOpen && focus != null && rows[i].sowId == focus,
                 row: rows[i],
@@ -556,6 +603,7 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
                 onAssess: () => _openAssess(rows[i]),
                 nextCheck: _nextCheck(rows[i].sowId),
                 onPlanCheck: _planAction(rows[i]),
+              ),
               ),
             ),
           ])),

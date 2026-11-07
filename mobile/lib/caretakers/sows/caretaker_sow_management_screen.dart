@@ -18,6 +18,8 @@ import '../home/widgets/caretaker_drawer.dart';
 import '../widgets/not_joined_farm_view.dart';
 import 'caretaker_sow_detail_screen.dart';
 import '../../sow/widgets/sow_list_card.dart';
+import '../../sow/widgets/sow_short_row.dart';
+import '../../shared/widgets/short_list.dart';
 import '../../sow/sow_management_screen.dart' show SowFilterChip;
 import '../../core/date_utils.dart';
 import '../../core/vaccination_timeline.dart';
@@ -58,10 +60,14 @@ class _CaretakerSowManagementScreenState extends State<CaretakerSowManagementScr
   // same as the Owner's list.
   String _pen = '';
   bool _grouped = true;
+  // Short list: one row per sow, tap one for her card. Same as the Owner's.
+  final _short = ShortListModel('farmSows');
 
   @override
   void initState() {
     super.initState();
+    _short.addListener(_shortChanged);
+    _short.load();
     loadGroupByPen().then((on) => mounted ? setState(() => _grouped = on) : null);
     loadPenFilter('farmSows').then((v) => mounted ? setState(() => _pen = v) : null);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -81,8 +87,14 @@ class _CaretakerSowManagementScreenState extends State<CaretakerSowManagementScr
     caretakerRouteObserver.subscribe(this, ModalRoute.of(context)!);
   }
 
+  void _shortChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _short.removeListener(_shortChanged);
+    _short.dispose();
     caretakerRouteObserver.unsubscribe(this);
     _search.dispose();
     super.dispose();
@@ -139,6 +151,7 @@ class _CaretakerSowManagementScreenState extends State<CaretakerSowManagementScr
           setState(() => _grouped = on);
           saveGroupByPen(on);
         },
+        short: _short,
       ),
     );
   }
@@ -162,6 +175,7 @@ class _Body extends StatelessWidget {
     required this.onPenFilter,
     required this.grouped,
     required this.onGrouped,
+    required this.short,
   });
 
   final TextEditingController search;
@@ -174,6 +188,7 @@ class _Body extends StatelessWidget {
   final ValueChanged<String> onPenFilter;
   final bool grouped;
   final ValueChanged<bool> onGrouped;
+  final ShortListModel short;
 
   @override
   Widget build(BuildContext context) {
@@ -266,18 +281,20 @@ class _Body extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
                 _StatusTabSwitch(tab: tab, onTab: onTab, countOf: (g) => g == _StatusTab.all ? count : countOf(g)),
-                if (pens.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 16,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (pens.isNotEmpty) ...[
                       PenFilter(pens: [for (final s in sows) s.pen], value: penFilter, onChanged: onPenFilter),
                       GroupByPenSwitch(on: grouped, onChanged: onGrouped),
                     ],
-                  ),
-                ],
+                    // Short list: one row per sow, tap one for her card.
+                    ShortListSwitch(on: short.on, onChanged: short.setOn),
+                  ],
+                ),
               ],
             ),
           ),
@@ -311,17 +328,24 @@ class _Body extends StatelessWidget {
                       ),
                     ),
                   )
-                else
+                else ...[
+                  if (short.on) ShortListTop(model: short, count: filtered.length),
                   // Grouped by pen (pens A–Z, "No pen" last) — or one list.
                   for (final g in grouped && pens.isNotEmpty
                       ? groupByPen(filtered, (s) => s.pen)
                       : [(pen: '\u0000', items: filtered)]) ...[
                     if (g.pen != '\u0000') PenGroupHeader(pen: g.pen, count: g.items.length),
                     for (final sow in g.items) ...[
-                      buildCard(sow),
-                      const SizedBox(height: 12),
+                      if (short.on && short.openId != sow.id) ...[
+                        SowShortRow(sow: sow, breedings: home.breedings, onOpen: () => short.toggle(sow.id)),
+                        const SizedBox(height: 8),
+                      ] else ...[
+                        OpenCardIf(open: short.on, id: sow.id, onHide: short.close, child: buildCard(sow)),
+                        const SizedBox(height: 12),
+                      ],
                     ],
                   ],
+                ],
               ],
             ),
           ),

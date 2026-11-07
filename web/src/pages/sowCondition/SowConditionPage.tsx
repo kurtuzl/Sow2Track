@@ -52,6 +52,9 @@ import { WhoBox } from '../../components/ui/WhoBox'
 import { daysBetweenDates } from '../../lib/gestation'
 import { useLiveRefresh } from '../../hooks/useLiveRefresh'
 import { PenFilter, PenTag } from '../../components/pens/PenControls'
+import { OpenCard, ShortListCount, ShortListSwitch, ShortListTip } from '../../components/shortList/ShortList'
+import { HealthShortRow } from '../../components/sowCondition/HealthShortRow'
+import { useShortList } from '../../hooks/useShortList'
 import { farmPens, inPen, savePenFilter, savedPenFilter } from '../../lib/pens'
 
 type RiskFilter = 'all' | RiskLevel | 'none'
@@ -270,6 +273,9 @@ export function SowConditionPage() {
   // whatever her pen) — the order stays: who needs a check first.
   const pens = useMemo(() => farmPens(sows.filter((s) => !s.archived).map((s) => s.pen)), [sows])
   const [penFilter, setPenFilter] = useState(() => savedPenFilter('health'))
+  const shortList = useShortList('health')
+  // One sow shown (from a task): always her full card.
+  const shortOn = shortList.on && !focusedSowId
   const stageRows = useMemo(() => {
     const today = getTodayString()
     return sows
@@ -570,7 +576,7 @@ export function SowConditionPage() {
           </div>
         )}
         {!focusedSowId && (
-          <div className="mt-3">
+          <div className="mt-3 flex flex-wrap items-center gap-3">
             <PenFilter
               pens={sows.filter((s) => !s.archived).map((s) => s.pen)}
               value={penFilter}
@@ -579,6 +585,8 @@ export function SowConditionPage() {
                 savePenFilter('health', v)
               }}
             />
+            {/* Short list: one row per sow, tap one for her card. */}
+            <ShortListSwitch on={shortList.on} onChange={shortList.setOn} />
           </div>
         )}
 
@@ -655,7 +663,14 @@ export function SowConditionPage() {
 
       <div className="px-8 py-6">
         {status === 'ready' && (
-          <div key={`${stageTab}-${filter}`} className="anim-page anim-list grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+          <>
+          {shortOn && filteredData.length > 0 && (
+            <>
+              {shortList.showTip && <ShortListTip onOk={shortList.dismissTip} />}
+              <ShortListCount n={filteredData.length} />
+            </>
+          )}
+          <div key={`${stageTab}-${filter}`} className={`anim-page anim-list grid grid-cols-1 ${shortOn ? 'gap-2' : 'gap-4 lg:grid-cols-2 xl:grid-cols-3'}`}>
             {filteredData.length === 0 ? (
               <div className="rounded-2xl border border-neutral-100 bg-white py-12 text-center">
                 <HealthIcon className="mx-auto mb-4 size-16 text-neutral-300" />
@@ -681,17 +696,8 @@ export function SowConditionPage() {
                   const lactation =
                     stage === 'lactating' && breeding ? lactationOf([breeding], getTodayString()) : null
 
-                  return (
-                    <Fragment key={sow.id}>
-                    {groupStarts && (
-                      <div
-                        data-testid={`health-group-${group}`}
-                        className="col-span-full pt-1 text-xs font-semibold uppercase tracking-wide text-neutral-500"
-                      >
-                        {t(group === 'waiting' ? 'groupWaitingCheck' : 'groupOpenSows')} (
-                        {displayData.filter((d) => groupOf(d.stage) === group).length})
-                      </div>
-                    )}
+                  // Her card exactly as before.
+                  const card = (
                     <div
                       data-testid={`health-card-${sow.id}`}
                       className={`flex flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm ${
@@ -1036,12 +1042,42 @@ export function SowConditionPage() {
                         </div>
                       </div>
                     </div>
+                  )
+                  return (
+                    <Fragment key={sow.id}>
+                    {groupStarts && (
+                      <div
+                        data-testid={`health-group-${group}`}
+                        className="col-span-full pt-1 text-xs font-semibold uppercase tracking-wide text-neutral-500"
+                      >
+                        {t(group === 'waiting' ? 'groupWaitingCheck' : 'groupOpenSows')} (
+                        {displayData.filter((d) => groupOf(d.stage) === group).length})
+                      </div>
+                    )}
+                    {!shortOn ? (
+                      card
+                    ) : shortList.openId === sow.id ? (
+                      <OpenCard id={sow.id} onHide={shortList.close}>
+                        {card}
+                      </OpenCard>
+                    ) : (
+                      <HealthShortRow
+                        sow={sow}
+                        stage={stage}
+                        breeding={breeding}
+                        latestAssessment={latestAssessment}
+                        hasAssessmentToday={hasAssessmentToday}
+                        pens={pens}
+                        onOpen={() => shortList.toggle(sow.id)}
+                      />
+                    )}
                     </Fragment>
                   )
                 },
               )
             )}
           </div>
+          </>
         )}
       </div>
 

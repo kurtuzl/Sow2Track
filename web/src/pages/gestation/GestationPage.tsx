@@ -53,6 +53,9 @@ import { ConfirmDialog } from '../../components/ui/ConfirmDialog'
 import { ViewAllSowsButton } from '../../components/ui/ViewAllSowsButton'
 import { useLiveRefresh } from '../../hooks/useLiveRefresh'
 import { PenFilter } from '../../components/pens/PenControls'
+import { OpenCard, ShortListCount, ShortListSwitch, ShortListTip } from '../../components/shortList/ShortList'
+import { AfterFarrowingShortRow, AwaitingShortRow, GestationShortRow } from '../../components/gestation/BreedingShortRows'
+import { useShortList } from '../../hooks/useShortList'
 import { farmPens, inPen, savePenFilter, savedPenFilter } from '../../lib/pens'
 
 /** A Heat Check task the page was opened from. */
@@ -141,6 +144,7 @@ export function GestationPage() {
   const [deleteHealthCount, setDeleteHealthCount] = useState<number | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [farrowingFor, setFarrowingFor] = useState<Breeding | null>(null)
+  const shortList = useShortList('gestation')
   // Only for each card's Farrowing Day plan — never blocks the page.
   const [vaccinationRecords, setVaccinationRecords] = useState<VaccinationRecord[]>([])
   const [markingMovedId, setMarkingMovedId] = useState<string | null>(null)
@@ -821,6 +825,125 @@ export function GestationPage() {
   // Opened from a heat check task: only her card, a clean page.
   const focused = (Boolean(heatTask) && shownView === 'awaiting') || Boolean(calSowId)
 
+  // Each card exactly as before — shown in the grid, or opened from its row
+  // when Short list is on.
+  const afterCard = (breeding: Breeding, sow: Sow) => (
+    <AfterFarrowingCard
+      key={breeding.id}
+      breeding={breeding}
+      sowTag={sow.tagId}
+      pens={pens}
+      sowPen={sow.pen ?? ''}
+      breed={sow.breed}
+      // Who farrowed her: the caretaker who recorded it (any may, once
+      // she was close), else the one picked; you otherwise.
+      caretakerName={
+        (breeding.farrowedBy?.role === 'Caretaker' ? breeding.farrowedBy.name : null) ??
+        caretakers.find((c) => c.id === breeding.farrowingCaretakerId)?.name ??
+        null
+      }
+      records={vaccinationRecords}
+      breedings={breedings}
+      busy={busyId === breeding.id}
+      onRecordWeaning={(input) => handleWean(breeding, input)}
+      onOpenCare={() => openCareFor(sow.id)}
+      onSowDied={() => archiveAsDied(sow.id)}
+      caretakers={caretakers}
+      onWeaningChanged={() => loadVaccinationRecords(true)}
+    />
+  )
+  const pendingCard = (breeding: Breeding) => (
+    <PendingBreedingCard
+      caretakerName={null}
+      key={breeding.id}
+      pens={pens}
+      sowPen={sowPenOf(breeding.sowId)}
+      openRebreed={rebreedNow === breeding.id}
+      onRebreedOpened={() => setRebreedNow(null)}
+      breeding={breeding}
+      busy={busyId === breeding.id}
+      onConfirm={() => handleConfirm(breeding.id)}
+      onUnsuccessful={(reason) => void handleUnsuccessful(breeding.id, reason)}
+      onRebreed={(input) => handleRebreed(breeding.id, input)}
+      onEdit={() => setEditing(breeding)}
+      onDelete={() => startDelete(breeding.id)}
+      availableBoars={availableBoars}
+      checks={pregnancyChecks}
+      remindersOn={heatRemindersOn}
+      reminderHour={heatReminderHour}
+      onReminderSaved={(on, hour) => {
+        setHeatRemindersOn(on)
+        setHeatReminderHour(hour)
+      }}
+      onAssignCheck={() => setAssigningCheck(breeding)}
+      hasCaretaker={caretakers.some((c) => c.status === 'active')}
+      openHeatTask={openHeatTasks.find((o) => o.sowId === breeding.sowId) ?? null}
+      onChangeHeatTask={() => {
+        const open = openHeatTasks.find((o) => o.sowId === breeding.sowId)
+        if (open) void openChangeHeatTask(open.taskId)
+      }}
+      onRecordCheck={(input) => handleRecordCheck(breeding.id, input)}
+      onDeleteCheck={(id) => void handleDeleteCheck(id)}
+      onSowDied={() => archiveAsDied(breeding.sowId)}
+    />
+  )
+  const gestationCard = (breeding: Breeding) => (
+    <GestationCard
+      key={breeding.id}
+      breeding={breeding}
+      pens={pens}
+      sowPen={sowPenOf(breeding.sowId)}
+      onEdit={() => setEditing(breeding)}
+      onDelete={() => startDelete(breeding.id)}
+      onFarrowed={() => setFarrowingFor(breeding)}
+      farrowingDayPlan={farrowingDayPlanOf(vaccinationRecords, breeding.id)}
+      penTransfer={penTransferOf(vaccinationRecords, breeding.id)}
+      onMarkMoved={(newPen) => {
+        const pen = penTransferOf(vaccinationRecords, breeding.id)
+        if (pen) void handleMarkMoved(pen, 'penTransferMovedToast', newPen)
+      }}
+      onUndoMoved={() => {
+        const pen = penTransferOf(vaccinationRecords, breeding.id)
+        if (pen) void handleUndoMoved(pen)
+      }}
+      markingMoved={markingMovedId !== null && markingMovedId === penTransferOf(vaccinationRecords, breeding.id)?.id}
+      penCleaning={penCleaningOf(vaccinationRecords, breeding.id)}
+      onMarkCleaned={() => {
+        const rec = penCleaningOf(vaccinationRecords, breeding.id)
+        if (rec) void handleMarkMoved(rec, 'penCleanDoneToast')
+      }}
+      onUndoCleaned={() => {
+        const rec = penCleaningOf(vaccinationRecords, breeding.id)
+        if (rec) void handleUndoMoved(rec, 'penCleanUndoneToast')
+      }}
+      onAddPenCleaning={() => void handleAddPenPlan(breeding, PEN_CLEANING)}
+      onAddPenTransfer={() => void handleAddPenPlan(breeding, PEN_TRANSFER)}
+      markingCleaned={markingMovedId !== null && markingMovedId === penCleaningOf(vaccinationRecords, breeding.id)?.id}
+      caretakerSlot={farrowingLineFor(breeding)}
+      careSlot={
+        <CareRow
+          compact
+          breedingId={breeding.id}
+          records={vaccinationRecords}
+          breedings={breedings}
+          onOpenCare={() => openCareFor(breeding.sowId)}
+          previousPlanCount={previousPlans.find((p) => p.breedingId === breeding.id)?.items.length ?? 0}
+          onUsePreviousPlan={() => setPreviousPlanFor(breeding.id)}
+        />
+      }
+      onLost={() => setLosing(breeding)}
+      onSowDied={() => archiveAsDied(breeding.sowId)}
+    />
+  )
+  const shortOn = shortList.on && !focused && !calSowId
+  const shortTop = (n: number) =>
+    n > 0 ? (
+      <>
+        {shortList.showTip && <ShortListTip onOk={shortList.dismissTip} />}
+        <ShortListCount n={n} />
+      </>
+    ) : null
+
   return (
     <div className="min-h-full bg-neutral-50">
       {/* Opened from a heat check task: a clean page, the same as Health's —
@@ -1052,6 +1175,7 @@ export function GestationPage() {
                 )
               })}
             </div>
+            <div className="flex flex-wrap items-center gap-3">
             <PenFilter
               pens={sows.filter((s) => !s.archived).map((s) => s.pen)}
               value={penFilter}
@@ -1060,6 +1184,9 @@ export function GestationPage() {
                 savePenFilter('gestation', v)
               }}
             />
+            {/* Short list: one row per sow, tap one for her card. */}
+            <ShortListSwitch on={shortList.on} onChange={shortList.setOn} />
+            </div>
             </div>
             )}
 
@@ -1071,33 +1198,31 @@ export function GestationPage() {
                   <div className="rounded-2xl border border-neutral-100 bg-white py-10 text-center text-sm text-neutral-500 shadow-sm">
                     {t('afEmpty')}
                   </div>
+                ) : shortOn ? (
+                  // Short list: one row each; her open card is the same card.
+                  <>
+                    {shortTop(afterFarrowing.filter(({ sow }) => !calSowId || sow.id === calSowId).length)}
+                    <div className="anim-list grid grid-cols-1 gap-2">
+                      {afterFarrowing.filter(({ sow }) => !calSowId || sow.id === calSowId).map(({ breeding, sow }) =>
+                        shortList.openId === breeding.id ? (
+                          <OpenCard key={breeding.id} id={breeding.id} onHide={shortList.close}>
+                            {afterCard(breeding, sow)}
+                          </OpenCard>
+                        ) : (
+                          <AfterFarrowingShortRow
+                            key={breeding.id}
+                            breeding={breeding}
+                            pen={sow.pen ?? ''}
+                            pens={pens}
+                            onOpen={() => shortList.toggle(breeding.id)}
+                          />
+                        ),
+                      )}
+                    </div>
+                  </>
                 ) : (
                   <div className="anim-list grid grid-cols-1 items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
-                    {afterFarrowing.filter(({ sow }) => !calSowId || sow.id === calSowId).map(({ breeding, sow }) => (
-                      <AfterFarrowingCard
-                        key={breeding.id}
-                        breeding={breeding}
-                        sowTag={sow.tagId}
-                        pens={pens}
-                        sowPen={sow.pen ?? ''}
-                        breed={sow.breed}
-                        // Who farrowed her: the caretaker who recorded it (any may, once
-                        // she was close), else the one picked; you otherwise.
-                        caretakerName={
-                          (breeding.farrowedBy?.role === 'Caretaker' ? breeding.farrowedBy.name : null) ??
-                          caretakers.find((c) => c.id === breeding.farrowingCaretakerId)?.name ??
-                          null
-                        }
-                        records={vaccinationRecords}
-                        breedings={breedings}
-                        busy={busyId === breeding.id}
-                        onRecordWeaning={(input) => handleWean(breeding, input)}
-                        onOpenCare={() => openCareFor(sow.id)}
-                        onSowDied={() => archiveAsDied(sow.id)}
-                        caretakers={caretakers}
-                        onWeaningChanged={() => loadVaccinationRecords(true)}
-                      />
-                    ))}
+                    {afterFarrowing.filter(({ sow }) => !calSowId || sow.id === calSowId).map(({ breeding, sow }) => afterCard(breeding, sow))}
                   </div>
                 )}
               </section>
@@ -1112,6 +1237,30 @@ export function GestationPage() {
                   <div className="rounded-2xl border border-neutral-100 bg-white py-10 text-center text-sm text-neutral-500 shadow-sm">
                     {t('awaitingGroupEmpty')}
                   </div>
+                ) : shortOn ? (
+                  <>
+                    {shortTop(shownAwaiting.length)}
+                    <div
+                      data-testid={`awaiting-group-${shownView === 'rebreed' ? 'needs-rebreeding' : 'awaiting-check'}`}
+                      className="anim-list grid grid-cols-1 gap-2"
+                    >
+                      {shownAwaiting.map((breeding) =>
+                        shortList.openId === breeding.id ? (
+                          <OpenCard key={breeding.id} id={breeding.id} onHide={shortList.close}>
+                            {pendingCard(breeding)}
+                          </OpenCard>
+                        ) : (
+                          <AwaitingShortRow
+                            key={breeding.id}
+                            breeding={breeding}
+                            pen={sowPenOf(breeding.sowId)}
+                            pens={pens}
+                            onOpen={() => shortList.toggle(breeding.id)}
+                          />
+                        ),
+                      )}
+                    </div>
+                  </>
                 ) : (
                   <>
                       <div
@@ -1120,41 +1269,7 @@ export function GestationPage() {
                         // sit between every one of them. Cards keep their own space below.
                         className="anim-list grid grid-cols-1 items-stretch gap-x-4 gap-y-0 md:grid-cols-2 xl:grid-cols-3"
                       >
-                        {shownAwaiting.map((breeding) => (
-                          <PendingBreedingCard
-                            caretakerName={null}
-                            key={breeding.id}
-                            pens={pens}
-                            sowPen={sowPenOf(breeding.sowId)}
-                            openRebreed={rebreedNow === breeding.id}
-                            onRebreedOpened={() => setRebreedNow(null)}
-                            breeding={breeding}
-                            busy={busyId === breeding.id}
-                            onConfirm={() => handleConfirm(breeding.id)}
-                            onUnsuccessful={(reason) => void handleUnsuccessful(breeding.id, reason)}
-                            onRebreed={(input) => handleRebreed(breeding.id, input)}
-                            onEdit={() => setEditing(breeding)}
-                            onDelete={() => startDelete(breeding.id)}
-                            availableBoars={availableBoars}
-                            checks={pregnancyChecks}
-                            remindersOn={heatRemindersOn}
-                            reminderHour={heatReminderHour}
-                            onReminderSaved={(on, hour) => {
-                              setHeatRemindersOn(on)
-                              setHeatReminderHour(hour)
-                            }}
-                            onAssignCheck={() => setAssigningCheck(breeding)}
-                            hasCaretaker={caretakers.some((c) => c.status === 'active')}
-                            openHeatTask={openHeatTasks.find((o) => o.sowId === breeding.sowId) ?? null}
-                            onChangeHeatTask={() => {
-                              const open = openHeatTasks.find((o) => o.sowId === breeding.sowId)
-                              if (open) void openChangeHeatTask(open.taskId)
-                            }}
-                            onRecordCheck={(input) => handleRecordCheck(breeding.id, input)}
-                            onDeleteCheck={(id) => void handleDeleteCheck(id)}
-                            onSowDied={() => archiveAsDied(breeding.sowId)}
-                          />
-                        ))}
+                        {shownAwaiting.map((breeding) => pendingCard(breeding))}
                       </div>
                   </>
                 )}
@@ -1237,56 +1352,34 @@ export function GestationPage() {
                   )}
                   {/* 2 per row at most (room for longer Tagalog); cards in a row
                       share one height, with Farrowed lined up at the bottom. */}
+                  {shortOn ? (
+                    // Short list: one row each; her open card is the same card.
+                    <>
+                      {shortTop(shownConfirmed.length)}
+                      <div data-testid="gestation-grid" className="anim-list grid grid-cols-1 gap-2">
+                        {shownConfirmed.map((breeding) =>
+                          shortList.openId === breeding.id ? (
+                            <OpenCard key={breeding.id} id={breeding.id} onHide={shortList.close}>
+                              {gestationCard(breeding)}
+                            </OpenCard>
+                          ) : (
+                            <GestationShortRow
+                              key={breeding.id}
+                              breeding={breeding}
+                              pen={sowPenOf(breeding.sowId)}
+                              pens={pens}
+                              onOpen={() => shortList.toggle(breeding.id)}
+                              onFarrowed={() => setFarrowingFor(breeding)}
+                            />
+                          ),
+                        )}
+                      </div>
+                    </>
+                  ) : (
                   <div data-testid="gestation-grid" className="anim-list grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                    {shownConfirmed.map((breeding) => (
-                      <GestationCard
-                        key={breeding.id}
-                        breeding={breeding}
-                        pens={pens}
-                        sowPen={sowPenOf(breeding.sowId)}
-                        onEdit={() => setEditing(breeding)}
-                        onDelete={() => startDelete(breeding.id)}
-                        onFarrowed={() => setFarrowingFor(breeding)}
-                        farrowingDayPlan={farrowingDayPlanOf(vaccinationRecords, breeding.id)}
-                        penTransfer={penTransferOf(vaccinationRecords, breeding.id)}
-                        onMarkMoved={(newPen) => {
-                          const pen = penTransferOf(vaccinationRecords, breeding.id)
-                          if (pen) void handleMarkMoved(pen, 'penTransferMovedToast', newPen)
-                        }}
-                        onUndoMoved={() => {
-                          const pen = penTransferOf(vaccinationRecords, breeding.id)
-                          if (pen) void handleUndoMoved(pen)
-                        }}
-                        markingMoved={markingMovedId !== null && markingMovedId === penTransferOf(vaccinationRecords, breeding.id)?.id}
-                        penCleaning={penCleaningOf(vaccinationRecords, breeding.id)}
-                        onMarkCleaned={() => {
-                          const rec = penCleaningOf(vaccinationRecords, breeding.id)
-                          if (rec) void handleMarkMoved(rec, 'penCleanDoneToast')
-                        }}
-                        onUndoCleaned={() => {
-                          const rec = penCleaningOf(vaccinationRecords, breeding.id)
-                          if (rec) void handleUndoMoved(rec, 'penCleanUndoneToast')
-                        }}
-                        onAddPenCleaning={() => void handleAddPenPlan(breeding, PEN_CLEANING)}
-                        onAddPenTransfer={() => void handleAddPenPlan(breeding, PEN_TRANSFER)}
-                        markingCleaned={markingMovedId !== null && markingMovedId === penCleaningOf(vaccinationRecords, breeding.id)?.id}
-                        caretakerSlot={farrowingLineFor(breeding)}
-                        careSlot={
-                          <CareRow
-                            compact
-                            breedingId={breeding.id}
-                            records={vaccinationRecords}
-                            breedings={breedings}
-                            onOpenCare={() => openCareFor(breeding.sowId)}
-                            previousPlanCount={previousPlans.find((p) => p.breedingId === breeding.id)?.items.length ?? 0}
-                            onUsePreviousPlan={() => setPreviousPlanFor(breeding.id)}
-                          />
-                        }
-                        onLost={() => setLosing(breeding)}
-                        onSowDied={() => archiveAsDied(breeding.sowId)}
-                      />
-                    ))}
+                    {shownConfirmed.map((breeding) => gestationCard(breeding))}
                   </div>
+                  )}
                   </>
                 )}
               </section>

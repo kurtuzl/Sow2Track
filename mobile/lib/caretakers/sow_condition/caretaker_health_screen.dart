@@ -30,6 +30,8 @@ import '../../shared/widgets/view_all_sows_button.dart';
 import '../../shared/widgets/already_checked_dialog.dart';
 import '../../core/date_utils.dart';
 import '../../state/auth_controller.dart';
+import '../../shared/widgets/short_list.dart';
+import '../../sow_condition/widgets/health_short_row.dart';
 
 /// Caretaker Health — the same page as Owner's Health (`SowConditionScreen`):
 /// the same [HealthPageHeader] (title, two tabs, risk stat cards + chips),
@@ -107,9 +109,25 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
         : null;
   }
 
+  /// Short list: one row per sow, tap one for her card. Same as Web.
+  final _short = ShortListModel('health');
+
+  void _shortChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _short.removeListener(_shortChanged);
+    _short.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    _short.addListener(_shortChanged);
+    _short.load();
     loadPenFilter('health').then((v) => mounted ? setState(() => _pen = v) : null);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       // A not-yet-active caretaker has no farm to load data for — this would
@@ -423,6 +441,8 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
           row,
     ];
     final rows = matching;
+    // One sow shown (from a task): always her full card.
+    final shortOn = _short.on && focus == null;
     final task = _pendingTask;
     final fromTask = task != null && focus == task.sowId;
     void viewAll() => setState(() {
@@ -430,20 +450,31 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
       _focusSowId = null;
     });
     final header = <Widget>[
-      if (focus == null && pens.isNotEmpty) ...[
+      if (focus == null) ...[
         Align(
           alignment: Alignment.centerLeft,
-          child: PenFilter(
-            pens: [for (final s in c.sows) if (!s.archived) s.pen],
-            value: _pen,
-            onChanged: (v) {
-              setState(() => _pen = v);
-              savePenFilter('health', v);
-            },
+          child: Wrap(
+            spacing: 16,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (pens.isNotEmpty)
+                PenFilter(
+                  pens: [for (final s in c.sows) if (!s.archived) s.pen],
+                  value: _pen,
+                  onChanged: (v) {
+                    setState(() => _pen = v);
+                    savePenFilter('health', v);
+                  },
+                ),
+              // Short list: one row per sow, tap one for her card.
+              ShortListSwitch(on: _short.on, onChanged: _short.setOn),
+            ],
           ),
         ),
         const SizedBox(height: 8),
       ],
+      if (focus == null && _short.on) ShortListTop(model: _short, count: rows.length),
       // From a task: "View all sows ›" is inside the banner below.
       if (focus != null && !fromTask)
         // "See all" (forward), on the right — ← top-left is the only "back".
@@ -493,7 +524,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
         children: [
           ...header,
           for (var i = 0; i < rows.length; i++) ...[
-            if (i != 0) const SizedBox(height: 16),
+            if (i != 0) SizedBox(height: shortOn ? 8 : 16),
             Builder(
               builder: (context) {
                 final row = rows[i];
@@ -508,6 +539,22 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
                       : null,
                   on: row.sowId == _highlightSowId,
                   markKey: JustDone.sow(row.sowId),
+                  child: shortOn && _short.openId != row.sowId
+                      ? HealthShortRow(
+                sowId: row.sowId,
+                sowNumber: row.sowNumber,
+                stage: row.lactation != null ? 'lactating' : row.assessStage,
+                needsRebreeding: row.breeding != null &&
+                    !row.breeding!.completed &&
+                    row.breeding!.pregnancyStatus == Breeding.statusUnsuccessful,
+                latest: row.latest,
+                assessedToday: row.assessedToday,
+                onOpen: () => _short.toggle(row.sowId),
+              )
+                      : OpenCardIf(
+                  open: shortOn,
+                  id: row.sowId,
+                  onHide: _short.close,
                   child: CaretakerConditionSowCard(
                     key: Key('conditionCard-${row.sowId}'),
                     forTask: bannerShown && row.sowId == task.sowId,
@@ -530,6 +577,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
                     ),
                     onHistory: () => _openHistory(rows[i]),
                     onAssess: () => _openAssess(row, task: cardTask),
+                  ),
                   ),
                 );
               },

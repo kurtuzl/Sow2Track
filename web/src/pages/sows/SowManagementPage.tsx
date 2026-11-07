@@ -15,6 +15,9 @@ import { useLanguage } from '../../hooks/useLanguage'
 import type { Boar, Breeding, Sow, VaccinationRecord } from '../../lib/types'
 import { archiveLine } from '../../lib/archiveReason'
 import { GroupByPenSwitch, PenFilter, PenGroupHeading } from '../../components/pens/PenControls'
+import { OpenCard, ShortListCount, ShortListSwitch, ShortListTip } from '../../components/shortList/ShortList'
+import { SowShortRow } from '../../components/sows/SowShortRow'
+import { useShortList } from '../../hooks/useShortList'
 import { farmPens, groupByPen, groupByPenOn, inPen, savePenFilter, savedPenFilter, setGroupByPenOn } from '../../lib/pens'
 import { sowCard, useFlash } from '../../hooks/useFlash'
 import { SowRegistrationForm } from './SowRegistrationForm'
@@ -165,6 +168,7 @@ export function SowManagementPage() {
   const [sowPenFilter, setSowPenFilter] = useState(() => savedPenFilter('sows'))
   const [boarPenFilter, setBoarPenFilter] = useState(() => savedPenFilter('boars'))
   const [grouped, setGrouped] = useState(groupByPenOn)
+  const shortList = useShortList('sows')
   const tabPens = activeTab === 'sows' ? sowPens : boarPens
 
   const matchesSow = useCallback(
@@ -300,8 +304,10 @@ export function SowManagementPage() {
             className="w-full rounded-xl border border-neutral-300 py-3 pl-12 pr-4 text-sm text-neutral-900 transition placeholder:text-neutral-400 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
         </div>
-        {tabPens.length > 0 && (
+        {(tabPens.length > 0 || activeTab === 'sows') && (
           <div className="mt-3 flex flex-wrap items-center gap-3">
+            {tabPens.length > 0 && (
+            <>
             <PenFilter
               pens={activeTab === 'sows' ? activeSows.map((s) => s.pen) : activeBoars.map((b) => b.pen)}
               value={activeTab === 'sows' ? sowPenFilter : boarPenFilter}
@@ -318,6 +324,10 @@ export function SowManagementPage() {
                 setGroupByPenOn(on)
               }}
             />
+            </>
+            )}
+            {/* Short list: one row per sow, tap one for her card. */}
+            {activeTab === 'sows' && <ShortListSwitch on={shortList.on} onChange={shortList.setOn} />}
           </div>
         )}
       </div>
@@ -402,11 +412,42 @@ export function SowManagementPage() {
                   ))}
                 </div>
 
+                {shortList.on && statusFilteredSows.length > 0 && (
+                  <>
+                    {shortList.showTip && <ShortListTip onOk={shortList.dismissTip} />}
+                    <ShortListCount n={statusFilteredSows.length} />
+                  </>
+                )}
                 {statusFilteredSows.length > 0 ? (
                   // Grouped by pen (pens A–Z, "No pen" last) — or one grid.
                   (grouped && sowPens.length > 0 ? groupByPen(statusFilteredSows, (s) => s.pen) : [{ pen: null, items: statusFilteredSows }]).map((g) => (
                     <section key={g.pen ?? 'all'} className="space-y-2">
                       {g.pen !== null && <PenGroupHeading pen={g.pen} count={g.items.length} />}
+                      {shortList.on ? (
+                        // Short list: one row each; her open card is the same card as below.
+                        <div className="anim-list grid grid-cols-1 gap-2">
+                          {g.items.map((sow) =>
+                            shortList.openId === sow.id ? (
+                              <OpenCard key={sow.id} id={sow.id} onHide={shortList.close}>
+                                <div data-sow-id={sow.id} className="rounded-2xl">
+                                  <SowCard
+                                    sow={sow}
+                                    breedings={breedings}
+                                    careRecords={careRecords}
+                                    onCareChanged={(updated) =>
+                                      setCareRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)))
+                                    }
+                                  />
+                                </div>
+                              </OpenCard>
+                            ) : (
+                              <div key={sow.id} data-sow-id={sow.id} className="rounded-2xl">
+                                <SowShortRow sow={sow} breedings={breedings} onOpen={() => shortList.toggle(sow.id)} />
+                              </div>
+                            ),
+                          )}
+                        </div>
+                      ) : (
                       <div className="anim-list grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
                         {g.items.map((sow) => (
                           <div key={sow.id} data-sow-id={sow.id} className="rounded-2xl">
@@ -421,6 +462,7 @@ export function SowManagementPage() {
                           </div>
                         ))}
                       </div>
+                      )}
                     </section>
                   ))
                 ) : (

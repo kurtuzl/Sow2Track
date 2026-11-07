@@ -609,14 +609,20 @@ class _Slot extends StatelessWidget {
                               TextSpan(
                                 children: [
                                   TextSpan(
-                                    text: col.label,
+                                    text: timelineWords(
+                                      col.label,
+                                      dateDisplayLanguage,
+                                    ),
                                     style: TextStyle(
                                       fontWeight: FontWeight.w600,
                                       color: titleColor,
                                     ),
                                   ),
                                   if (col.subLabel.isNotEmpty)
-                                    TextSpan(text: ' ${col.subLabel}'),
+                                    TextSpan(
+                                      text:
+                                          ' ${timelineWords(col.subLabel, dateDisplayLanguage)}',
+                                    ),
                                   TextSpan(text: ' · $when'),
                                 ],
                               ),

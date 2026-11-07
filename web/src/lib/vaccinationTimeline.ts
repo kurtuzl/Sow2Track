@@ -1,4 +1,4 @@
-import { formatDate, parseISODate, toISODate } from './dates'
+import { formatDate, getDateDisplayLanguage, parseISODate, toISODate } from './dates'
 import type { Breeding, VaccinationRecord } from './types'
 import type { TranslationKey } from './i18n/translations'
 
@@ -139,6 +139,20 @@ export interface TimelineCol {
   phase: SowPhase | PigletPhase
 }
 
+// A column's words in the app language. Tagalog keeps the Taglish "Day /
+// Week / weeks / days" (as the rest of the app) and says the plain words in
+// Tagalog: "4 weeks bago", "1 week pagkatapos", "Araw ng anak".
+const TIMELINE_TL: Record<string, string> = {
+  before: 'bago',
+  after: 'pagkatapos',
+  Farrowing: 'Araw ng',
+  day: 'anak',
+  Birth: 'Kapanganakan',
+}
+export function timelineWords(text: string, language: 'en' | 'tl'): string {
+  return language === 'tl' ? (TIMELINE_TL[text] ?? text) : text
+}
+
 // Phase band labels — the same keys used for the sow/piglet view's section
 // headers; shared by the timeline's own spanning header band (VaxTimeline)
 // and the Recommended Schedule modal's phase grouping, so the two never
@@ -219,7 +233,8 @@ export function findTodayColKey(cols: TimelineCol[], refDate: string, today: str
  *  slot key, or a custom record with no timingKey at all). */
 export function timingLabelOf(cols: TimelineCol[], timingKey: string): string | null {
   const col = cols.find((c) => c.key === timingKey)
-  return col ? `${col.label} ${col.subLabel}`.trim() : null
+  const lang = getDateDisplayLanguage()
+  return col ? `${timelineWords(col.label, lang)} ${timelineWords(col.subLabel, lang)}`.trim() : null
 }
 
 /** A timeline slot's own exact default date (the same value VaxTimeline's

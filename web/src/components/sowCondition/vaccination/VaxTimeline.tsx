@@ -9,6 +9,7 @@ import {
   findTodayColKey,
   groupColsByPhase,
   PHASE_LABEL_KEYS,
+  timelineWords,
   type TimelineCol,
 } from '../../../lib/vaccinationTimeline'
 import type { VaccinationRecord } from '../../../lib/types'
@@ -111,7 +112,7 @@ export function VaxTimeline({
   assignBlockedReasonOf,
   onUnassign,
 }: Props) {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const scrollRef = useRef<HTMLDivElement>(null)
   const today = getTodayString()
   const awaits = (key: string) => awaitingFarrowing || Boolean(awaitingKeys?.includes(key))
@@ -226,7 +227,7 @@ export function VaxTimeline({
                       isToday ? 'text-emerald-800' : isPast ? 'text-neutral-400' : 'text-neutral-700'
                     }`}
                   >
-                    {col.label}
+                    {timelineWords(col.label, language)}
                   </div>
                   {col.subLabel && (
                     <div
@@ -234,7 +235,7 @@ export function VaxTimeline({
                         isToday ? 'font-semibold text-emerald-600' : 'text-neutral-400'
                       }`}
                     >
-                      {col.subLabel}
+                      {timelineWords(col.subLabel, language)}
                     </div>
                   )}
                   <div
@@ -275,7 +276,7 @@ export function VaxTimeline({
           <div className="flex items-stretch">
             {cols.map((col) => {
               const colDate = addDaysToDate(refDate, col.offsetDays)
-              const colLabel = `${col.label} ${col.subLabel}`.trim()
+              const colLabel = `${timelineWords(col.label, language)} ${timelineWords(col.subLabel, language)}`.trim()
               const isToday = col.key === todayKey
               const colAwaits = awaits(col.key)
               const isPast = !colAwaits && daysBetween(today, colDate) < -3

@@ -1810,105 +1810,140 @@ class _VaxSection extends StatelessWidget {
             key: Key('vaxSectionHeader-$sectionKey'),
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final rowWidth = box.maxWidth;
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // The section tab above already shows its name.
-                            Semantics(
-                              header: true,
-                              label: title,
-                              child: const SizedBox.shrink(),
-                            ),
-                            if (state != _SectionState.now)
-                              Container(
-                                key: Key('vaxSectionBadge-$sectionKey'),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                // The section tab above already shows its name.
+                                Semantics(
+                                  header: true,
+                                  label: title,
+                                  child: const SizedBox.shrink(),
                                 ),
-                                decoration: BoxDecoration(
-                                  color: badgeBg,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Text(
-                                  context.t(badgeKey),
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: badgeFg,
+                                if (state != _SectionState.now)
+                                  Container(
+                                    key: Key('vaxSectionBadge-$sectionKey'),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: badgeBg,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      context.t(badgeKey),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: badgeFg,
+                                      ),
+                                    ),
+                                  ),
+                                Text(
+                                  summary,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.neutral500,
                                   ),
                                 ),
-                              ),
-                            Text(
-                              summary,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.neutral500,
-                              ),
+                              ],
                             ),
                           ],
                         ),
-                      ],
-                    ),
-                  ),
-                  // Recommended and Apply all — small, on the same row.
-                  if (recommendedCount > 0) ...[
-                    const SizedBox(width: 6),
-                    SizedBox(
-                      height: 30,
-                      child: OutlinedButton.icon(
-                        key: Key('vaxSectionRecommended-$sectionKey'),
-                        onPressed: busy ? null : onViewRecommended,
-                        icon: const LucideIcon(Lucide.sparkles, size: 14),
-                        // Clear words: "Recommended (5)".
-                        label: Text(
-                          context.t('vaxRecommendedCount', {
-                            'n': recommendedCount,
-                          }),
-                        ),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.emerald700,
-                          side: const BorderSide(color: AppColors.emerald200),
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          minimumSize: const Size(0, 30),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          textStyle: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
                       ),
-                    ),
-                    if (canApplyAll) ...[
-                      const SizedBox(width: 6),
-                      SizedBox(
-                        height: 30,
-                        child: ElevatedButton(
-                          key: Key('vaxSectionApplyAll-$sectionKey'),
-                          onPressed: busy ? null : onApplyAll,
-                          style: ElevatedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            minimumSize: const Size(0, 30),
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            textStyle: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                      // Recommended and Apply all — small, on the same row. They
+                      // use at most 70% of the row and shrink a little only when
+                      // they don't fit (a narrow section, a long word), so the
+                      // row never runs past the card.
+                      if (recommendedCount > 0) ...[
+                        const SizedBox(width: 6),
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: rowWidth * 0.7),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  height: 30,
+                                  child: OutlinedButton.icon(
+                                    key: Key(
+                                      'vaxSectionRecommended-$sectionKey',
+                                    ),
+                                    onPressed: busy ? null : onViewRecommended,
+                                    icon: const LucideIcon(
+                                      Lucide.sparkles,
+                                      size: 14,
+                                    ),
+                                    // Clear words: "Recommended (5)".
+                                    label: Text(
+                                      context.t('vaxRecommendedCount', {
+                                        'n': recommendedCount,
+                                      }),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: AppColors.emerald700,
+                                      side: const BorderSide(
+                                        color: AppColors.emerald200,
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                      ),
+                                      minimumSize: const Size(0, 30),
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      textStyle: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (canApplyAll) ...[
+                                  const SizedBox(width: 6),
+                                  SizedBox(
+                                    height: 30,
+                                    child: ElevatedButton(
+                                      key: Key(
+                                        'vaxSectionApplyAll-$sectionKey',
+                                      ),
+                                      onPressed: busy ? null : onApplyAll,
+                                      style: ElevatedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                        ),
+                                        minimumSize: const Size(0, 30),
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        textStyle: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      child: Text(context.t('vaxApplyAll')),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
-                          child: Text(context.t('vaxApplyAll')),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
-                ],
+                  );
+                },
               ),
             ),
           ),

@@ -55,8 +55,25 @@ class TimelineCol {
   /// `before`/`farrowing`/`after` or `birth`/`early`/`mid`/`late`.
   final String phase;
 
-  String get fullLabel => '$label $subLabel'.trim();
+  /// In the app language ("4 weeks bago" in Tagalog).
+  String get fullLabel =>
+      '${timelineWords(label, dateDisplayLanguage)} ${timelineWords(subLabel, dateDisplayLanguage)}'
+          .trim();
 }
+
+/// A column's words in the app language. Tagalog keeps the Taglish "Day /
+/// Week / weeks / days" (as the rest of the app) and says the plain words in
+/// Tagalog: "4 weeks bago", "1 week pagkatapos", "Araw ng anak". Same as Web.
+const Map<String, String> _timelineTl = {
+  'before': 'bago',
+  'after': 'pagkatapos',
+  'Farrowing': 'Araw ng',
+  'day': 'anak',
+  'Birth': 'Kapanganakan',
+};
+
+String timelineWords(String text, String language) =>
+    language == 'tl' ? (_timelineTl[text] ?? text) : text;
 
 /// Phase band label keys — shared by the timeline and the Recommended
 /// Schedule sheet so the two never drift into different wording.

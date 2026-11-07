@@ -5,6 +5,10 @@ let dateDisplayLanguage: 'en' | 'tl' = 'en'
 export function setDateDisplayLanguage(language: 'en' | 'tl') {
   dateDisplayLanguage = language
 }
+/** The app language for displayed dates and timeline words. */
+export function getDateDisplayLanguage(): 'en' | 'tl' {
+  return dateDisplayLanguage
+}
 
 /**
  * Format a date for display: "Dec 25, 2026" (month name, so it can't be

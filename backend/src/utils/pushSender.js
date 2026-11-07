@@ -12,6 +12,7 @@
 
 const { pool } = require("../config/postgres");
 const { pushTextFor } = require("./pushText");
+const { webIconUrl } = require("./webPushIcon");
 
 const LOOKBACK_MINUTES = 30;
 const BATCH = 200;
@@ -60,6 +61,15 @@ const messageOf = (row, { title, body }) => {
     },
   };
 };
+
+/** Pure: the same notification for a browser (Web pop-ups). Data only — the
+ *  website's service worker shows it (title, text, the 🔔 list's icon) and,
+ *  on a click, opens that notification as the 🔔 list does. Reminders the
+ *  phone plans itself still pop up here (a browser plans nothing). */
+const webMessageOf = (row, { title, body }) => ({
+  data: { ...dataOf(row), title, body, icon: webIconUrl(row) },
+  webpush: { headers: { Urgency: "high", TTL: "86400" } },
+});
 
 /** PUSH_NOTIFICATIONS=off (or false / 0) turns pop-ups off; never in tests. */
 const pushDisabled = () =>
@@ -185,7 +195,7 @@ const sendPendingPushes = async () => {
 
   const uids = [...new Set(jobs.map((j) => j.recipient.uid))];
   const { rows: tokenRows } = await pool.query(
-    `SELECT p.token, p.user_uid, u.language, u.notification_settings
+    `SELECT p.token, p.platform, p.user_uid, u.language, u.notification_settings
      FROM push_tokens p JOIN users u ON u.uid = p.user_uid
      WHERE p.user_uid = ANY($1::text[])`,
     [uids]
@@ -195,7 +205,7 @@ const sendPendingPushes = async () => {
   const settingsByUid = new Map();
   for (const r of tokenRows) {
     if (!tokensByUid.has(r.user_uid)) tokensByUid.set(r.user_uid, []);
-    tokensByUid.get(r.user_uid).push(r.token);
+    tokensByUid.get(r.user_uid).push({ token: r.token, web: r.platform === "web" });
     languageByUid.set(r.user_uid, r.language);
     settingsByUid.set(r.user_uid, r.notification_settings || {});
   }
@@ -223,11 +233,18 @@ const sendPendingPushes = async () => {
     const text = pushTextFor(row, { lang: languageByUid.get(recipient.uid) });
     const title = withFarmName(text.title, farmLabelOf(row, recipient, farmsByOwner));
     const { body } = text;
-    const response = await getMessagingClient().sendEachForMulticast({ tokens, ...messageOf(row, { title, body }) });
-    response.responses.forEach((r, i) => {
-      if (r.success) sent += 1;
-      else if (DEAD_TOKEN.has(r.error?.code)) dead.push(tokens[i]);
-    });
+    // Phones as before; browsers their own kind of message.
+    for (const [list, message] of [
+      [tokens.filter((x) => !x.web).map((x) => x.token), messageOf(row, { title, body })],
+      [tokens.filter((x) => x.web).map((x) => x.token), webMessageOf(row, { title, body })],
+    ]) {
+      if (!list.length) continue;
+      const response = await getMessagingClient().sendEachForMulticast({ tokens: list, ...message });
+      response.responses.forEach((r, i) => {
+        if (r.success) sent += 1;
+        else if (DEAD_TOKEN.has(r.error?.code)) dead.push(list[i]);
+      });
+    }
   }
   if (dead.length) await pool.query(`DELETE FROM push_tokens WHERE token = ANY($1::text[])`, [dead]);
   return sent;
@@ -290,6 +307,7 @@ module.exports = {
   mutedByOwner,
   dataOf,
   messageOf,
+  webMessageOf,
   withFarmName,
   farmLabelOf,
   PHONE_PLANNED_TYPES,

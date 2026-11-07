@@ -1,5 +1,6 @@
-// This phone's push device ID (FCM token) — saved after sign-in, forgotten
-// on log out, so pop-ups reach the person signed in on it (and nobody else).
+// This phone's (or browser's) push device ID (FCM token) — saved after
+// sign-in / "Turn on pop-ups", forgotten on log out, so pop-ups reach the
+// person signed in on it (and nobody else).
 const { pool } = require("../config/postgres");
 
 const MAX_TOKEN = 4096;
@@ -15,11 +16,13 @@ const savePushToken = async (req, res) => {
   try {
     const token = tokenOf(req.body);
     if (!token) return res.status(400).json({ success: false, message: "token is required." });
+    // A browser (Web pop-ups) says so; a phone is Android.
+    const platform = req.body?.platform === "web" ? "web" : "android";
     await pool.query(
       `INSERT INTO push_tokens (token, user_uid, platform)
-       VALUES ($1, $2, 'android')
-       ON CONFLICT (token) DO UPDATE SET user_uid = EXCLUDED.user_uid, last_seen_at = now()`,
-      [token, req.user.uid]
+       VALUES ($1, $2, $3)
+       ON CONFLICT (token) DO UPDATE SET user_uid = EXCLUDED.user_uid, platform = EXCLUDED.platform, last_seen_at = now()`,
+      [token, req.user.uid, platform]
     );
     res.json({ success: true });
   } catch (error) {

@@ -7,6 +7,7 @@ import { notificationDestination } from '../../lib/notifications'
 import { toDoCount as countToDo } from '../../lib/notificationStyle'
 import type { AppNotification } from '../../lib/types'
 import { NotificationPanel } from './NotificationPanel'
+import { refreshWebPush } from '../../lib/webPush'
 
 export function NotificationBell() {
   const { t } = useLanguage()
@@ -35,6 +36,46 @@ export function NotificationBell() {
       return next
     })
   }
+
+  // A web pop-up was clicked (Sow2Track opened with ?openNotification=…, or
+  // it was already open and the pop-up said so): open that notification as
+  // the list does. Not in this farm's list: the list opens instead.
+  const pending = useRef<string | null>(new URLSearchParams(window.location.search).get('openNotification'))
+  const [pendingTick, setPendingTick] = useState(0)
+  const refreshed = useRef(false)
+  useEffect(() => {
+    // Pop-ups on here: save this browser's (maybe new) token again.
+    void refreshWebPush()
+    if (!('serviceWorker' in navigator)) return
+    const onMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; id?: string } | null
+      if (data?.type === 'openNotification' && data.id) {
+        pending.current = String(data.id)
+        refreshed.current = false
+        setPendingTick((n) => n + 1)
+      }
+    }
+    navigator.serviceWorker.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+  }, [])
+  const showList = () => setOpen(true)
+  useEffect(() => {
+    const id = pending.current
+    if (!id) return
+    const found = notifications.find((n) => n.id === id)
+    if (found) {
+      pending.current = null
+      handleSelect(found)
+    } else if (!refreshed.current) {
+      // Maybe it is new: get the list once more.
+      refreshed.current = true
+      void refresh()
+    } else {
+      pending.current = null
+      showList()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handleSelect / showList only navigate or open
+  }, [pendingTick, notifications])
 
   // Mark read (optimistic, existing mechanism), close the panel, then go to
   // the notification's own record — see lib/notifications.ts for where each

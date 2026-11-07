@@ -12,6 +12,7 @@ import {
 import { useLanguage } from '../../hooks/useLanguage'
 import { reminderHourLabel } from '../../lib/pregnancyCheck'
 import { MenuSelect } from '../../components/ui/MenuSelect'
+import { WebPushBox } from './WebPushBox'
 
 interface NotificationSettingsModalProps {
   onClose: () => void
@@ -145,6 +146,8 @@ export function NotificationSettingsModal({ onClose }: NotificationSettingsModal
   return (
     <Modal open onClose={onClose} title={t('notificationSettingsRowLabel')}>
       <div className="p-6">
+        {/* Pop-ups in this browser (Web push), then which ones: the switches. */}
+        <WebPushBox />
         {group(t('nsGroupSows'))}
         {row(
           'farrowingReminders',

@@ -17,6 +17,7 @@ import { registerUser } from '../lib/api/auth'
 import { createUserProfile, deleteMyAccount, updateMyProfile } from '../lib/api/users'
 import { clearLoginFromLoginPage, markLoginFromLoginPage, readStoredLanguage } from '../lib/loginLanguage'
 import { AuthContext, type AuthContextValue, type SignUpParams } from './auth-context'
+import { turnOffWebPush } from '../lib/webPush'
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
@@ -116,6 +117,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
 
       async signOutUser() {
+        // This browser's pop-ups: forgotten for this person (back on at the next sign-in).
+        await turnOffWebPush({ keepChoice: true }).catch(() => {})
         await signOut(auth)
       },
 

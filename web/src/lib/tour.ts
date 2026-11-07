@@ -66,7 +66,7 @@ export const TOUR_WORDS: Record<Language, TourWords> = {
   },
   tl: {
     step: 'Hakbang {n} ng {m}',
-    skip: 'Laktawan',
+    skip: 'I-skip',
     back: 'Bumalik',
     next: 'Susunod',
     start: 'Simulan ang Sow2Track',

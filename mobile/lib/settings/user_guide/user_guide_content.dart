@@ -138,49 +138,49 @@ const _ownerTl = [
     'Mula Day 18, i-tap ang {recordHeatCheck}. Sabihin kung naglalandi siya at kung paano mo siya tiningnan.',
     'Tingnan siya ulit sa Day 38 hanggang 45 para mas sigurado.',
     'Saka magdesisyon: i-tap ang {confirmPregnant}, o {notPregnantButton}. Kapag hindi buntis, mapupunta siya sa {needsRebreedingGroup}, kung saan i-tap mo ang {rebreedSow}.',
-  ], tip: 'Puwedeng magtala ng heat check ang mga katulong mo. Ikaw lang ang makakapagkumpirma ng pagbubuntis.'),
-  GuideTopic(title: 'Panganganak at pagwalay', steps: [
+  ], tip: 'Puwedeng magtala ng heat check ang mga caretaker mo. Ikaw lang ang makakapagkumpirma ng pagbubuntis.'),
+  GuideTopic(title: 'Panganganak at awat', steps: [
     'Bago ang takdang araw, may dalawang gawain sa card niya: linisin ang farrowing pen at ilipat siya roon. I-tap ang {penCleanMark} at {penTransferMarkMoved} kapag tapos na.',
     'Pagkapanganak niya, i-tap ang {farrowed} sa card niya. I-type ang kabuuang ipinanganak, buhay, patay at mummified.',
-    'Mapupunta siya sa tab na {afterFarrowingPhase}. Ang pagwalay ay 30 araw pagkapanganak, at binibilang ng card niya ang mga araw.',
+    'Mapupunta siya sa tab na {afterFarrowingPhase}. Ang awat ay 30 araw pagkapanganak, at binibilang ng card niya ang mga araw.',
     'Kapag naiwalay na ang mga biik, i-tap ang {recordWeaningButton}. Piliin ang totoong araw. Puwede ang mas maaga.',
-  ], tip: 'Aalis ka sa araw ng panganganak? Sa card niya, gamitin ang {farrowingWhoTitle} at pumili ng katulong.'),
+  ], tip: 'Aalis ka sa araw ng panganganak? Sa card niya, gamitin ang {farrowingWhoTitle} at pumili ng caretaker.'),
   GuideTopic(title: 'Health check', steps: [
     'Pumunta sa {healthPageTitle}. Hanapin ang inahin. I-tap ang {startAssessment} (o {reassess} kung natingnan na siya dati).',
     'Sagutin ang lahat ng 6 na tanong. Magdagdag ng hanggang 5 litrato kung makakatulong. I-tap ang {submitAssessment}.',
     'Ipapakita ng app ang panganib: {riskLow}, {riskMedium} o {riskHigh}. Kapag {riskMedium} o {riskHigh}, makakatanggap agad ng mensahe ang lahat.',
     'Isulat ang ginawa mo para sa kanya sa {actionTaken}.',
-  ], tip: 'I-tap ang {planCheckButton} para itakda ang susunod niyang check, para sa iyo o sa katulong. Puwede ring mag-check ang mga katulong anumang oras.'),
-  GuideTopic(title: 'Bakuna at pag-aalaga', steps: [
+  ], tip: 'I-tap ang {planCheckButton} para itakda ang susunod niyang check, para sa iyo o sa caretaker. Puwede ring mag-check ang mga caretaker anumang oras.'),
+  GuideTopic(title: 'Bakuna at alaga', steps: [
     'Pumunta sa {navCare}. Piliin ang inahin. Bubukas ang pagpaplano pagkatapos mong kumpirmahin ang pagbubuntis niya.',
     'I-tap ang {vaxApplyAll} para idagdag ang mungkahi ng app, o magdagdag ng sarili mo.',
-    'Gusto mong katulong ang gumawa? I-tap ang {vaxAssignToCaretaker}.',
+    'Gusto mong caretaker ang gumawa? I-tap ang {vaxAssignToCaretaker}.',
     'Sa araw nito, i-tap ang {markDone}. Nagbigay ng gamot na hindi nakaplano, gaya sa may sakit na inahin? Gamitin ang {careRecordGivenButton}.',
-  ], tip: 'Nakaplano na para sa iyo ang paglinis ng farrowing pen, paglipat sa kanya roon, at pagwalay.'),
+  ], tip: 'Nakaplano na para sa iyo ang paglinis ng farrowing pen, paglipat sa kanya roon, at awat.'),
   GuideTopic(title: 'Mga gawain', steps: [
-    'Pumunta sa {navTasks}. I-tap ang {newTask}. I-type ang gagawin, halimbawa “Timbangin si Sow 12”, at piliin kung sino ang gagawa: ikaw o katulong.',
+    'Pumunta sa {navTasks}. I-tap ang {newTask}. I-type ang gagawin, halimbawa “Timbangin si Sow 12”, at piliin kung sino ang gagawa: ikaw o caretaker.',
     'Piliin ang inahin kung para sa isa ang gawain (opsyonal). Piliin ang petsa. Opsyonal ang oras at tala. Saka i-tap ang {createTask}.',
     'Gamitin ang mga tab para hanapin ang gawain: {filterAll}, {filterDueToday}, {filterMissing}, {filterUpcoming} at {filterCompleted}.',
     'Kapag tapos na, i-tap ang {markDone}. Ang gawaing hindi natapos sa oras nito ay mapupunta sa {filterMissing}.',
   ], kindsTitle: 'Ang mga gawaing ito ay ginagawa sa sarili nilang pahina:', kinds: [
-    GuideKind('Bakuna, gamot o kasanayan', '{navCare}', 'Sa plano, i-tap ang {vaxAssignToCaretaker}. Kung itatabi mo, ikaw ang gagawa.'),
+    GuideKind('Bakuna, gamot o gawi', '{navCare}', 'Sa plano, i-tap ang {vaxAssignToCaretaker}. Kung itatabi mo, ikaw ang gagawa.'),
     GuideKind('Health check', '{healthPageTitle}', 'I-tap ang {planCheckButton}. Piliin ang petsa, oras at kung sino ang gagawa.'),
     GuideKind('Heat check', '{navHome} → {awaitingCheckGroup}', 'Sa card niya, i-tap ang {heatWhoChoose}. Kung itatabi mo, ikaw ang gagawa.'),
     GuideKind('Panganganak', '{navHome}', 'Sa card niya, gamitin ang {farrowingWhoTitle}.'),
   ], tip: 'Lumalabas din sa {navTasks} ang bakuna, health check at heat check, kaya nasa iisang listahan ang lahat ng gawain mo. Ang asul na kahon sa itaas ng {newTask} ay may link sa mga pahinang ito.'),
-  GuideTopic(title: 'Kalendaryo', steps: [
-    'Pumunta sa {navCalendar}. Ipinapakita ng bawat araw ang panganganak, heat check, pag-aalaga at gawain sa araw na iyon.',
+  GuideTopic(title: 'Calendar', steps: [
+    'Pumunta sa {navCalendar}. Ipinapakita ng bawat araw ang panganganak, heat check, alaga at gawain sa araw na iyon.',
     'I-tap ang isang araw para makita lang ang gawain sa araw na iyon.',
     'I-tap ang anumang item para makita ang detalye. Puwede mo itong markahang tapos doon, o buksan ang pahina nito.',
     'Para mas kaunti ang makita, gamitin ang {calShowWorkFor} ({calWhoAll}, {calWhoMine} o {calWhoCaretakers}) at {calFilterKind}.',
   ], tip: 'Ang petsa ng panganganak na may “kung buntis” ay hindi pa sigurado. Mabibilang lang ito kapag nakumpirma mo na ang pagbubuntis.'),
-  GuideTopic(title: 'Mga katulong (caretaker)', steps: [
+  GuideTopic(title: 'Mga caretaker', steps: [
     'Pumunta sa {navCaretaker}. I-tap ang {inviteCaretaker}. I-type ang email nila at ipadala ang imbitasyon.',
     'I-install nila ang app, mag-sign up bilang Caretaker gamit ang parehong email, at tanggapin ang imbitasyon mo.',
-    'Bigyan sila ng gawain: isang task ({assignTo}), pag-aalaga ({vaxAssignToCaretaker}), heat check ({heatWhoChoose}) o panganganak ({farrowingWhoTitle}).',
-    'Puwedeng gumawa ng heat check at health check ang lahat ng katulong. Ang ibang gawain ay sa taong pinili mo lang.',
-  ], tip: 'Gustong umalis ng katulong? Lalabas ang hiling niya sa pahinang {navCaretaker}. I-tap ang {approveButton} o {declineButton}.'),
-  GuideTopic(title: 'Mga notipikasyon', steps: [
+    'Bigyan sila ng gawain: isang task ({assignTo}), alaga ({vaxAssignToCaretaker}), heat check ({heatWhoChoose}) o panganganak ({farrowingWhoTitle}).',
+    'Puwedeng gumawa ng heat check at health check ang lahat ng caretaker. Ang ibang gawain ay sa taong pinili mo lang.',
+  ], tip: 'Gustong umalis ng caretaker? Lalabas ang hiling niya sa pahinang {navCaretaker}. I-tap ang {approveButton} o {declineButton}.'),
+  GuideTopic(title: 'Notifications', steps: [
     'I-tap ang kampana para makita ang mga bagong mensahe.',
     'Pumunta sa {navSettings}, tapos {notificationSettingsRowLabel}. I-on ang mga paalalang gusto mo.',
     'Piliin kung kailan darating: ilang araw bago manganak, oras ng heat check, at gaano kaaga para sa gawain. I-tap ang {saveSettingsButton}.',
@@ -267,11 +267,11 @@ const _caretakerTl = [
     GuideKind('Gawain sa farm', '{navTasks}', 'Lagyan ng tsek ang kahon kapag tapos na.'),
     GuideKind('Heat check', '{navTasks}', 'I-tap ang {doHeatCheckButton}.'),
     GuideKind('Health check', '{navTasks}', 'I-tap ang {doAssessmentButton}.'),
-    GuideKind('Bakuna, gamot o kasanayan', '{navCare}', 'Sa araw nito, i-tap ang {markDone}.'),
+    GuideKind('Bakuna, gamot o gawi', '{navCare}', 'Sa araw nito, i-tap ang {markDone}.'),
     GuideKind('Panganganak', '{navHome}', 'Pagkapanganak niya, i-tap ang {farrowed} sa card niya.'),
   ], tip: 'Ang gawaing hindi natapos sa oras nito ay lalabas sa {filterMissing}. May paalalang overdue ka rin pagkalipas ng 1 oras.'),
-  GuideTopic(title: 'Kalendaryo', steps: [
-    'Pumunta sa {navCalendar} para makita ang gawain sa farm ayon sa petsa: panganganak, heat check, pag-aalaga at gawain.',
+  GuideTopic(title: 'Calendar', steps: [
+    'Pumunta sa {navCalendar} para makita ang gawain sa farm ayon sa petsa: panganganak, heat check, alaga at gawain.',
     'I-tap ang isang araw para makita ang gawain sa araw na iyon.',
     'I-tap ang anumang item para makita ang detalye. Kung ibinigay ito sa iyo, magagawa mo ito mula roon.',
   ], tip: 'Ang petsa ng panganganak na may “kung buntis” ay hindi pa sigurado. Kailangan pa itong kumpirmahin ng may-ari.'),
@@ -285,11 +285,11 @@ const _caretakerTl = [
     'Pumunta sa {healthPageTitle}. Hanapin ang inahin. I-tap ang {startAssessment} (o {reassess} kung natingnan na siya dati).',
     'Sagutin ang lahat ng 6 na tanong. Magdagdag ng litrato kung makakatulong. I-tap ang {submitAssessment}.',
   ], tip: 'Kapag {riskMedium} o {riskHigh} ang panganib, makakatanggap agad ng mensahe ang may-ari. Isulat ang ginawa mo para sa kanya.'),
-  GuideTopic(title: 'Panganganak at pag-aalaga', steps: [
+  GuideTopic(title: 'Panganganak at alaga', steps: [
     'Magagawa mo lang ito kung ibinigay ito sa iyo ng may-ari.',
     'Panganganak: i-tap ang {farrowed} sa card niya. I-type ang kabuuang ipinanganak, buhay, patay at mummified.',
     'Pag-aalaga: pumunta sa {navCare}. Sa araw nito, i-tap ang {markDone}. Nagbigay ka ng gamot nang kusa, gaya sa may sakit na inahin? Gamitin ang {careRecordGivenButton}.',
-  ], tip: 'Ang may-ari ang nagtatala ng pagwalay. Walang button? Hindi sa iyo ibinigay ang gawain.'),
+  ], tip: 'Ang may-ari ang nagtatala ng awat. Walang button? Hindi sa iyo ibinigay ang gawain.'),
   GuideTopic(title: 'Mga paalala', steps: [
     'Darating ang paalala sa oras nito, kahit gabi at kahit walang internet.',
     'Pumunta sa {navSettings}, tapos {notificationSettingsRowLabel}, para piliin ang iyong mga paalala.',

@@ -309,7 +309,8 @@ class ActiveCaretakerCard extends StatelessWidget {
                               caretaker.email,
                               if (caretaker.joinedAt != null)
                                 context.t('joinedLabel', {
-                                  'date': DateFormat('MMM d, yyyy').format(caretaker.joinedAt!.toLocal()),
+                                  // In the app language ("Okt 9, 2026" in Tagalog).
+                                  'date': formatDate(dateString(caretaker.joinedAt!.toLocal())),
                                 }),
                             ].join(' · '),
                             maxLines: 1,
@@ -366,7 +367,7 @@ class ActiveCaretakerCard extends StatelessWidget {
                       strong: lastDone != null,
                       trailing: lastDone?.completedAt == null
                           ? null
-                          : DateFormat('MMM d, h:mm a').format(DateTime.parse(lastDone!.completedAt!).toLocal()),
+                          : _shortDateTime(DateTime.parse(lastDone!.completedAt!).toLocal()),
                     ),
                   ],
                 ),
@@ -380,19 +381,36 @@ class ActiveCaretakerCard extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    _SmallButton(
-                      primary: true,
-                      icon: Lucide.plus,
-                      label: context.t('newTaskButton'),
-                      onPressed: busy ? null : onCreateTask,
+                    // The two buttons use the room left by "View details";
+                    // they shrink a little only when they don't fit (a
+                    // narrow phone, a long word) — never past the card.
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _SmallButton(
+                                primary: true,
+                                icon: Lucide.plus,
+                                label: context.t('newTaskButton'),
+                                onPressed: busy ? null : onCreateTask,
+                              ),
+                              const SizedBox(width: 8),
+                              _SmallButton(
+                                icon: Lucide.hand,
+                                label: context.t('assignTaskButton'),
+                                onPressed: busy ? null : onAssignTask,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                    const SizedBox(width: 8),
-                    _SmallButton(
-                      icon: Lucide.hand,
-                      label: context.t('assignTaskButton'),
-                      onPressed: busy ? null : onAssignTask,
-                    ),
-                    const Spacer(),
+                    const SizedBox(width: 4),
                     TextButton(
                       key: const Key('team-member-details'),
                       onPressed: onViewDetails,
@@ -419,6 +437,12 @@ class ActiveCaretakerCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "Okt 23, 9:00 AM" — the day in the app language, no year.
+String _shortDateTime(DateTime d) {
+  final day = formatDate(dateString(d)).replaceFirst(RegExp(r',? \d{4}$'), '');
+  return '$day, ${formatClockTime(d)}';
 }
 
 /// "Next task · Clean pen · Oct 23, 9:00 AM" — one line of the small box.

@@ -10,11 +10,18 @@
 const STRINGS = require("./pushStrings.json");
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// Tagalog short months — the same as the app ("Nob 14").
+const MONTHS_TL = ["Ene", "Peb", "Mar", "Abr", "May", "Hun", "Hul", "Ago", "Set", "Okt", "Nob", "Dis"];
 
-/** A translator for `lang` ('en' / 'tl'), falling back to English. */
-const translator = (lang) => (key, values = {}) => {
-  const s = STRINGS[lang]?.[key] ?? STRINGS.en[key] ?? key;
-  return s.replace(/\{(\w+)\}/g, (match, name) => (name in values ? String(values[name]) : match));
+/** A translator for `lang` ('en' / 'tl'), falling back to English. It keeps
+ *  its language (`t.lang`) for the dates it writes. */
+const translator = (lang) => {
+  const t = (key, values = {}) => {
+    const s = STRINGS[lang]?.[key] ?? STRINGS.en[key] ?? key;
+    return s.replace(/\{(\w+)\}/g, (match, name) => (name in values ? String(values[name]) : match));
+  };
+  t.lang = lang;
+  return t;
 };
 
 // Philippine time (UTC+8): today's YYYY-MM-DD and the clock "HH:mm".
@@ -29,11 +36,11 @@ const dayNumber = (iso) => Math.floor(Date.parse(`${iso.slice(0, 10)}T00:00:00Z`
 const addDaysIso = (iso, n) => new Date((dayNumber(iso) + n) * 86_400_000).toISOString().slice(0, 10);
 const isIso = (iso) => typeof iso === "string" && /^\d{4}-\d{2}-\d{2}/.test(iso);
 
-/** "Oct 15" — with the year only when it isn't this year. */
-const shortDay = (iso, now) => {
+/** "Oct 15" ("Okt 15" in Tagalog) — with the year only when it isn't this year. */
+const shortDay = (iso, now, lang = "en") => {
   if (!isIso(iso)) return iso ?? "";
   const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
-  const label = `${MONTHS[m - 1]} ${d}`;
+  const label = `${(lang === "tl" ? MONTHS_TL : MONTHS)[m - 1]} ${d}`;
   return String(y) === manilaNow(now).today.slice(0, 4) ? label : `${label}, ${y}`;
 };
 
@@ -45,7 +52,7 @@ const relDay = (t, iso, now) => {
   if (diff === 1) return t("notifDayYesterday");
   if (diff === -1) return t("notifDayTomorrow");
   if (diff > 1 && diff < 7) return t("notifDaysAgo", { n: diff });
-  return t("notifOnDate", { date: shortDay(iso, now) });
+  return t("notifOnDate", { date: shortDay(iso, now, t.lang) });
 };
 
 // Which kind of task / care it's about.
@@ -223,8 +230,8 @@ const bodyOf = (t, row, now) => {
     case "secondHeatCheckDue":
       return t(type === "heatCheckDue" ? "notifHeatCheckDueBody" : "notifSecondHeatCheckDueBody", {
         sow,
-        from: shortDay(data.from, now),
-        to: shortDay(data.to, now),
+        from: shortDay(data.from, now, t.lang),
+        to: shortDay(data.to, now, t.lang),
       });
     case "heatCheckLastDay":
       return t(data.round === 2 ? "notifHeatCheckLastDaySecondBody" : "notifHeatCheckLastDayBody", { sow });

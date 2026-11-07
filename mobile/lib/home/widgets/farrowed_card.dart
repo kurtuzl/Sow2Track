@@ -176,7 +176,7 @@ class FarrowedCard extends StatelessWidget {
               ),
               onPressed: () => openFarrowingRecordSheet(context, breeding),
               icon: const LucideIcon(Lucide.eye, size: 16),
-              label: const Text('View Farrowing Record'),
+              label: Text(context.t('viewFarrowingRecord')),
             ),
           ),
         ],

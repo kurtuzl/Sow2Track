@@ -49,7 +49,14 @@ export interface MyProfile {
   phone?: string | null
   /** Owners only, optional: used only to confirm it's them if locked out. */
   recoveryEmail?: string | null
+  /** The guided tour: when it was first finished/skipped; null = show it once by itself. */
+  tourSeen?: { web: string | null; phone: string | null }
   notificationSettings: NotificationSettings
+}
+
+/** The guided tour was finished or skipped here: don't show it by itself again. */
+export function markTourSeen(platform: 'web' | 'phone'): Promise<{ success: boolean }> {
+  return apiRequest('/api/users/me/tour-seen', { method: 'POST', body: { platform } })
 }
 
 /** GET /api/users/me — the caller's own profile, including Phase 2

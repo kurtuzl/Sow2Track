@@ -151,6 +151,12 @@ abstract final class Lucide {
     LucidePart.circle(20, 10, 2),
   ]);
 
+  /// Lucide `circle-play` (Settings → Take the tour).
+  static const circlePlay = LucideGlyph([
+    LucidePart.circle(12, 12, 10),
+    LucidePart.path('M10 8 16 12 10 16Z'),
+  ]);
+
   /// Lucide `circle-check`.
   static const circleCheck = LucideGlyph([
     LucidePart.circle(12, 12, 10),

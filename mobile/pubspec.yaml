@@ -87,6 +87,8 @@ flutter:
   assets:
     - assets/Logo.png
     - assets/pig_nobg.png
+    # The guided tour's photos: the real side menu, open (Owner, Caretaker).
+    - assets/tour/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

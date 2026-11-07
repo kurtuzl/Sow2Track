@@ -27,6 +27,7 @@ import '../../shared/widgets/manila_clock.dart';
 import '../../core/home_focus.dart';
 import '../../shared/widgets/highlight_frame.dart';
 import '../../shared/widgets/lucide_icons.dart';
+import '../../tour/guided_tour.dart';
 
 /// Caretaker Home — a personalized dashboard that visually matches the Owner
 /// Flutter Home (`home/home_screen.dart`): white app bar with branding + bell
@@ -44,6 +45,8 @@ class CaretakerHomeScreen extends StatefulWidget {
 }
 
 class _CaretakerHomeScreenState extends State<CaretakerHomeScreen> {
+  bool _tourAsked = false;
+
   @override
   void initState() {
     super.initState();
@@ -67,6 +70,14 @@ class _CaretakerHomeScreenState extends State<CaretakerHomeScreen> {
     final myCaretaker = context.watch<MyCaretakerController>();
     final record = myCaretaker.record;
     final isActive = record?.status == CaretakerStatus.active;
+    // On a farm (not still waiting for one): the guided tour, once, for a
+    // new account.
+    if (isActive && !_tourAsked) {
+      _tourAsked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showPhoneTourOnce(context, caretaker: true);
+      });
+    }
 
     return Scaffold(
       backgroundColor: AppColors.neutral50,

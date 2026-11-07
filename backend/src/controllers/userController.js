@@ -157,6 +157,12 @@ const getMyProfile = async (req, res) => {
         phone: row.phone || null,
         // Owners only: the backup email for being locked out.
         ...(row.role === "Owner" ? { recoveryEmail: row.recovery_email || null } : {}),
+        // The guided tour: when it was first finished/skipped (null = show it
+        // once by itself). Missing columns (migration not run yet) = seen.
+        tourSeen: {
+          web: tourSeenValue(row, "tour_seen_web"),
+          phone: tourSeenValue(row, "tour_seen_phone")
+        },
         // A merge, not `||`: an account that already saved SOME settings
         // (i.e. every pre-Phase-4G account) must still pick up defaults for
         // fields it has never saved — notably `taskReminderMinutes` — rather
@@ -441,11 +447,43 @@ const updateMyProfile = async (req, res) => {
   }
 };
 
+/** A tour column as an ISO date, or null. A column that doesn't exist yet
+ *  (the migration hasn't been run) counts as seen, so nothing pops up. */
+function tourSeenValue(row, column) {
+  if (!(column in row)) return "seen";
+  const v = row[column];
+  if (!v) return null;
+  return v instanceof Date ? v.toISOString() : String(v);
+}
+
+// POST /api/users/me/tour-seen { platform: "web" | "phone" } — the guided tour
+// was finished or skipped on this platform: don't show it by itself again.
+// Only the first time is kept (replays from Settings don't change it).
+const markTourSeen = async (req, res) => {
+  const platform = req.body && req.body.platform;
+  if (platform !== "web" && platform !== "phone") {
+    return res.status(400).json({ success: false, message: "platform must be web or phone." });
+  }
+  const column = platform === "web" ? "tour_seen_web" : "tour_seen_phone";
+  try {
+    await pool.query(
+      `UPDATE users SET ${column} = COALESCE(${column}, now()) WHERE uid = $1`,
+      [req.user.uid]
+    );
+    res.json({ success: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ success: false, message: "Failed to save the tour." });
+  }
+};
+
 module.exports = {
   normalizePhone,
   createUserProfile,
   getMyProfile,
   updateMyProfile,
+  markTourSeen,
+  tourSeenValue,
   // exported for unit tests (pure function — no database call)
   normalizeTaskReminderMinutes
 };

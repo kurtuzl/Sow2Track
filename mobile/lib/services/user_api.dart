@@ -154,6 +154,20 @@ class UserApi {
     return UserProfile.fromJson(data['user'] as Map<String, dynamic>);
   }
 
+  /// Has this account finished or skipped the phone tour? (`tourSeen.phone`;
+  /// a server without it counts as seen, so nothing pops up.)
+  Future<bool> fetchPhoneTourSeen() async {
+    final data = await _client.get('/api/users/me') as Map<String, dynamic>;
+    final user = data['user'] as Map<String, dynamic>? ?? const {};
+    final seen = user['tourSeen'];
+    if (seen is! Map) return true;
+    return seen['phone'] != null;
+  }
+
+  /// The phone tour was finished or skipped: don't show it by itself again.
+  Future<void> markPhoneTourSeen() =>
+      _client.post('/api/users/me/tour-seen', body: {'platform': 'phone'});
+
   /// `GET /api/users/me` — Phase 2 Preferences only (`language`/
   /// `notificationSettings`). Same endpoint as [fetchMe]; kept as a separate
   /// method so callers that only need Preferences don't depend on

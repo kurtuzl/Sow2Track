@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { BookOpen, ChevronRight, ExternalLink, Lock, Mail } from 'lucide-react'
+import { useContext, useState } from 'react'
+import { BookOpen, ChevronRight, ExternalLink, Lock, Mail, PlayCircle } from 'lucide-react'
+import { TourContext } from '../../context/tour-context'
 import { Modal } from '../ui/Modal'
 import { UserGuideModal } from './UserGuideModal'
 import { useLanguage } from '../../hooks/useLanguage'
@@ -20,6 +21,8 @@ const rowClass =
 export function HelpSupportModal({ onClose }: HelpSupportModalProps) {
   const { t } = useLanguage()
   const [showGuide, setShowGuide] = useState(false)
+  // The guided tour (only inside the app, where it can open).
+  const tour = useContext(TourContext)
 
   if (showGuide) return <UserGuideModal onBack={() => setShowGuide(false)} onClose={onClose} />
 
@@ -33,6 +36,27 @@ export function HelpSupportModal({ onClose }: HelpSupportModalProps) {
         <h3 className="guide-rise pt-2 font-semibold text-neutral-900" style={rise(1)}>
           {t('helpGetStarted')}
         </h3>
+        {tour && (
+          <button
+            type="button"
+            data-testid="help-take-tour"
+            onClick={() => {
+              onClose()
+              tour.openTour()
+            }}
+            className={`${rowClass} w-full`}
+            style={rise(2)}
+          >
+            <span className="flex size-11 flex-shrink-0 items-center justify-center rounded-full bg-emerald-50">
+              <PlayCircle className="size-5 text-emerald-600" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium text-neutral-900">{t('tourRowLabel')}</span>
+              <span className="block text-sm text-neutral-600">{t('tourRowDesc')}</span>
+            </span>
+            <ChevronRight className="size-5 flex-shrink-0 text-neutral-400" />
+          </button>
+        )}
         <button
           type="button"
           data-testid="help-user-guide"

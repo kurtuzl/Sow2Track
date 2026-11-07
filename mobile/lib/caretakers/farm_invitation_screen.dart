@@ -17,6 +17,7 @@ import '../shared/widgets/lucide_icons.dart';
 import '../shared/widgets/farm_icon.dart';
 import '../shared/widgets/health_icon.dart';
 import '../auth/welcome_screens.dart';
+import '../tour/guided_tour.dart';
 
 enum _LoadStatus { loading, ready, error }
 
@@ -134,6 +135,9 @@ class _FarmInvitationScreenState extends State<FarmInvitationScreen> {
       final farm = _farmName(context);
       final owner = _ownerName(context);
       final navigator = Navigator.of(context);
+      // "Welcome to the team" leads to the tour itself (Continue / Skip):
+      // Home mustn't open it by itself on top of that screen.
+      phoneTourAsked(context);
       navigator.pop();
       navigator.push(
         MaterialPageRoute<void>(

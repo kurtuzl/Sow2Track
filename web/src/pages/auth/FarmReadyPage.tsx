@@ -1,4 +1,4 @@
-import type { ComponentType, SVGProps } from 'react'
+import { useState, type ComponentType, type SVGProps } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Bell, CheckSquare, PiggyBank, Syringe, Users } from 'lucide-react'
 import { GreenLeaves } from '../../components/GreenDecor'
@@ -6,6 +6,7 @@ import { FarmIcon } from '../../components/icons/FarmIcon'
 import { HealthIcon } from '../../components/icons/HealthIcon'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { TranslationKey } from '../../lib/i18n/translations'
+import { markTourSeen } from '../../lib/api/users'
 
 type Icon = ComponentType<SVGProps<SVGSVGElement>>
 type Tile = { icon: Icon; title: TranslationKey; text: TranslationKey }
@@ -32,13 +33,26 @@ const GROUPS: { name: TranslationKey; blue: boolean; tiles: Tile[] }[] = [
 ]
 
 /** Right after creating an account: "Your farm is ready" on the green — what
- *  an owner can do in the app (the tour, coming later, teaches the steps).
- *  Continue opens the Dashboard. Same as the phone. */
+ *  an owner can do in the app. Continue opens the Dashboard, where the guided
+ *  tour starts by itself (TourHost); Skip the tour opens it without. Same as
+ *  the phone. */
 export function FarmReadyPage() {
   const { t } = useLanguage()
   const navigate = useNavigate()
   const state = (useLocation().state ?? {}) as { name?: string; farm?: string }
   const name = state.name ?? ''
+  const [skipping, setSkipping] = useState(false)
+
+  /** Skip the tour: remember it (so it doesn't open by itself), then the Dashboard. */
+  async function skipTour() {
+    setSkipping(true)
+    try {
+      await markTourSeen('web')
+    } catch {
+      // It may show once on the Dashboard; it can be skipped there too.
+    }
+    navigate('/dashboard', { replace: true })
+  }
 
   return (
     <div className="relative min-h-screen overflow-hidden bg-[radial-gradient(130%_90%_at_50%_20%,#12a87d_0%,#047857_50%,#053d2f_100%)] text-white">
@@ -80,6 +94,18 @@ export function FarmReadyPage() {
           >
             {t('wcContinue')} →
           </button>
+          {/* Continue opens the Dashboard with the tour on it; Skip opens it without. */}
+          <div className="ready-rise mt-3 [animation-delay:.95s]">
+            <button
+              type="button"
+              disabled={skipping}
+              onClick={() => void skipTour()}
+              className="text-[14px] font-semibold text-white hover:text-emerald-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white disabled:opacity-70"
+            >
+              {t('wcSkipTour')}
+            </button>
+            <p className="mt-0.5 text-[12px] text-emerald-200">{t('wcFindLater')}</p>
+          </div>
         </div>
 
         {/* What an owner can do: two groups of three tiles, then the bell. */}

@@ -14,6 +14,7 @@ import '../../settings/sheets/account_settings_sheet.dart';
 import '../../settings/sheets/change_password_sheet.dart';
 import '../../settings/sheets/help_support_sheet.dart';
 import '../../settings/sheets/language_settings_sheet.dart';
+import '../../tour/guided_tour.dart';
 import '../../settings/sheets/notification_settings_sheet.dart';
 import '../../shared/widgets/confirm_dialog.dart';
 import '../../shared/widgets/snack.dart';
@@ -184,11 +185,18 @@ class _CaretakerSettingsScreenState extends State<CaretakerSettingsScreen> {
           _SectionLabel(context.t('supportSectionTitle')),
           _SettingsCard(
             rows: [
+              // The guided tour again (it shows by itself only once).
+              _SettingsRowSpec(
+                icon: Lucide.circlePlay,
+                label: context.t('tourRowLabel'),
+                description: context.t('tourRowDesc'),
+                onTap: () => openGuidedTour(context, caretaker: true),
+              ),
               _SettingsRowSpec(
                 icon: Lucide.circleQuestionMark,
                 label: context.t('helpSupportRowLabel'),
                 description: context.t('helpSupportRowDesc'),
-                onTap: () => openHelpSupportSheet(context),
+                onTap: () => openHelpSupportSheet(context, tourCaretaker: true),
               ),
               _SettingsRowSpec(
                 icon: Lucide.info,

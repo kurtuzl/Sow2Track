@@ -2,7 +2,8 @@ const express = require("express");
 const {
   createUserProfile,
   getMyProfile,
-  updateMyProfile
+  updateMyProfile,
+  markTourSeen
 } = require("../controllers/userController");
 const { savePushToken, deletePushToken } = require("../controllers/pushTokenController");
 const { deletePreview, deleteMyAccount } = require("../controllers/accountController");
@@ -26,6 +27,9 @@ router.get("/me", verifyToken, getMyProfile);
 // it to farms the caller owns (404 otherwise), so widening this role check
 // needs no handler change — a Caretaker sending farmId simply 404s.
 router.patch("/me", verifyToken, requireRole(["Owner", "Caretaker"]), updateMyProfile);
+
+// The guided tour was finished or skipped on Web or phone (shown once by itself).
+router.post("/me/tour-seen", verifyToken, requireRole(["Owner", "Caretaker"]), markTourSeen);
 
 // Settings → Delete account: what it removes, then the delete itself (the
 // password must have been entered in the last few minutes).

@@ -17,6 +17,7 @@ import '../shared/widgets/manila_clock.dart';
 import '../shared/widgets/lucide_icons.dart';
 import '../shared/widgets/view_all_sows_button.dart';
 import '../shared/widgets/highlight_frame.dart';
+import '../tour/guided_tour.dart';
 
 /// Home / Sow in Gestation — Figma `pages/Home.tsx`.
 class HomeScreen extends StatefulWidget {
@@ -130,6 +131,8 @@ class _HomeScreenState extends State<HomeScreen> {
       context.read<BreedingController>().load();
       // Fresh heat checks and who has each one.
       context.read<PregnancyCheckController?>()?.ensureLoaded(force: true);
+      // A new account: the guided tour, once (old accounts never see it).
+      showPhoneTourOnce(context, caretaker: false);
     });
   }
 

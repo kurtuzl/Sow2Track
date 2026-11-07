@@ -62,6 +62,10 @@ CREATE TABLE users (
   -- used only to confirm it's them if locked out (2026-10-19-account-contact.sql).
   phone                 TEXT,
   recovery_email        TEXT,
+  -- When the guided tour was first finished/skipped; NULL = show it once
+  -- (2026-11-09-tour-seen.sql).
+  tour_seen_web         TIMESTAMPTZ,
+  tour_seen_phone       TIMESTAMPTZ,
   notification_settings JSONB NOT NULL DEFAULT '{"farrowingReminders":true,"taskReminders":true,"sowAttentionAlerts":true,"caretakerActivity":true,"farrowingPrepDays":7,"taskReminderDays":1,"taskReminderMinutes":15}',
   created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at            TIMESTAMPTZ

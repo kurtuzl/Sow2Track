@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ComponentType } from 'react'
+import { useContext, useEffect, useRef, useState, type ComponentType } from 'react'
+import { TourContext } from '../../context/tour-context'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
@@ -15,6 +16,7 @@ import {
   MapPin,
   MoreVertical,
   Pencil,
+  PlayCircle,
   Plus,
   RotateCcw,
   Trash2,
@@ -106,6 +108,7 @@ export function SettingsPage() {
   const [showLanguage, setShowLanguage] = useState(false)
   const [showNotifications, setShowNotifications] = useState(false)
   const [showHelp, setShowHelp] = useState(false)
+  const tour = useContext(TourContext)
   const [showAbout, setShowAbout] = useState(false)
   const [showDeleteAccount, setShowDeleteAccount] = useState(false)
 
@@ -473,6 +476,17 @@ export function SettingsPage() {
               </h2>
               <SettingsRows
                 items={[
+                  // The guided tour again (it shows by itself only once).
+                  ...(tour
+                    ? [
+                        {
+                          icon: PlayCircle,
+                          label: t('tourRowLabel'),
+                          description: t('tourRowDesc'),
+                          onClick: tour.openTour,
+                        },
+                      ]
+                    : []),
                   {
                     icon: HelpCircle,
                     label: t('helpSupportRowLabel'),

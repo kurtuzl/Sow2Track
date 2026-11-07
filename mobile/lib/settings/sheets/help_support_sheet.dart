@@ -7,6 +7,7 @@ import '../../i18n/t.dart';
 import '../../shared/widgets/app_bottom_sheet.dart';
 import '../../shared/widgets/lucide_icons.dart';
 import '../../shared/widgets/rise_in.dart';
+import '../../tour/guided_tour.dart';
 import '../user_guide/user_guide_screen.dart';
 
 /// A row's place in the opening animation (rows rise one after another).
@@ -15,7 +16,9 @@ Duration _rise(int step) => Duration(milliseconds: 120 + step * 40);
 /// Settings → Help & Support: the User Guide first, then how to reach the
 /// Sow2Track team (email, phone — tap to open), and what to do if you can't
 /// log in. Same as Web's HelpSupportModal.
-Future<void> openHelpSupportSheet(BuildContext context) {
+/// [tourCaretaker]: whose guided tour "Take the tour" opens (Owner: false,
+/// Caretaker: true); null hides it.
+Future<void> openHelpSupportSheet(BuildContext context, {bool? tourCaretaker}) {
   return showAppBottomSheet<void>(
     context,
     title: context.tRead('helpSupportTitle'),
@@ -38,6 +41,27 @@ Future<void> openHelpSupportSheet(BuildContext context) {
             ),
           ),
           const SizedBox(height: 12),
+          // The guided tour again, above the User Guide.
+          if (tourCaretaker != null) ...[
+            RiseIn(
+              delay: _rise(1),
+              child: _LinkRow(
+                key: const Key('helpTakeTour'),
+                icon: Lucide.circlePlay,
+                iconBg: AppColors.emerald50,
+                iconColor: AppColors.emerald600,
+                label: sheetContext.tRead('tourRowLabel'),
+                detail: sheetContext.tRead('tourRowDesc'),
+                chevron: true,
+                onTap: () {
+                  final navigator = Navigator.of(sheetContext);
+                  navigator.pop();
+                  navigator.push(guidedTourRoute(caretaker: tourCaretaker));
+                },
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           RiseIn(
             delay: _rise(1),
             child: _LinkRow(

@@ -17,6 +17,7 @@ import 'sheets/language_settings_sheet.dart';
 import 'sheets/notification_settings_sheet.dart';
 import '../shared/widgets/farm_icon.dart';
 import '../shared/widgets/session_transitions.dart';
+import '../tour/guided_tour.dart';
 
 /// Figma Make `pages/Settings.tsx`, Phase 1+2 (Owner-only): Account,
 /// Preferences, Farms, Support, Session. Reachable only via the drawer's
@@ -118,11 +119,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SectionLabel(context.t('supportSectionTitle')),
           _SettingsCard(
             rows: [
+              // The guided tour again (it shows by itself only once).
+              _SettingsRowSpec(
+                icon: Lucide.circlePlay,
+                label: context.t('tourRowLabel'),
+                description: context.t('tourRowDesc'),
+                onTap: () => openGuidedTour(context, caretaker: false),
+              ),
               _SettingsRowSpec(
                 icon: Lucide.circleQuestionMark,
                 label: context.t('helpSupportRowLabel'),
                 description: context.t('helpSupportRowDesc'),
-                onTap: () => openHelpSupportSheet(context),
+                onTap: () => openHelpSupportSheet(context, tourCaretaker: false),
               ),
               _SettingsRowSpec(
                 icon: Lucide.info,

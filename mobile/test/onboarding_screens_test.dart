@@ -131,7 +131,7 @@ void main() {
     expect(find.byKey(const Key('verifyResend')), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await _pump(tester, OwnerWelcomeScreen(onContinue: () {}));
+    await _pump(tester, OwnerWelcomeScreen(onContinue: () {}, onSkip: () async {}));
     expect(find.text('Keep track of your sows'.toUpperCase()), findsOneWidget);
     expect(find.byKey(const Key('ownerWelcomeContinue')), findsOneWidget);
     expect(tester.takeException(), isNull);

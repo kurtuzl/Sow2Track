@@ -180,6 +180,8 @@ test("getMyProfile — 200 with the mapped profile shape (no farmId field)", asy
     language: "en",
     phone: null,
     recoveryEmail: null,
+    // This row has no tour columns (migration not run): counts as seen.
+    tourSeen: { web: "seen", phone: "seen" },
     notificationSettings: USER_ROW.notification_settings
   });
   assert.equal("farmId" in res.body.user, false);

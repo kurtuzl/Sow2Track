@@ -17,6 +17,7 @@ import '../shared/widgets/snack.dart';
 import '../shared/widgets/verify_email_banner.dart';
 import '../state/auth_controller.dart';
 import '../state/farm_controller.dart';
+import '../tour/guided_tour.dart';
 
 /// First name for the welcome titles ("Juan" from "Juan Dela Cruz").
 String welcomeFirstName(BuildContext context) {
@@ -80,8 +81,15 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) => widget.onDone(null));
       return const Scaffold(backgroundColor: AppColors.white);
     }
-    // Continue goes Home for now; the tour after sign-up comes later.
-    return OwnerWelcomeScreen(onContinue: () => widget.onDone(null));
+    // Continue goes Home, where the tour starts by itself (once);
+    // Skip the tour remembers it first, so Home opens without it.
+    return OwnerWelcomeScreen(
+      onContinue: () => widget.onDone(null),
+      onSkip: () async {
+        await markPhoneTourSeen(context);
+        widget.onDone(null);
+      },
+    );
   }
 }
 
@@ -838,12 +846,60 @@ class _WhiteButton extends StatelessWidget {
   );
 }
 
+/// "Skip the tour" and "You can find it later in Settings", under Continue.
+class _SkipTour extends StatefulWidget {
+  const _SkipTour({super.key, required this.onSkip});
+
+  final Future<void> Function() onSkip;
+
+  @override
+  State<_SkipTour> createState() => _SkipTourState();
+}
+
+class _SkipTourState extends State<_SkipTour> {
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      TextButton(
+        onPressed: _busy
+            ? null
+            : () async {
+                setState(() => _busy = true);
+                await widget.onSkip();
+                if (mounted) setState(() => _busy = false);
+              },
+        style: TextButton.styleFrom(
+          foregroundColor: AppColors.white,
+          disabledForegroundColor: AppColors.white.withValues(alpha: 0.7),
+          minimumSize: const Size(0, 36),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+        ),
+        child: Text(context.t('wcSkipTour')),
+      ),
+      Text(
+        context.t('wcFindLater'),
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 12, color: AppColors.emerald200),
+      ),
+    ],
+  );
+}
+
 /// Owner, right after sign-up: "Your farm is ready" — what an owner can do
-/// in the app (the tour, coming later, teaches the steps).
+/// in the app. Continue opens Home with the guided tour; Skip the tour opens
+/// it without.
 class OwnerWelcomeScreen extends StatelessWidget {
-  const OwnerWelcomeScreen({super.key, required this.onContinue});
+  const OwnerWelcomeScreen({
+    super.key,
+    required this.onContinue,
+    required this.onSkip,
+  });
 
   final VoidCallback onContinue;
+  final Future<void> Function() onSkip;
 
   @override
   Widget build(BuildContext context) {
@@ -873,7 +929,7 @@ class OwnerWelcomeScreen extends StatelessWidget {
             WelcomeTile(
               farmGlyph,
               context.t('navHome'),
-              context.t('navDescBreeding'),
+              context.t('wcPhoneBreeding'),
             ),
             WelcomeTile(
               healthGlyph,
@@ -907,6 +963,8 @@ class OwnerWelcomeScreen extends StatelessWidget {
           label: context.t('wcContinue'),
           onPressed: onContinue,
         ),
+        const SizedBox(height: 6),
+        _SkipTour(key: const Key('ownerWelcomeSkipTour'), onSkip: onSkip),
       ],
     );
   }
@@ -983,10 +1041,25 @@ class CaretakerJoinedScreen extends StatelessWidget {
           bell: context.t('wcCtBell', {'name': owner}),
         ),
         const SizedBox(height: 14),
+        // Continue: the guided tour (in place of this screen), then Home.
         _WhiteButton(
           key: const Key('caretakerJoinedHome'),
           label: context.t('wcContinue'),
-          onPressed: () => Navigator.of(context).maybePop(),
+          onPressed: () {
+            phoneTourAsked(context);
+            Navigator.of(context)
+                .pushReplacement(guidedTourRoute(caretaker: true));
+          },
+        ),
+        const SizedBox(height: 6),
+        _SkipTour(
+          key: const Key('caretakerJoinedSkipTour'),
+          onSkip: () async {
+            phoneTourAsked(context);
+            final nav = Navigator.of(context);
+            await markPhoneTourSeen(context);
+            nav.maybePop();
+          },
         ),
       ],
     );

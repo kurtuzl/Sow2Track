@@ -188,10 +188,13 @@ void main() {
     expect(find.textContaining("You're now part of Green Valley Farm."), findsOneWidget);
     expect(find.text('Owner: Test Owner A'), findsOneWidget);
 
-    // "Go to my Home" closes it.
+    // Continue: the guided tour takes its place (its ring keeps breathing,
+    // so no pumpAndSettle).
     await tester.tap(find.byKey(const Key('caretakerJoinedHome')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
     expect(find.textContaining("You're now part of Green Valley Farm."), findsNothing);
+    expect(find.text('STEP 1 OF 7'), findsOneWidget);
   });
 
   testWidgets('the sheet lists what a caretaker can do: anytime vs only when the owner gives it', (tester) async {

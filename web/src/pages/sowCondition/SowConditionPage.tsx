@@ -733,7 +733,7 @@ export function SowConditionPage() {
           )}
           <div key={`${stageTab}-${filter}`} className={`anim-page anim-list grid grid-cols-1 ${shortOn ? 'gap-2' : 'gap-4 lg:grid-cols-2 xl:grid-cols-3'}`}>
             {filteredData.length === 0 ? (
-              <div className="rounded-2xl border border-neutral-100 bg-white py-12 text-center">
+              <div data-testid="health-empty" className="col-span-full rounded-2xl border border-neutral-100 bg-white py-12 text-center">
                 <HealthIcon className="mx-auto mb-4 size-16 text-neutral-300" />
                 <p className="mb-2 font-semibold text-neutral-900">
                   {t('noSowsFoundTitle')}

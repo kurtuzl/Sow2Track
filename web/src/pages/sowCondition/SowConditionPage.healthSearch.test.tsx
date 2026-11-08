@@ -142,5 +142,7 @@ describe('Health — search + Health issues', () => {
     fireEvent.change(box, { target: { value: 'zzz' } })
     expect(cards()).toHaveLength(0)
     expect(screen.getByTestId('health-search-line').textContent).toBe(formatTranslation(en.healthSearchNone, { w: 'zzz' }))
+    // The empty message spans the whole row (not one card column).
+    expect(screen.getByTestId('health-empty').className).toContain('col-span-full')
   })
 })

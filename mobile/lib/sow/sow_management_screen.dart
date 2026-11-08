@@ -5,6 +5,9 @@ import '../core/sow_order.dart';
 import '../shared/widgets/rise_in.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../models/health_assessment.dart';
+import '../sow_condition/widgets/health_search.dart';
+import '../state/health_assessment_controller.dart';
 
 import '../core/app_colors.dart';
 import '../core/boar_stats.dart';
@@ -59,6 +62,8 @@ enum _StatusTab { all, inGestation, awaiting, lactating, open }
 class _SowManagementScreenState extends State<SowManagementScreen> {
   final _search = TextEditingController();
   String _query = '';
+  // "Health issues": only the sows whose last check has a problem. Same as Web.
+  bool _issuesOnly = false;
   _Tab _tab = _Tab.sows;
   _StatusTab _statusTab = _StatusTab.all;
   String? _boarDetailId;
@@ -86,6 +91,9 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
       // For each card's "Next" care line — extra.
       final vax = context.read<VaccinationController?>();
       if (vax != null && !vax.initialised) vax.load().ignore();
+      // Each sow's last health check ("Health issues") — extra.
+      final health = context.read<HealthAssessmentController?>();
+      if (health != null && !health.initialised) health.load(silent: true).ignore();
     });
   }
 
@@ -169,6 +177,8 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
                 search: _search,
                 query: _query,
                 onQuery: (v) => setState(() => _query = v),
+                issuesOnly: _issuesOnly,
+                onIssuesOnly: (on) => setState(() => _issuesOnly = on),
                 statusTab: _statusTab,
                 onStatusTab: (t) => setState(() => _statusTab = t),
                 penFilter: _sowPen,
@@ -374,6 +384,8 @@ class _SowsSection extends StatelessWidget {
     required this.search,
     required this.query,
     required this.onQuery,
+    required this.issuesOnly,
+    required this.onIssuesOnly,
     required this.statusTab,
     required this.onStatusTab,
     required this.penFilter,
@@ -387,6 +399,8 @@ class _SowsSection extends StatelessWidget {
   final TextEditingController search;
   final String query;
   final ValueChanged<String> onQuery;
+  final bool issuesOnly;
+  final ValueChanged<bool> onIssuesOnly;
   final _StatusTab statusTab;
   final ValueChanged<_StatusTab> onStatusTab;
   final String penFilter;
@@ -435,10 +449,30 @@ class _SowsSection extends StatelessWidget {
     // Only the picked pen's sows (farms that record pens).
     final pens = farmPens(c.activeSows.map((s) => s.pen));
     // By tag / name, numbers counted (001, 002 … 010; names A–Z). Same as Web.
+    // Each sow's last health check — "Health issues" and searching a sign
+    // ("appetite"). Same as Web.
+    final checks = context.watch<HealthAssessmentController?>()?.assessments ?? const <HealthAssessment>[];
+    final last = {for (final s in c.activeSows) s.id: latestCheckOf(checks, s.id)};
+    final q = query.trim().toLowerCase();
+    final byText = {for (final s in c.filterActive(query)) s.id};
+    final issueCount = [
+      for (final s in c.activeSows)
+        if ((pens.isEmpty || inPen(s.pen, penFilter)) && hasHealthIssue(last[s.id])) s,
+    ].length;
     final active = [
-      for (final s in c.filterActive(query))
-        if (pens.isEmpty || inPen(s.pen, penFilter)) s,
+      for (final s in c.activeSows)
+        if ((byText.contains(s.id) || signsMatch(context, last[s.id], q)) &&
+            (pens.isEmpty || inPen(s.pen, penFilter)) &&
+            (!issuesOnly || hasHealthIssue(last[s.id])))
+          s,
     ]..sort(compareSowTags);
+    // Her health badge beside her name when it explains why she's listed.
+    Widget? healthOf(Sow s) {
+      final a = last[s.id];
+      return a != null && ((issuesOnly && hasHealthIssue(a)) || signsMatch(context, a, q))
+          ? HealthBadgePill(riskLevel: a.riskLevel)
+          : null;
+    }
     final statusFiltered = statusTab == _StatusTab.all
         ? active
         : active.where((s) => groupOf(s) == statusTab).toList();
@@ -462,22 +496,26 @@ class _SowsSection extends StatelessWidget {
                 style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.neutral600),
               ),
               const SizedBox(height: 12),
-              TextField(
-                controller: search,
-                onChanged: onQuery,
-                textInputAction: TextInputAction.search,
-                decoration: InputDecoration(
-                  hintText: context.t('searchSowPlaceholder'),
-                  // Same size as the other search boxes (18).
-                  prefixIcon: const Padding(
-                    padding: EdgeInsets.all(12),
-                    child: LucideIcon(
-                      Lucide.search,
-                      size: 18,
-                      color: AppColors.neutral400,
+              SearchWithHealthChip(
+                field: TextField(
+                  controller: search,
+                  onChanged: onQuery,
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    // Short, so it fits beside Health issues (as the mockup).
+                    hintText: context.t('searchAssignedSowPlaceholder'),
+                    // Same size as the other search boxes (18).
+                    prefixIcon: const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: LucideIcon(
+                        Lucide.search,
+                        size: 18,
+                        color: AppColors.neutral400,
+                      ),
                     ),
                   ),
                 ),
+                chip: HealthIssuesChip(on: issuesOnly, count: issueCount, onChanged: onIssuesOnly),
               ),
               const SizedBox(height: 16),
               // The stage filter — the same segmented bar as Breeding &
@@ -554,7 +592,7 @@ class _SowsSection extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 48),
                   child: Center(
                     child: Text(
-                      query.trim().isNotEmpty
+                      query.trim().isNotEmpty || issuesOnly
                           ? context.t('noSowsFoundSearch')
                           : statusTab == _StatusTab.all
                           ? context.t('noSowsFoundSearch')
@@ -600,6 +638,7 @@ class _SowsSection extends StatelessWidget {
                           child: SowListCard(
                             sow: sow,
                             breedings: c.breedings,
+                            health: healthOf(sow),
                             careRecords: careRecords,
                             careController: context.read<VaccinationController?>(),
                             onOpenFullPlan: () => context.push('/care', extra: HealthVaccinationLaunch(sowId: sow.id)),

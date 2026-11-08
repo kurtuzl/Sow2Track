@@ -36,7 +36,11 @@ class SowListCard extends StatelessWidget {
     this.careController,
     this.onOpenFullPlan,
     this.onOpenWork,
+    this.health,
   });
+
+  /// Her health badge, beside her name (Health issues on / a sign searched).
+  final Widget? health;
 
   /// "Breeding & Farrowing →" (or "Breed her →" when Open) on her status
   /// line — the Owner's list. Null: no link (the caretaker's list).
@@ -240,14 +244,21 @@ class SowListCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        sow.tagId,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.neutral900,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              sow.tagId,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.neutral900,
+                              ),
+                            ),
+                          ),
+                          if (health != null) ...[const SizedBox(width: 8), health!],
+                        ],
                       ),
                       Text(
                         '${sow.breed.isEmpty ? '—' : sow.breed}${sow.pen.trim().isEmpty ? '' : ' · ${context.t('penShort', {'pen': sow.pen.trim()})}'}',

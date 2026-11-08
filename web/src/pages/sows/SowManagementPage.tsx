@@ -9,10 +9,14 @@ import { isUsingMockSowApi, sowApi } from '../../lib/api/sows'
 import { boarApi } from '../../lib/api/boars'
 import { breedingApi } from '../../lib/api/breedings'
 import { vaccinationRecordApi } from '../../lib/api/vaccinationRecords'
+import { healthAssessmentApi } from '../../lib/api/healthAssessments'
+import { signWordsOf } from '../../lib/assessmentRules'
+import { hasHealthIssue, latestCheckBySow } from '../../lib/healthSearch'
+import { HealthBadge, HealthIssuesChip } from '../../components/sowCondition/HealthSearch'
 import { formatDisplayDate, getTodayString } from '../../lib/dates'
 import { sowListGroupOf, type SowListGroup } from '../../lib/vaccinationTimeline'
 import { useLanguage } from '../../hooks/useLanguage'
-import type { Boar, Breeding, Sow, VaccinationRecord } from '../../lib/types'
+import type { Boar, Breeding, HealthAssessment, Sow, VaccinationRecord } from '../../lib/types'
 import { archiveLine } from '../../lib/archiveReason'
 import { GroupByPenSwitch, PenFilter, PenGroupHeading } from '../../components/pens/PenControls'
 import { OpenCard, ShortListCount, ShortListSwitch, ShortListTip } from '../../components/shortList/ShortList'
@@ -37,6 +41,9 @@ export function SowManagementPage() {
   const [breedings, setBreedings] = useState<Breeding[]>([])
   // For each card's "Next" care line — extra, so the page loads without it.
   const [careRecords, setCareRecords] = useState<VaccinationRecord[]>([])
+  // Each sow's last health check — for "Health issues" and searching a sign.
+  const [assessments, setAssessments] = useState<HealthAssessment[]>([])
+  const [issuesOnly, setIssuesOnly] = useState(false)
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [errorMessage, setErrorMessage] = useState('')
   const [sowModalOpen, setSowModalOpen] = useState(false)
@@ -68,16 +75,18 @@ export function SowManagementPage() {
 
   const loadData = useCallback(async (quiet = false) => {
     try {
-      const [sowList, boarList, breedingList, careList] = await Promise.all([
+      const [sowList, boarList, breedingList, careList, checkList] = await Promise.all([
         sowApi.list(),
         boarApi.list(),
         breedingApi.list(),
         vaccinationRecordApi.list().catch(() => [] as VaccinationRecord[]),
+        healthAssessmentApi.list().catch(() => [] as HealthAssessment[]),
       ])
       setSows(sowList)
       setBoars(boarList)
       setBreedings(breedingList)
       setCareRecords(careList)
+      setAssessments(checkList)
       setStatus('ready')
     } catch (error) {
       // A background re-read keeps what's on screen.
@@ -173,12 +182,22 @@ export function SowManagementPage() {
   const shortList = useShortList('sows')
   const tabPens = activeTab === 'sows' ? sowPens : boarPens
 
+  const lastCheck = useMemo(() => latestCheckBySow(assessments), [assessments])
+  // The search also finds her by a sign of her last check ("appetite").
+  const bySign = useCallback(
+    (sow: Sow) => {
+      const a = lastCheck.get(sow.id)
+      return Boolean(q && a && signWordsOf(a, t).includes(q))
+    },
+    [q, lastCheck, t],
+  )
   const matchesSow = useCallback(
     (sow: Sow) =>
       !q ||
       // Her ID (tag / notch number or name), how she looks, her pen.
-      [sow.tagId, sow.looks ?? '', sow.pen ?? ''].some((v) => v.toLowerCase().includes(q)),
-    [q],
+      [sow.tagId, sow.looks ?? '', sow.pen ?? ''].some((v) => v.toLowerCase().includes(q)) ||
+      bySign(sow),
+    [q, bySign],
   )
   const inSowPen = useCallback((sow: Sow) => sowPens.length === 0 || inPen(sow.pen, sowPenFilter), [sowPens, sowPenFilter])
   const matchesBoar = useCallback(
@@ -188,10 +207,19 @@ export function SowManagementPage() {
     [q],
   )
 
+  const issueCount = activeSows.filter((sow) => inSowPen(sow) && hasHealthIssue(lastCheck.get(sow.id))).length
   const filteredSows = useMemo(
-    () => activeSows.filter((sow) => matchesSow(sow) && inSowPen(sow)),
-    [activeSows, matchesSow, inSowPen],
+    () =>
+      activeSows.filter(
+        (sow) => matchesSow(sow) && inSowPen(sow) && (!issuesOnly || hasHealthIssue(lastCheck.get(sow.id))),
+      ),
+    [activeSows, matchesSow, inSowPen, issuesOnly, lastCheck],
   )
+  // Her health badge beside her name when it explains why she's listed.
+  const healthOf = (sow: Sow) => {
+    const a = lastCheck.get(sow.id)
+    return a && ((issuesOnly && hasHealthIssue(a)) || bySign(sow)) ? <HealthBadge risk={a.riskLevel} /> : undefined
+  }
   const filteredSowsInGestation = useMemo(
     () => filteredSows.filter((sow) => stageGroupOf(sow) === 'gestation'),
     [filteredSows, stageGroupOf],
@@ -294,7 +322,8 @@ export function SowManagementPage() {
 
       {/* Search */}
       <div className="border-b border-neutral-200 bg-white px-6 pb-5 pt-5">
-        <div className="relative">
+        <div className="flex items-center gap-3">
+        <div className="relative min-w-0 flex-1">
           <Search className="absolute left-4 top-1/2 size-5 -translate-y-1/2 text-neutral-400" />
           <input
             type="text"
@@ -305,6 +334,8 @@ export function SowManagementPage() {
             }
             className="w-full rounded-xl border border-neutral-300 py-3 pl-12 pr-4 text-sm text-neutral-900 transition placeholder:text-neutral-400 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
+        </div>
+        {activeTab === 'sows' && <HealthIssuesChip on={issuesOnly} count={issueCount} onChange={setIssuesOnly} />}
         </div>
         {(tabPens.length > 0 || activeTab === 'sows') && (
           <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -434,6 +465,7 @@ export function SowManagementPage() {
                                 <div data-sow-id={sow.id} className="rounded-2xl">
                                   <SowCard
                                     sow={sow}
+                                    health={healthOf(sow)}
                                     breedings={breedings}
                                     careRecords={careRecords}
                                     onCareChanged={(updated) =>
@@ -455,6 +487,7 @@ export function SowManagementPage() {
                           <div key={sow.id} data-sow-id={sow.id} className="rounded-2xl">
                             <SowCard
                               sow={sow}
+                              health={healthOf(sow)}
                               breedings={breedings}
                               careRecords={careRecords}
                               onCareChanged={(updated) =>
@@ -470,7 +503,7 @@ export function SowManagementPage() {
                 ) : (
                   <div className="py-12 text-center">
                     <p className="text-neutral-500">
-                      {q
+                      {q || issuesOnly
                         ? t('noSowsFoundSearch')
                         : statusTab === 'all'
                           ? t('noSowsFoundSearch')

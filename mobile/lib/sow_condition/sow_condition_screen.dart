@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 
 import '../state/breeding_controller.dart';
+import 'widgets/health_search.dart';
 import 'widgets/health_stage_filter.dart';
 import '../core/date_utils.dart';
 import '../i18n/t.dart';
@@ -101,6 +102,13 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
 
   /// Group by pen — the same switch (and setting) as Sow & Boar.
   bool _grouped = true;
+
+  /// The search (tag / name / pen, or a sign of her last check) and
+  /// "Health issues" (only Attention + Monitoring). Same as Web.
+  final _search = TextEditingController();
+  String _query = '';
+  bool _issuesOnly = false;
+  String get _q => _focusSowId != null ? '' : _query.trim().toLowerCase();
   HealthTab get _tab =>
       widget.care ? HealthTab.vaccination : HealthTab.assessment;
   late final String? _focusSowId = widget.focusSowId;
@@ -119,6 +127,7 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
   void dispose() {
     _short.removeListener(_shortChanged);
     _short.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -199,7 +208,11 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
   bool _matches(ConditionRow row) =>
       (_stage == null || healthTabOf(row.stage, row.assessStage) == _stage) &&
       matchesHealthRiskFilter(_filter, row.latest?.riskLevel) &&
-      _inPen(row);
+      _inPen(row) &&
+      (!_issuesOnly || hasHealthIssue(row.latest)) &&
+      (_q.isEmpty ||
+          [row.sowNumber, row.sow?.looks ?? '', row.sow?.pen ?? ''].any((v) => v.toLowerCase().contains(_q)) ||
+          signsMatch(context, row.latest, _q));
 
   bool _inPen(ConditionRow row) {
     final c = context.read<HealthAssessmentController>();
@@ -403,7 +416,40 @@ class _SowConditionScreenState extends State<SowConditionScreen> {
                     )
                   : null,
             ),
-            if (onVaccination) _vaccinationBody(c) else _body(c),
+            if (!onVaccination && _focusSowId == null && c.initialised)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SearchWithHealthChip(
+                      field: HealthSearchField(
+                        controller: _search,
+                        onChanged: (v) => setState(() => _query = v),
+                      ),
+                      chip: HealthIssuesChip(
+                        on: _issuesOnly,
+                        count: c.rows
+                            .where((r) =>
+                                (_stage == null || healthTabOf(r.stage, r.assessStage) == _stage) &&
+                                _inPen(r) &&
+                                hasHealthIssue(r.latest))
+                            .length,
+                        onChanged: (on) => setState(() => _issuesOnly = on),
+                      ),
+                    ),
+                    HealthSearchLine(
+                      found: c.rows.where((r) => _matches(r) && signsMatch(context, r.latest, _q)).length,
+                      shown: c.rows.where(_matches).length,
+                      query: _query.trim(),
+                    ),
+                  ],
+                ),
+              ),
+            if (onVaccination)
+              _vaccinationBody(c)
+            else
+              HealthSearchScope(query: _q, child: _body(c)),
           ],
         ),
       ),

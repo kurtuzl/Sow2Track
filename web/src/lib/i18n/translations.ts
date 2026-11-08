@@ -888,6 +888,10 @@ export const translations = {
     totalSowsBred: 'Total Sows Bred',
     activeBoarBadge: 'Active',
     searchSowPlaceholder: 'Search by sow ID, name or pen...',
+    healthIssuesChip: 'Health issues',
+    healthSearchFoundOne: '1 sow with “{w}” in her last health check',
+    healthSearchFound: '{n} sows with “{w}” in their last health check',
+    healthSearchNone: 'No sow matches “{w}”',
     searchBoarPlaceholder: 'Search by boar ID, name or pen...',
     noBoarsRegisteredShort:
       'Register a boar so it can be selected when recording a breeding.',
@@ -4299,6 +4303,10 @@ export const translations = {
     totalSowsBred: 'Inahing napakasta',
     activeBoarBadge: 'Aktibo',
     searchSowPlaceholder: 'Hanapin: ID, pangalan o kulungan…',
+    healthIssuesChip: 'May problema',
+    healthSearchFoundOne: '1 inahin na may “{w}” sa huling health check',
+    healthSearchFound: '{n} inahin na may “{w}” sa huling health check',
+    healthSearchNone: 'Walang inahin na tugma sa “{w}”',
     searchBoarPlaceholder: 'Maghanap gamit ang ID, pangalan o kulungan ng barako...',
     noBoarsRegisteredShort:
       'I-register ng barako upang mapili ito kapag nagre-record ng breeding.',

@@ -3,6 +3,9 @@ import '../../shared/widgets/pen_controls.dart';
 import 'package:flutter/material.dart';
 import '../../core/sow_order.dart';
 import 'package:provider/provider.dart';
+import '../../models/health_assessment.dart';
+import '../../sow_condition/widgets/health_search.dart';
+import '../../state/my_sow_condition_controller.dart';
 
 import '../../core/app_colors.dart';
 import '../../core/route_observer.dart';
@@ -56,6 +59,8 @@ enum _StatusTab { all, inGestation, awaiting, lactating, open }
 class _CaretakerSowManagementScreenState extends State<CaretakerSowManagementScreen> with RouteAware {
   final _search = TextEditingController();
   String _query = '';
+  // "Health issues": only the sows whose last check has a problem. Same as Web.
+  bool _issuesOnly = false;
   _StatusTab _tab = _StatusTab.all;
   // Pens: the Pen filter and "Group by pen" (remembered on this device),
   // same as the Owner's list.
@@ -79,6 +84,9 @@ class _CaretakerSowManagementScreenState extends State<CaretakerSowManagementScr
       // For each card's "Next" care line — extra.
       final vax = context.read<MyVaccinationController?>();
       if (vax != null && !vax.initialised) vax.load().ignore();
+      // Each sow's last health check ("Health issues") — extra.
+      final health = context.read<MySowConditionController?>();
+      if (health != null && !health.initialised) health.load(silent: true).ignore();
     });
   }
 
@@ -139,6 +147,8 @@ class _CaretakerSowManagementScreenState extends State<CaretakerSowManagementScr
         search: _search,
         query: _query,
         onQuery: (v) => setState(() => _query = v),
+        issuesOnly: _issuesOnly,
+        onIssuesOnly: (on) => setState(() => _issuesOnly = on),
         tab: _tab,
         onTab: (t) => setState(() => _tab = t),
         onOpen: _openDetail,
@@ -169,6 +179,8 @@ class _Body extends StatelessWidget {
     required this.search,
     required this.query,
     required this.onQuery,
+    required this.issuesOnly,
+    required this.onIssuesOnly,
     required this.tab,
     required this.onTab,
     required this.onOpen,
@@ -182,6 +194,8 @@ class _Body extends StatelessWidget {
   final TextEditingController search;
   final String query;
   final ValueChanged<String> onQuery;
+  final bool issuesOnly;
+  final ValueChanged<bool> onIssuesOnly;
   final _StatusTab tab;
   final ValueChanged<_StatusTab> onTab;
   final ValueChanged<String> onOpen;
@@ -232,7 +246,26 @@ class _Body extends StatelessWidget {
     int countOf(_StatusTab g) => sows.where((s) => groupOf(s) == g).length;
     // Only the picked pen's sows (farms that record pens).
     final pens = farmPens(sows.map((s) => s.pen));
-    final searched = sows.where((s) => _matches(s, query) && (pens.isEmpty || inPen(s.pen, penFilter))).toList();
+    // Each sow's last health check — "Health issues" and searching a sign
+    // ("appetite"). Same as Web.
+    final checks = context.watch<MySowConditionController?>()?.assessments ?? const <HealthAssessment>[];
+    final last = {for (final s in sows) s.id: latestCheckOf(checks, s.id)};
+    final q = query.trim().toLowerCase();
+    final issueCount =
+        sows.where((s) => (pens.isEmpty || inPen(s.pen, penFilter)) && hasHealthIssue(last[s.id])).length;
+    final searched = sows
+        .where((s) =>
+            (_matches(s, query) || signsMatch(context, last[s.id], q)) &&
+            (pens.isEmpty || inPen(s.pen, penFilter)) &&
+            (!issuesOnly || hasHealthIssue(last[s.id])))
+        .toList();
+    // Her health badge beside her name when it explains why she's listed.
+    Widget? healthOf(Sow s) {
+      final a = last[s.id];
+      return a != null && ((issuesOnly && hasHealthIssue(a)) || signsMatch(context, a, q))
+          ? HealthBadgePill(riskLevel: a.riskLevel)
+          : null;
+    }
     final filtered = tab == _StatusTab.all ? searched : searched.where((s) => groupOf(s) == tab).toList();
 
     final careRecords =
@@ -242,6 +275,7 @@ class _Body extends StatelessWidget {
     Widget buildCard(Sow sow) => SowListCard(
           sow: sow,
           breedings: home.breedings,
+          health: healthOf(sow),
           careRecords: careRecords,
           careController: context.read<MyVaccinationController?>(),
           // Her page has her full plan.
@@ -269,17 +303,20 @@ class _Body extends StatelessWidget {
                   open: countOf(_StatusTab.open),
                 ),
                 const SizedBox(height: 16),
-                TextField(
-                  controller: search,
-                  onChanged: onQuery,
-                  textInputAction: TextInputAction.search,
-                  decoration: InputDecoration(
-                    hintText: context.t('searchAssignedSowPlaceholder'),
-                    prefixIcon: const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: LucideIcon(Lucide.search, size: 18, color: AppColors.neutral400),
+                SearchWithHealthChip(
+                  field: TextField(
+                    controller: search,
+                    onChanged: onQuery,
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      hintText: context.t('searchAssignedSowPlaceholder'),
+                      prefixIcon: const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: LucideIcon(Lucide.search, size: 18, color: AppColors.neutral400),
+                      ),
                     ),
                   ),
+                  chip: HealthIssuesChip(on: issuesOnly, count: issueCount, onChanged: onIssuesOnly),
                 ),
                 const SizedBox(height: 16),
                 _StatusTabSwitch(tab: tab, onTab: onTab, countOf: (g) => g == _StatusTab.all ? count : countOf(g)),

@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react'
+import { useState, type MouseEvent, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { CalendarCheck, ChevronRight, Scale, Syringe } from 'lucide-react'
 import { CardFacts, type CardFact } from './CardFacts'
@@ -35,6 +35,8 @@ interface SowCardProps {
   careRecords?: VaccinationRecord[]
   /** A plan was marked done from the overview — the list refreshes it. */
   onCareChanged?: (record: VaccinationRecord) => void
+  /** Her health badge, beside her name (Health issues on / a sign searched). */
+  health?: ReactNode
 }
 
 type Tone = 'gestation' | 'awaiting' | 'lactating' | 'open'
@@ -90,7 +92,7 @@ const STAGE_LABEL: Record<SowStage, TranslationKey> = {
 // check timeline / days to weaning / ready for breeding); her next care with
 // a coloured chip; and her history as one small grey line at the foot (empty
 // facts left out), so cards in a row line up.
-export function SowCard({ sow, breedings, careRecords = [], onCareChanged }: SowCardProps) {
+export function SowCard({ sow, breedings, careRecords = [], onCareChanged, health }: SowCardProps) {
   const { t, language } = useLanguage()
   const navigate = useNavigate()
   // Tapping the care row: her whole plan for this stage (with Mark done).
@@ -212,7 +214,14 @@ export function SowCard({ sow, breedings, careRecords = [], onCareChanged }: Sow
           <SowHeadIcon className="size-6" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <h3 className="truncate text-base font-bold text-neutral-900">{sow.tagId}</h3>
+          {health ? (
+            <div className="flex min-w-0 items-center gap-2">
+              <h3 className="truncate text-base font-bold text-neutral-900">{sow.tagId}</h3>
+              {health}
+            </div>
+          ) : (
+            <h3 className="truncate text-base font-bold text-neutral-900">{sow.tagId}</h3>
+          )}
           <p data-testid="sow-card-subtitle" className="truncate text-xs text-neutral-500">
             {sow.breed || '—'}
             {sow.pen?.trim() && <> · {t('penShort', { pen: sow.pen.trim() })}</>}

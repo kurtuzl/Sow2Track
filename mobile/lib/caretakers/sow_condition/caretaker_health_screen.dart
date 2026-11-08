@@ -12,6 +12,7 @@ import '../../models/task.dart';
 import '../../shared/widgets/snack.dart';
 import '../../sow_condition/vaccination/vaccination_tab.dart';
 import '../../sow_condition/widgets/health_page_header.dart';
+import '../../sow_condition/widgets/health_search.dart';
 import '../../sow_condition/widgets/health_stage_filter.dart';
 import '../../state/my_caretaker_controller.dart';
 import '../../state/my_sow_condition_controller.dart';
@@ -96,6 +97,18 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
 
   /// Group by pen — the same switch (and setting) as Sow & Boar.
   bool _grouped = true;
+
+  /// The search (tag / name / pen, or a sign of her last check) and
+  /// "Health issues" (only Attention + Monitoring). Same as Web.
+  final _search = TextEditingController();
+  String _query = '';
+  bool _issuesOnly = false;
+  String get _q => _focusSowId != null ? '' : _query.trim().toLowerCase();
+  bool _searchMatches(MyConditionRow row) =>
+      (!_issuesOnly || hasHealthIssue(row.latest)) &&
+      (_q.isEmpty ||
+          [row.sowNumber, row.sow?.looks ?? '', row.sow?.pen ?? ''].any((v) => v.toLowerCase().contains(_q)) ||
+          signsMatch(context, row.latest, _q));
   HealthTab get _tab =>
       widget.care ? HealthTab.vaccination : HealthTab.assessment;
   late String? _focusSowId = widget.focusSowId ?? widget.task?.sowId;
@@ -123,6 +136,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
   void dispose() {
     _short.removeListener(_shortChanged);
     _short.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -361,6 +375,41 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
                     )
                   : null,
             ),
+            // The search + "Health issues" — its own place, so typing never
+            // loses the box.
+            if (!noAssignedSows && !onVaccination && _focusSowId == null && c.initialised)
+              Builder(builder: (context) {
+                final pens = farmPens(c.sows.where((s) => !s.archived).map((s) => s.pen));
+                bool inView(MyConditionRow r) =>
+                    (_stage == null || healthTabOf(r.stage, r.assessStage) == _stage) &&
+                    (pens.isEmpty || inPen(r.sow?.pen, _pen));
+                bool shown(MyConditionRow r) =>
+                    inView(r) && matchesHealthRiskFilter(_filter, r.latest?.riskLevel) && _searchMatches(r);
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SearchWithHealthChip(
+                        field: HealthSearchField(
+                          controller: _search,
+                          onChanged: (v) => setState(() => _query = v),
+                        ),
+                        chip: HealthIssuesChip(
+                          on: _issuesOnly,
+                          count: c.rows.where((r) => inView(r) && hasHealthIssue(r.latest)).length,
+                          onChanged: (on) => setState(() => _issuesOnly = on),
+                        ),
+                      ),
+                      HealthSearchLine(
+                        found: c.rows.where((r) => shown(r) && signsMatch(context, r.latest, _q)).length,
+                        shown: c.rows.where(shown).length,
+                        query: _query.trim(),
+                      ),
+                    ],
+                  ),
+                );
+              }),
             // What they can do here, in one line (health: any time; care:
             // the owner plans unless Care Planning is on).
             if (!noAssignedSows)
@@ -381,7 +430,7 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
             else if (onVaccination)
               _vaccinationBody(c)
             else
-              _assessmentBody(c),
+              HealthSearchScope(query: _q, child: _assessmentBody(c)),
           ],
         ),
       ),
@@ -441,7 +490,8 @@ class _CaretakerHealthScreenState extends State<CaretakerHealthScreen> {
             ? row.sowId == focus
             : (_stage == null || healthTabOf(row.stage, row.assessStage) == _stage) &&
                   matchesHealthRiskFilter(_filter, row.latest?.riskLevel) &&
-                  (pens.isEmpty || inPen(row.sow?.pen, _pen)))
+                  (pens.isEmpty || inPen(row.sow?.pen, _pen)) &&
+                  _searchMatches(row))
           row,
     ];
     final farmHasPens = farmPens(c.sows.where((s) => !s.archived).map((s) => s.pen)).isNotEmpty;

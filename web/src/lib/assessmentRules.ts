@@ -1,4 +1,4 @@
-import type { TranslationKey } from './i18n/translations'
+import { formatTranslation, translations, type TranslationKey } from './i18n/translations'
 import type {
   AssessmentStage,
   HealthAssessment,
@@ -298,10 +298,42 @@ const SIGN_KEYS: Record<string, TranslationKey> = {
  *  stage. Falls back to the stored English labels (older records). */
 export function signsOf(a: Pick<HealthAssessment, 'indicatorCodes' | 'riskIndicators' | 'advice'>, t: T): { code: string; label: string; soft: boolean }[] {
   const codes = a.indicatorCodes
-  if (!codes || codes.length === 0) return a.riskIndicators.map((label) => ({ code: label, label, soft: false }))
+  // Older records kept only the English label: show it in her language too.
+  if (!codes || codes.length === 0)
+    return a.riskIndicators.map((label) => {
+      const code = codeOfEnglishLabel(label)
+      return { code: code ?? label, label: code ? t(SIGN_KEYS[code]) : label, soft: false }
+    })
   const soft = a.advice?.softCodes ?? []
   return codes.map((code) => ({ code, label: SIGN_KEYS[code] ? t(SIGN_KEYS[code]) : code, soft: soft.includes(code) }))
 }
+
+function codeOfEnglishLabel(label: string): string | null {
+  const l = label.trim().toLowerCase()
+  for (const [code, key] of Object.entries(SIGN_KEYS)) if (translations.en[key].toLowerCase() === l) return code
+  return null
+}
+
+/** The words the search looks in for her signs: each sign in the app's
+ *  language, in English, and its plain name ("appetite reduced") — so
+ *  "appetite", "eating" or "kinakain" all find her. */
+export function signsWithWords(
+  a: Pick<HealthAssessment, 'indicatorCodes' | 'riskIndicators' | 'advice'>,
+  t: T,
+): { label: string; words: string }[] {
+  const en: T = (key, values) => formatTranslation(translations.en[key], values ?? {})
+  const plain = (code: string) => code.replace(/[._]/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2')
+  const inEnglish = signsOf(a, en)
+  return signsOf(a, t).map((x, i) => ({
+    label: x.label,
+    words: `${x.label} ${inEnglish[i]?.label ?? ''} ${plain(x.code)}`.toLowerCase(),
+  }))
+}
+
+export const signWordsOf = (a: Pick<HealthAssessment, 'indicatorCodes' | 'riskIndicators' | 'advice'>, t: T): string =>
+  signsWithWords(a, t)
+    .map((x) => x.words)
+    .join(' · ')
 
 export const signLabel = (code: string, t: T): string => (SIGN_KEYS[code] ? t(SIGN_KEYS[code]) : code)
 

@@ -11,12 +11,20 @@ import '../models/health_assessment.dart';
 import '../state/auth_controller.dart';
 import '../shared/widgets/lucide_icons.dart';
 import 'action_taken.dart';
+import 'widgets/health_search.dart';
 
 /// The signs to show, translated, with whether each can be normal for her
 /// stage. Falls back to the stored English labels (older records).
 List<({String code, String label, bool soft})> assessmentSigns(BuildContext context, HealthAssessment a) {
   if (a.indicatorCodes.isEmpty) {
-    return [for (final label in a.riskIndicators) (code: label, label: label, soft: false)];
+    // Older records kept only the English label: show it in her language too.
+    return [
+      for (final label in a.riskIndicators)
+        if (signCodeOfLabel(label) case final code?)
+          (code: code, label: context.t(signLabelKeys[code]!), soft: false)
+        else
+          (code: label, label: label, soft: false),
+    ];
   }
   return [
     for (final code in a.indicatorCodes)
@@ -124,7 +132,14 @@ class CardSignsLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cfg = riskStyle(assessment.riskLevel);
-    final labels = [for (final s in assessmentSigns(context, assessment)) s.label];
+    // Searching a sign: the found one first, marked yellow (as Web).
+    final q = HealthSearchScope.queryOf(context);
+    final all = signsWithWords(context, assessment);
+    bool hit(({String label, String words}) x) => q.isNotEmpty && x.words.contains(q);
+    final labels = [
+      for (final x in all) if (hit(x)) x.label,
+      for (final x in all) if (!hit(x)) x.label,
+    ];
     final more = labels.length - 2;
     return Container(
       key: const Key('cardSignsLine'),
@@ -146,10 +161,9 @@ class CardSignsLine extends StatelessWidget {
                     text: context.t(labels.length == 1 ? 'signsCountOne' : 'signsCount', {'n': labels.length}),
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
-                  TextSpan(
-                    text: ' ${labels.take(2).join(' · ')}'
-                        '${more > 0 ? ' · ${context.t('signsMore', {'n': more})}' : ''}',
-                  ),
+                  const TextSpan(text: ' '),
+                  ...highlightSpans(labels.take(2).join(' · '), q),
+                  if (more > 0) TextSpan(text: ' · ${context.t('signsMore', {'n': more})}'),
                 ],
               ),
               maxLines: 1,

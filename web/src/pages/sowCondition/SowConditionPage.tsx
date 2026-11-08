@@ -10,7 +10,8 @@ import {
   Hourglass,
   RefreshCw,
   X,
-  ChevronRight } from 'lucide-react'
+  ChevronRight,
+  Search } from 'lucide-react'
 import { PlanHealthCheckModal } from '../../components/sowCondition/PlanHealthCheckModal'
 import { toast } from 'sonner'
 import { Button } from '../../components/ui/Button'
@@ -21,6 +22,7 @@ import { AssessmentHistoryModal } from '../../components/sowCondition/Assessment
 import { AssessmentViewModal } from '../../components/sowCondition/AssessmentViewModal'
 import type { NextCheckInfo } from '../../components/sowCondition/AssessmentDetails'
 import { RISK_STYLES } from '../../components/sowCondition/riskStyles'
+import { HealthIssuesChip, HealthSearchLine, Highlight } from '../../components/sowCondition/HealthSearch'
 import { breedingApi } from '../../lib/api/breedings'
 import { sowApi } from '../../lib/api/sows'
 import { healthAssessmentApi } from '../../lib/api/healthAssessments'
@@ -39,7 +41,7 @@ import {
 } from '../../lib/gestation'
 import { lactationOf, sowLifecycleOf } from '../../lib/vaccinationTimeline'
 import { useLanguage } from '../../hooks/useLanguage'
-import { signsOf } from '../../lib/assessmentRules'
+import { signsOf, signsWithWords, signWordsOf } from '../../lib/assessmentRules'
 import { isNothingYetAction } from '../../lib/actionTaken'
 import { cycleNumbersOf } from '../../lib/cycles'
 import type { AssessmentStage, Breeding, Caretaker, HealthAssessment, RiskLevel, Sow, Task } from '../../lib/types'
@@ -122,6 +124,10 @@ export function SowConditionPage() {
   const [errorMessage, setErrorMessage] = useState('')
 
   const [filter, setFilter] = useState<RiskFilter>('all')
+  // Search (her tag, name, pen — or a sign from her last check) and
+  // "Health issues" (only Attention + Monitoring).
+  const [query, setQuery] = useState('')
+  const [issuesOnly, setIssuesOnly] = useState(false)
   // After a save: her card outlined (once her check's result is closed).
   const flash = useFlash()
   const justAssessed = useRef<string | null>(null)
@@ -360,11 +366,30 @@ export function SowConditionPage() {
     return c
   }, [sowData])
 
+  const q = focusedSowId ? '' : query.trim().toLowerCase()
+  const issuesOn = issuesOnly && !focusedSowId
+  // Does the search find her by a sign of her last check?
+  const bySign = useCallback(
+    (a: HealthAssessment | null) => Boolean(q && a && signWordsOf(a, t).includes(q)),
+    [q, t],
+  )
   const filteredData = useMemo(() => {
-    if (filter === 'all') return sowData
-    if (filter === 'none') return sowData.filter((d) => !d.latestAssessment)
-    return sowData.filter((d) => d.latestAssessment?.riskLevel === filter)
-  }, [sowData, filter])
+    const byRisk =
+      filter === 'all'
+        ? sowData
+        : filter === 'none'
+          ? sowData.filter((d) => !d.latestAssessment)
+          : sowData.filter((d) => d.latestAssessment?.riskLevel === filter)
+    return byRisk
+      .filter((d) => !issuesOn || d.latestAssessment?.riskLevel === 'high' || d.latestAssessment?.riskLevel === 'medium')
+      .filter(
+        (d) =>
+          !q ||
+          [d.sow.tagId, d.sow.looks ?? '', d.sow.pen ?? ''].some((v) => v.toLowerCase().includes(q)) ||
+          bySign(d.latestAssessment),
+      )
+  }, [sowData, filter, issuesOn, q, bySign])
+  const foundBySign = filteredData.filter((d) => bySign(d.latestAssessment)).length
 
   // Awaiting Check and Open have their own tabs now: no groups inside a tab.
   const showGroups = false
@@ -584,6 +609,25 @@ export function SowConditionPage() {
           </div>
         )}
         {!focusedSowId && (
+          <>
+            <div className="mt-3 flex items-center gap-3">
+              <div className="relative min-w-0 max-w-xl flex-1">
+                <Search className="absolute left-4 top-1/2 size-5 -translate-y-1/2 text-neutral-400" />
+                <input
+                  type="text"
+                  data-testid="health-search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={t('searchSowPlaceholder')}
+                  className="w-full rounded-xl border border-neutral-300 py-3 pl-12 pr-4 text-sm text-neutral-900 transition placeholder:text-neutral-400 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <HealthIssuesChip on={issuesOnly} count={counts.high + counts.medium} onChange={setIssuesOnly} />
+            </div>
+            <HealthSearchLine found={foundBySign} shown={filteredData.length} q={q} />
+          </>
+        )}
+        {!focusedSowId && (
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <PenFilter
               pens={sows.filter((s) => !s.archived).map((s) => s.pen)}
@@ -790,14 +834,16 @@ export function SowConditionPage() {
                             {latestAssessment.riskIndicators.length > 0 && (
                               <div data-testid={`health-signs-${sow.id}`} className={`flex items-center gap-2 ${cfg.text}`}>
                                 {(() => {
-                                  const labels = signsOf(latestAssessment, t).map((sign) => sign.label)
+                                  const all = signsWithWords(latestAssessment, t)
+                                  const hit = (x: { words: string }) => Boolean(q) && x.words.includes(q)
+                                  const labels = (q ? [...all.filter(hit), ...all.filter((x) => !hit(x))] : all).map((x) => x.label)
                                   const more = labels.length - 2
                                   return (
                                     <p className="min-w-0 flex-1 truncate">
                                       <span className="font-semibold">
                                         {t(labels.length === 1 ? 'signsCountOne' : 'signsCount', { n: labels.length })}
                                       </span>{' '}
-                                      {labels.slice(0, 2).join(' · ')}
+                                      <Highlight text={labels.slice(0, 2).join(' · ')} q={q} />
                                       {more > 0 && ` · ${t('signsMore', { n: more })}`}
                                     </p>
                                   )

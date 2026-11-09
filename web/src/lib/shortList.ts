@@ -3,7 +3,7 @@
  * card; tapping a row opens her real card (one at a time). Remembered on
  * this device, per page; off unless switched on. Works without storage.
  */
-export type ShortListPage = 'sows' | 'gestation' | 'health'
+export type ShortListPage = 'sows' | 'boars' | 'gestation' | 'health'
 
 const read = (key: string): string | null => {
   try {

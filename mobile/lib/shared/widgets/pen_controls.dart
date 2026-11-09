@@ -292,7 +292,10 @@ class PenSuggestions extends StatelessWidget {
 
 /// "📍 Pen [All pens ▾]" — nothing when no sow (or boar) has a pen.
 class PenFilter extends StatelessWidget {
-  const PenFilter({super.key, required this.pens, required this.value, required this.onChanged});
+  const PenFilter({super.key, required this.pens, required this.value, required this.onChanged, this.showWithoutPens = false});
+
+  /// Show it even when none of these items has a pen (the farm uses pens).
+  final bool showWithoutPens;
 
   /// Every pen of the items on the page ('' for "no pen").
   final List<String?> pens;
@@ -302,7 +305,7 @@ class PenFilter extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final list = farmPens(pens);
-    if (list.isEmpty) return const SizedBox.shrink();
+    if (list.isEmpty && !showWithoutPens) return const SizedBox.shrink();
     // How many are in each pen (and with none). Same as Web.
     int countOf(String filter) => pens.where((p) => inPen(p, filter)).length;
     final noneCount = countOf(noPen);

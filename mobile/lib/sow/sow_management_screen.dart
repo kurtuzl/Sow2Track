@@ -39,6 +39,7 @@ import 'widgets/boar_list_card.dart';
 import 'widgets/sow_list_card.dart';
 import 'widgets/sow_short_row.dart';
 import '../shared/widgets/short_list.dart';
+import 'widgets/boar_short_row.dart';
 import 'widgets/sow_stat_card.dart';
 import '../shared/widgets/lucide_icons.dart';
 import 'widgets/identification_fields.dart';
@@ -74,12 +75,15 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
   bool _grouped = true;
   // Short list: one row per sow, tap one for her card. Same as Web.
   final _short = ShortListModel('sows');
+  final _shortBoars = ShortListModel('boars');
 
   @override
   void initState() {
     super.initState();
     _short.addListener(_shortChanged);
     _short.load();
+    _shortBoars.addListener(_shortChanged);
+    _shortBoars.load();
     loadGroupByPen().then((on) => mounted ? setState(() => _grouped = on) : null);
     loadPenFilter('sows').then((v) => mounted ? setState(() => _sowPen = v) : null);
     loadPenFilter('boars').then((v) => mounted ? setState(() => _boarPen = v) : null);
@@ -105,6 +109,8 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
   void dispose() {
     _short.removeListener(_shortChanged);
     _short.dispose();
+    _shortBoars.removeListener(_shortChanged);
+    _shortBoars.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -197,6 +203,8 @@ class _SowManagementScreenState extends State<SowManagementScreen> {
                 query: _query,
                 onQuery: (v) => setState(() => _query = v),
                 onOpenBoar: (id) => setState(() => _boarDetailId = id),
+                short: _shortBoars,
+                farmUsesPens: farmPens(sows.activeSows.map((s) => s.pen)).isNotEmpty,
                 penFilter: _boarPen,
                 onPenFilter: (v) {
                   setState(() => _boarPen = v);
@@ -718,6 +726,8 @@ class _BoarsSection extends StatelessWidget {
     required this.query,
     required this.onQuery,
     required this.onOpenBoar,
+    required this.short,
+    required this.farmUsesPens,
     required this.penFilter,
     required this.onPenFilter,
     required this.grouped,
@@ -729,6 +739,10 @@ class _BoarsSection extends StatelessWidget {
   final String query;
   final ValueChanged<String> onQuery;
   final ValueChanged<String> onOpenBoar;
+  final ShortListModel short;
+
+  /// Some sow has a pen: Pen / Group by pen show even before any boar has one.
+  final bool farmUsesPens;
   final String penFilter;
   final ValueChanged<String> onPenFilter;
   final bool grouped;
@@ -755,6 +769,7 @@ class _BoarsSection extends StatelessWidget {
     }
 
     final pens = farmPens(c.activeBoars.map((b) => b.pen));
+    final showPens = pens.isNotEmpty || farmUsesPens;
     final active = [
       for (final b in c.filterActive(query))
         if (pens.isEmpty || inPen(b.pen, penFilter)) b,
@@ -805,18 +820,25 @@ class _BoarsSection extends StatelessWidget {
                   ),
                 ),
               ),
-              if (pens.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 16,
-                  runSpacing: 8,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    PenFilter(pens: [for (final b in c.activeBoars) b.pen], value: penFilter, onChanged: onPenFilter),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 16,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (showPens) ...[
+                    PenFilter(
+                      pens: [for (final b in c.activeBoars) b.pen],
+                      value: penFilter,
+                      onChanged: onPenFilter,
+                      showWithoutPens: true,
+                    ),
                     GroupByPenSwitch(on: grouped, onChanged: onGrouped),
                   ],
-                ),
-              ],
+                  // Short list: one row per boar, tap one for his card.
+                  ShortListSwitch(on: short.on, onChanged: short.setOn),
+                ],
+              ),
             ],
           ),
         ),
@@ -841,20 +863,35 @@ class _BoarsSection extends StatelessWidget {
                     ),
                   ),
                 )
-              else
-                for (final g in grouped && pens.isNotEmpty
+              else ...[
+                if (short.on) ShortListTop(model: short, count: active.length, boars: true),
+                for (final g in grouped && showPens
                     ? groupByPen(active, (b) => b.pen)
                     : [(pen: '\u0000', items: active)]) ...[
                   if (g.pen != '\u0000') PenGroupHeader(pen: g.pen, count: g.items.length),
                   for (final (i, boar) in g.items.indexed)
                     RiseIn(delay: listStep(i), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    HighlightFrame(
-                      markKey: JustDone.boar(boar.id),
-                      child: BoarListCard(boar: boar, onTap: () => onOpenBoar(boar.id)),
-                    ),
-                    const SizedBox(height: 12),
+                    if (short.on && short.openId != boar.id) ...[
+                      HighlightFrame(
+                        markKey: JustDone.boar(boar.id),
+                        child: BoarShortRow(boar: boar, onOpen: () => short.toggle(boar.id)),
+                      ),
+                      const SizedBox(height: 8),
+                    ] else ...[
+                      OpenCardIf(
+                        open: short.on,
+                        id: boar.id,
+                        onHide: short.close,
+                        child: HighlightFrame(
+                          markKey: JustDone.boar(boar.id),
+                          child: BoarListCard(boar: boar, onTap: () => onOpenBoar(boar.id)),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     ])),
                 ],
+              ],
               if (isOwner && archived.isNotEmpty)
                 _ArchivedBoarsSection(
                   controller: c,

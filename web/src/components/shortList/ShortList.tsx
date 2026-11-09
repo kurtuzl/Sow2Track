@@ -23,7 +23,7 @@ export function ShortListSwitch({ on, onChange }: { on: boolean; onChange: (on: 
 }
 
 /** Shown once, the first time Short list is on. */
-export function ShortListTip({ onOk }: { onOk: () => void }) {
+export function ShortListTip({ onOk, boars = false }: { onOk: () => void; boars?: boolean }) {
   const { t } = useLanguage()
   return (
     <div
@@ -31,7 +31,7 @@ export function ShortListTip({ onOk }: { onOk: () => void }) {
       className="mb-3 flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-sm text-blue-800"
     >
       <Info className="size-4 flex-shrink-0" aria-hidden="true" />
-      <span className="min-w-0 flex-1">{t('shortListTip')}</span>
+      <span className="min-w-0 flex-1">{t(boars ? 'shortListTipBoar' : 'shortListTip')}</span>
       <button
         type="button"
         data-testid="short-list-tip-ok"
@@ -44,10 +44,13 @@ export function ShortListTip({ onOk }: { onOk: () => void }) {
   )
 }
 
-/** "5 sows" above the rows. */
-export function ShortListCount({ n }: { n: number }) {
+/** "5 sows" (or "5 boars") above the rows. */
+export function ShortListCount({ n, boars = false }: { n: number; boars?: boolean }) {
   const { t } = useLanguage()
-  return <p className="mb-2 text-xs text-neutral-500">{t(n === 1 ? 'shortListCountOne' : 'shortListCount', { n })}</p>
+  const key = boars
+    ? n === 1 ? 'shortListCountBoarOne' : 'shortListCountBoars'
+    : n === 1 ? 'shortListCountOne' : 'shortListCount'
+  return <p className="mb-2 text-xs text-neutral-500">{t(key, { n })}</p>
 }
 
 /** Her real card, opened from its row — untouched, with "▴ Hide" above it. */

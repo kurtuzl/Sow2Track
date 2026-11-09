@@ -130,12 +130,15 @@ export function PenFilter({
   value,
   onChange,
   testId = 'pen-filter',
+  showWithoutPens = false,
 }: {
   /** Every pen of the items on the page (with '' / null for "no pen"). */
   pens: (string | null | undefined)[]
   value: string
   onChange: (value: string) => void
   testId?: string
+  /** Show it even when none of these items has a pen (the farm uses pens). */
+  showWithoutPens?: boolean
 }) {
   const { t } = useLanguage()
   const [open, setOpen] = useState(false)
@@ -155,7 +158,7 @@ export function PenFilter({
     }
   }, [open])
   const pens = farmPens(allPens)
-  if (pens.length === 0) return null
+  if (pens.length === 0 && !showWithoutPens) return null
   // How many are in each pen (and with none).
   const countOf = (filter: string) => allPens.filter((p) => inPen(p, filter)).length
   const noneCount = countOf(NO_PEN)

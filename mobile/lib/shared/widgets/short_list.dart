@@ -16,7 +16,7 @@ const _tipKey = 'sow2track.shortListTip';
 class ShortListModel extends ChangeNotifier {
   ShortListModel(this.page);
 
-  /// 'sows' / 'farmSows' / 'gestation' / 'health'.
+  /// 'sows' / 'boars' / 'farmSows' / 'gestation' / 'health'.
   final String page;
 
   bool _on = false;
@@ -105,9 +105,10 @@ class ShortListSwitch extends StatelessWidget {
 
 /// Shown once, the first time Short list is on.
 class ShortListTip extends StatelessWidget {
-  const ShortListTip({super.key, required this.onOk});
+  const ShortListTip({super.key, required this.onOk, this.boars = false});
 
   final VoidCallback onOk;
+  final bool boars;
 
   @override
   Widget build(BuildContext context) {
@@ -126,7 +127,7 @@ class ShortListTip extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              context.t('shortListTip'),
+              context.t(boars ? 'shortListTipBoar' : 'shortListTip'),
               style: const TextStyle(fontSize: 13, color: AppColors.blue800),
             ),
           ),
@@ -157,10 +158,13 @@ class ShortListTip extends StatelessWidget {
 
 /// The tip (once) and "5 sows" above the rows.
 class ShortListTop extends StatelessWidget {
-  const ShortListTop({super.key, required this.model, required this.count});
+  const ShortListTop({super.key, required this.model, required this.count, this.boars = false});
 
   final ShortListModel model;
   final int count;
+
+  /// "5 boars" instead of "5 sows".
+  final bool boars;
 
   @override
   Widget build(BuildContext context) {
@@ -168,13 +172,13 @@ class ShortListTop extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (model.showTip) ShortListTip(onOk: model.dismissTip),
+        if (model.showTip) ShortListTip(onOk: model.dismissTip, boars: boars),
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Text(
             count == 1
-                ? context.t('shortListCountOne')
-                : context.t('shortListCount', {'n': count}),
+                ? context.t(boars ? 'shortListCountBoarOne' : 'shortListCountOne')
+                : context.t(boars ? 'shortListCountBoars' : 'shortListCount', {'n': count}),
             key: const Key('shortListCount'),
             style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
           ),

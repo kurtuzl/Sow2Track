@@ -21,6 +21,7 @@ import { archiveLine } from '../../lib/archiveReason'
 import { GroupByPenSwitch, PenFilter, PenGroupHeading } from '../../components/pens/PenControls'
 import { OpenCard, ShortListCount, ShortListSwitch, ShortListTip } from '../../components/shortList/ShortList'
 import { SowShortRow } from '../../components/sows/SowShortRow'
+import { BoarShortRow } from '../../components/boars/BoarShortRow'
 import { useShortList } from '../../hooks/useShortList'
 import { farmPens, groupByPen, groupByPenOn, inPen, savePenFilter, savedPenFilter, setGroupByPenOn } from '../../lib/pens'
 import { sowCard, useFlash } from '../../hooks/useFlash'
@@ -180,7 +181,12 @@ export function SowManagementPage() {
   const [boarPenFilter, setBoarPenFilter] = useState(() => savedPenFilter('boars'))
   const [grouped, setGrouped] = useState(groupByPenOn)
   const shortList = useShortList('sows')
-  const tabPens = activeTab === 'sows' ? sowPens : boarPens
+  const boarShortList = useShortList('boars')
+  const tabShortList = activeTab === 'sows' ? shortList : boarShortList
+  // Boars show Pen / Group by pen whenever the farm records pens, even
+  // before any boar has one.
+  const farmHasPens = sowPens.length > 0 || boarPens.length > 0
+  const showPenControls = activeTab === 'sows' ? sowPens.length > 0 : farmHasPens
 
   const lastCheck = useMemo(() => latestCheckBySow(assessments), [assessments])
   // The search also finds her by a sign of her last check ("appetite").
@@ -337,12 +343,12 @@ export function SowManagementPage() {
         </div>
         {activeTab === 'sows' && <HealthIssuesChip on={issuesOnly} count={issueCount} onChange={setIssuesOnly} />}
         </div>
-        {(tabPens.length > 0 || activeTab === 'sows') && (
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            {tabPens.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+            {showPenControls && (
             <>
             <PenFilter
               pens={activeTab === 'sows' ? activeSows.map((s) => s.pen) : activeBoars.map((b) => b.pen)}
+              showWithoutPens={activeTab === 'boars'}
               value={activeTab === 'sows' ? sowPenFilter : boarPenFilter}
               onChange={(v) => {
                 if (activeTab === 'sows') setSowPenFilter(v)
@@ -359,10 +365,9 @@ export function SowManagementPage() {
             />
             </>
             )}
-            {/* Short list: one row per sow, tap one for her card. */}
-            {activeTab === 'sows' && <ShortListSwitch on={shortList.on} onChange={shortList.setOn} />}
-          </div>
-        )}
+            {/* Short list: one row per animal, tap one for the card. */}
+            <ShortListSwitch on={tabShortList.on} onChange={tabShortList.setOn} />
+        </div>
       </div>
 
       {/* Content */}
@@ -592,9 +597,33 @@ export function SowManagementPage() {
               </div>
             ) : (
               <>
-                {(grouped && boarPens.length > 0 ? groupByPen(filteredBoars, (b) => b.pen) : [{ pen: null, items: filteredBoars }]).map((g) => (
+                {boarShortList.on && filteredBoars.length > 0 && (
+                  <>
+                    {boarShortList.showTip && <ShortListTip boars onOk={boarShortList.dismissTip} />}
+                    <ShortListCount boars n={filteredBoars.length} />
+                  </>
+                )}
+                {(grouped && farmHasPens ? groupByPen(filteredBoars, (b) => b.pen) : [{ pen: null, items: filteredBoars }]).map((g) => (
                   <section key={g.pen ?? 'all'} className="space-y-2">
                     {g.pen !== null && <PenGroupHeading pen={g.pen} count={g.items.length} />}
+                    {boarShortList.on ? (
+                      // Short list: one row each; his open card is the same card as below.
+                      <div className="anim-list grid grid-cols-1 gap-2">
+                        {g.items.map((boar) =>
+                          boarShortList.openId === boar.id ? (
+                            <OpenCard key={boar.id} id={boar.id} onHide={boarShortList.close}>
+                              <div data-boar-id={boar.id} className="rounded-2xl">
+                                <BoarCard boar={boar} breedings={breedings} />
+                              </div>
+                            </OpenCard>
+                          ) : (
+                            <div key={boar.id} data-boar-id={boar.id} className="rounded-2xl">
+                              <BoarShortRow boar={boar} breedings={breedings} onOpen={() => boarShortList.toggle(boar.id)} />
+                            </div>
+                          ),
+                        )}
+                      </div>
+                    ) : (
                     <div className="anim-list grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
                       {g.items.map((boar) => (
                         <div key={boar.id} data-boar-id={boar.id} className="rounded-2xl">
@@ -602,6 +631,7 @@ export function SowManagementPage() {
                         </div>
                       ))}
                     </div>
+                    )}
                   </section>
                 ))}
                 {filteredBoars.length === 0 && (

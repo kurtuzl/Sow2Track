@@ -415,6 +415,27 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           ),
         ),
         FieldError(methodMissing ? context.t('pickHeatMethod') : null),
+        if (_scanning &&
+            opensOn == null &&
+            checkDayOf(widget.breedingDate, date) < ultrasoundFromDay)
+          Container(
+            key: const Key('heatScanEarlyNote'),
+            margin: const EdgeInsets.only(top: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.amber50,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.amber200),
+            ),
+            child: Text(
+              context.t('heatCheckUltrasoundFrom'),
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.amber800,
+              ),
+            ),
+          ),
         const SizedBox(height: 16),
         DateField(
           label: context.t('heatCheckDateLabel'),

@@ -208,6 +208,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('heatSheetEarly')), findsNothing);
     expect(tester.widget<ElevatedButton>(find.byKey(const Key('saveHeatCheck'))).onPressed, isNotNull);
+    // A scan before Day 25: a warning, and it can still be saved.
+    await tester.ensureVisible(find.byKey(const Key('heatMethod-ultrasound')));
+    await tester.tap(find.byKey(const Key('heatMethod-ultrasound')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('heatScanEarlyNote')), findsOneWidget);
+    expect(tester.widget<ElevatedButton>(find.byKey(const Key('saveHeatCheck'))).onPressed, isNotNull);
   });
 
   testWidgets('reminders off: the card says so', (tester) async {

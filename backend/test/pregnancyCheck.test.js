@@ -33,9 +33,14 @@ test("validateCheck: only while waiting; heat checks from Day 18, ultrasound fro
     validateCheck({ method: "back-pressure+boar", result: "no-heat", checkDate: "2026-10-22" }, PENDING, "2026-10-30"),
     null
   );
-  assert.match(
+  // A scan before Day 25 can be saved (the form warns); Day 18 is still the earliest.
+  assert.equal(
     validateCheck({ method: "ultrasound", result: "pregnant", checkDate: "2026-10-22" }, PENDING, "2026-10-30"),
-    /Day 25/
+    null
+  );
+  assert.match(
+    validateCheck({ method: "ultrasound", result: "pregnant", checkDate: "2026-10-10" }, PENDING, "2026-10-30"),
+    /Day 18/
   );
   assert.equal(
     validateCheck({ method: "ultrasound", result: "pregnant", checkDate: "2026-10-27" }, PENDING, "2026-10-30"),

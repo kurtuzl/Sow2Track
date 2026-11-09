@@ -197,9 +197,6 @@ String? checkInputError({
     return 'heatCheckDateInvalid';
   }
   final day = checkDayOf(breedingDate, checkDate);
-  if (method == 'ultrasound' && day < ultrasoundFromDay) {
-    return 'heatCheckUltrasoundFrom';
-  }
   if (day < firstWindowFrom) return 'heatCheckTooEarly';
   return null;
 }

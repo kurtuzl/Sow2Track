@@ -212,7 +212,7 @@ void main() {
   });
 
   test(
-    'input limits: from Day 18, ultrasound from Day 25, not in the future',
+    'input limits: from Day 18, a scan before Day 25 is allowed, not in the future',
     () {
       expect(
         checkInputError(
@@ -230,7 +230,7 @@ void main() {
           breedingDate: '2026-10-01',
           today: '2026-10-30',
         ),
-        'heatCheckUltrasoundFrom',
+        isNull,
       );
       expect(
         checkInputError(

@@ -46,13 +46,13 @@ describe('pregnancy check rules (same as the server)', () => {
     expect(s([{ checkDate: '2026-10-28', result: 'pregnant', createdAt: null }], '2026-10-29').suggestion).toBe('confirm')
   })
 
-  it('input limits: from Day 18, ultrasound from Day 25, not in the future', () => {
+  it('input limits: from Day 18, a scan before Day 25 is allowed, not in the future', () => {
     expect(checkInputError({ method: 'boar', result: 'no-heat', checkDate: '2026-10-10' }, '2026-10-01', '2026-10-20')).toBe(
       'heatCheckTooEarly',
     )
     expect(
       checkInputError({ method: 'ultrasound', result: 'pregnant', checkDate: '2026-10-22' }, '2026-10-01', '2026-10-30'),
-    ).toBe('heatCheckUltrasoundFrom')
+    ).toBeNull()
     expect(checkInputError({ method: 'boar', result: 'heat', checkDate: '2026-10-21' }, '2026-10-01', '2026-10-20')).toBe(
       'heatCheckDateInvalid',
     )
@@ -300,7 +300,7 @@ describe('Awaiting Check card — pregnancy check', () => {
     )
   })
 
-  it('ultrasound stays on its own, asks what the scan showed, and starts on Day 25', () => {
+  it('ultrasound stays on its own, asks what the scan showed, and warns before Day 25 but still saves', () => {
     renderCard(30)
     fireEvent.click(screen.getByTestId('record-heat-check'))
     fireEvent.click(screen.getByTestId('heat-method-boar'))
@@ -319,7 +319,8 @@ describe('Awaiting Check card — pregnancy check', () => {
     fireEvent.click(screen.getByTestId('record-heat-check'))
     fireEvent.click(screen.getByTestId('heat-method-ultrasound'))
     fireEvent.click(screen.getByTestId('heat-result-pregnant'))
-    expect(screen.getByTestId('heat-check-error').textContent).toBe(en.heatCheckUltrasoundFrom)
+    expect(screen.getByTestId('heat-scan-early-note').textContent).toBe(en.heatCheckUltrasoundFrom)
+    expect((screen.getByTestId('save-heat-check') as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('after "No heat" she can still be scanned; going back to heat locks the answer again', () => {

@@ -114,7 +114,6 @@ export function checkStatusOf(
 export function checkInputError(input: PregnancyCheckInput, breedingDate: string, today: string): TranslationKey | null {
   if (!input.checkDate || input.checkDate > today) return 'heatCheckDateInvalid'
   const day = dayOf(breedingDate, input.checkDate)
-  if (input.method === 'ultrasound' && day < ULTRASOUND_FROM_DAY) return 'heatCheckUltrasoundFrom'
   if (day < FIRST_WINDOW.from) return 'heatCheckTooEarly'
   return null
 }

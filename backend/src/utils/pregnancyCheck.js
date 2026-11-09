@@ -40,9 +40,6 @@ const validateCheck = (check, breeding, today) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(check.checkDate ?? ""))) return "checkDate must be YYYY-MM-DD.";
   if (check.checkDate > today) return "A check can't be in the future.";
   const day = dayOf(breeding.breedingDate, check.checkDate);
-  if (check.method === "ultrasound" && day < ULTRASOUND_FROM_DAY) {
-    return `Ultrasound is reliable from Day ${ULTRASOUND_FROM_DAY}.`;
-  }
   if (day < FIRST_WINDOW.from) return `Heat checks start on Day ${FIRST_WINDOW.from}.`;
   return null;
 };

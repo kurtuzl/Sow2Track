@@ -303,7 +303,42 @@ void main() {
   );
 
   testWidgets(
-    'no ultrasound; "What this means" shows while choosing',
+    'pressing and the boar save as one; ultrasound stays on its own',
+    (tester) async {
+      Future<void> tap(String key) async {
+        await tester.ensureVisible(find.byKey(Key(key)));
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+      }
+
+      final api = _FakeCheckApi(const []);
+      await tester.pumpWidget(
+        _app(
+          AwaitingConfirmationCard(breeding: _pending(_plusDays(-30))),
+          checks: PregnancyCheckController(api: api),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tap('recordHeatCheck');
+      await tap('heatMethod-boar');
+      await tap('heatResult-heat');
+      await tap('heatMethod-ultrasound');
+      expect(find.text(_en('scanResultLabel')), findsOneWidget);
+      expect(find.byKey(const Key('heatResult-heat')), findsNothing);
+      await tap('heatResult-pregnant');
+      expect(find.text(_en('heatMeaningScanPregnant')), findsOneWidget);
+      await tap('heatMethod-ultrasound');
+      expect(find.byKey(const Key('heatResult-pregnant')), findsNothing);
+      await tap('heatMethod-back-pressure');
+      await tap('heatMethod-boar');
+      await tap('heatResult-no-heat');
+      await tap('saveHeatCheck');
+      expect(api.recorded.single['method'], 'back-pressure+boar');
+    },
+  );
+
+  testWidgets(
+    '"What this means" shows while choosing',
     (tester) async {
       final checks = PregnancyCheckController(api: _FakeCheckApi(const []));
       await tester.pumpWidget(
@@ -316,7 +351,6 @@ void main() {
       await tester.ensureVisible(find.byKey(const Key('recordHeatCheck')));
       await tester.tap(find.byKey(const Key('recordHeatCheck')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('heatMethod-ultrasound')), findsNothing);
       await tester.tap(find.byKey(const Key('heatResult-no-heat')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('heatCheckMeaning')), findsOneWidget);

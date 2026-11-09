@@ -431,7 +431,7 @@ CREATE TABLE pregnancy_checks (
   sow_id           TEXT NOT NULL REFERENCES sows(id) ON DELETE CASCADE,
   attempt_date     DATE NOT NULL,
   check_date       DATE NOT NULL,
-  method           TEXT NOT NULL CHECK (method IN ('boar', 'back-pressure', 'ultrasound')),
+  method           TEXT NOT NULL CHECK (method IN ('boar', 'back-pressure', 'back-pressure+boar', 'ultrasound')),
   result           TEXT NOT NULL CHECK (result IN ('heat', 'no-heat', 'pregnant', 'not-pregnant')),
   notes            TEXT NOT NULL DEFAULT '',
   checked_by_uid   TEXT REFERENCES users(uid) ON DELETE SET NULL,

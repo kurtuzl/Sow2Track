@@ -200,7 +200,11 @@ class _SowNowCardState extends State<SowNowCard> {
     Breeding b,
     List<PregnancyCheck> thisAttempt,
   ) async {
-    final reason = await askNotPregnant(context, b, heatRecorded(thisAttempt));
+    final reason = await askNotPregnant(
+      context,
+      b,
+      thisAttempt.any((c) => c.result == 'heat'),
+    );
     if (reason == null || !mounted) return;
     final c = context.read<BreedingController>();
     await _run(
@@ -417,7 +421,7 @@ class _SowNowCardState extends State<SowNowCard> {
               ? context.t('nowRecordFrom', {'date': _short(block.date!)})
               : context.t('recordHeatCheck'),
           kind: NowButtonKind.ghost,
-          onPressed: _busy || block != null || checksC == null
+          onPressed: _busy || recordButtonOff(status) || checksC == null
               ? null
               : () => recordHeatCheckFor(
                   context,

@@ -345,7 +345,7 @@ class _CaretakerSowNowCardState extends State<CaretakerSowNowCard> {
               ? context.t('nowRecordFrom', {'date': _short(block.date!)})
               : context.t('recordHeatCheck'),
           kind: canDecide ? NowButtonKind.ghost : NowButtonKind.primary,
-          onPressed: _busy || block != null || checksC == null
+          onPressed: _busy || recordButtonOff(status) || checksC == null
               ? null
               : () => recordHeatCheckFor(context, breeding: b, checks: checksC),
         ),

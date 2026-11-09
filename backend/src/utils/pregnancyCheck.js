@@ -12,7 +12,7 @@ const FIRST_WINDOW = { from: 18, to: 24 };
 const SECOND_WINDOW = { from: 38, to: 45 };
 const ULTRASOUND_FROM_DAY = 25;
 
-const METHODS = ["boar", "back-pressure", "ultrasound"];
+const METHODS = ["boar", "back-pressure", "back-pressure+boar", "ultrasound"];
 const HEAT_RESULTS = ["heat", "no-heat"];
 const SCAN_RESULTS = ["pregnant", "not-pregnant"];
 

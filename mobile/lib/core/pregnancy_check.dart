@@ -35,7 +35,7 @@ class PregnancyCheck {
   /// Days since breeding on the check date.
   final int day;
 
-  /// 'boar' | 'back-pressure' | 'ultrasound'
+  /// 'boar' | 'back-pressure' | 'back-pressure+boar' | 'ultrasound'
   final String method;
 
   /// 'heat' | 'no-heat' | 'pregnant' | 'not-pregnant'
@@ -220,8 +220,35 @@ const Map<String, ({String key, String tone})> checkPhaseDisplay = {
 const Map<String, String> checkMethodKeys = {
   'boar': 'heatMethodBoar',
   'back-pressure': 'heatMethodBackPressure',
+  'back-pressure+boar': 'heatMethodBoth',
   'ultrasound': 'heatMethodUltrasound',
 };
+
+/// Tap a choice: pressing and the boar can go together; a scan has its own
+/// answers (Pregnant / Not pregnant), so it stays on its own. Same as Web.
+List<String> toggleMethodChoice(List<String> now, String choice) {
+  if (choice == 'ultrasound') return now.contains(choice) ? [] : [choice];
+  final rest = now.where((m) => m != 'ultrasound').toList();
+  return rest.contains(choice)
+      ? rest.where((m) => m != choice).toList()
+      : [...rest, choice];
+}
+
+/// The saved method for what's picked, or null when nothing is.
+String? methodOfChoices(List<String> choices) => choices.isEmpty
+    ? null
+    : choices.length > 1
+    ? 'back-pressure+boar'
+    : choices.first;
+
+/// Is the "Record heat check" button off? Before Day 18 it stays on so people
+/// can see inside the form (the form can't save yet); the other reasons, and
+/// a breeding date still in the future, keep it off. Same as Web.
+bool recordButtonOff(CheckStatus status) {
+  final block = recordBlockOf(status);
+  return block != null &&
+      (block.key != 'recordAvailableFrom' || status.day < 0);
+}
 
 const Map<String, String> checkResultKeys = {
   'heat': 'heatResultHeatShort',
@@ -447,8 +474,13 @@ CheckMeaning? meaningOf(String breedingDate, List<CheckLike> checks, String toda
   if (checksDisagree(checks)) return (tone: 'warn', key: 'heatMeaningDisagree', next: null);
   final status = checkStatusOf(breedingDate, checks, today);
   return switch (status.phase) {
-    'heat-seen' => (tone: 'bad', key: 'heatMeaningHeat', next: null),
-    'no-return' || 'scan-pregnant' => (tone: 'good', key: 'heatMeaningNoReturn', next: null),
+    'heat-seen' => (
+      tone: 'bad',
+      key: checks.any((c) => c.result == 'heat') ? 'heatMeaningHeat' : 'heatMeaningScanNot',
+      next: null,
+    ),
+    'scan-pregnant' => (tone: 'good', key: 'heatMeaningScanPregnant', next: null),
+    'no-return' => (tone: 'good', key: 'heatMeaningNoReturn', next: null),
     'waiting-second' || 'second-due' || 'second-missed' =>
       (tone: 'good', key: 'heatMeaningFirstNoHeat', next: status.windows.second),
     _ => null,

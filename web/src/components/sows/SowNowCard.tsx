@@ -17,6 +17,7 @@ import {
   heatRecorded,
   PHASE_DISPLAY,
   recordBlockOf,
+  recordButtonOff,
   reminderHourLabel,
   reminderLineOf,
   sawHeatOf,
@@ -422,7 +423,7 @@ export function SowNowCard({
             type="button"
             data-testid="now-record-heat"
             onClick={() => setRecording(true)}
-            disabled={busy || block !== null}
+            disabled={busy || recordButtonOff(status)}
             className="flex min-h-10 min-w-[180px] flex-1 items-center justify-center rounded-xl border border-neutral-300 bg-white px-4 text-sm font-semibold text-neutral-700 hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {block?.key === 'recordAvailableFrom' && block.date

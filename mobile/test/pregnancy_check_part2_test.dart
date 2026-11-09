@@ -17,6 +17,7 @@ import 'package:mobile/models/caretaker.dart';
 import 'package:mobile/models/notification.dart';
 import 'package:mobile/models/sow.dart';
 import 'package:mobile/models/task.dart';
+import 'package:mobile/pregnancy_check/heat_check_sheet.dart';
 import 'package:mobile/pregnancy_check/pregnancy_check_panel.dart';
 import 'package:mobile/services/user_api.dart';
 import 'package:mobile/sow/widgets/reproductive_history.dart';
@@ -177,15 +178,36 @@ void main() {
 
   // ── The card ───────────────────────────────────────────────────────────
 
-  testWidgets('Day 10: rows upcoming; Record shown but disabled with when it opens; next reminder', (tester) async {
+  testWidgets('Day 10: rows upcoming; Record can be opened; next reminder', (tester) async {
     await _pumpPanel(tester, 10);
     expect(find.byKey(const Key('heatRow-1-upcoming')), findsOneWidget);
     expect(find.byKey(const Key('heatRow-2-upcoming')), findsOneWidget);
-    expect(tester.widget<OutlinedButton>(find.byKey(const Key('recordHeatCheck'))).onPressed, isNull);
+    expect(tester.widget<OutlinedButton>(find.byKey(const Key('recordHeatCheck'))).onPressed, isNotNull);
     // Said once, in the line above the button ("… (Day 18)") — no repeat under it.
     expect(find.textContaining('(Day 18)'), findsOneWidget);
     expect(find.byKey(const Key('recordHeatCheckReason')), findsNothing);
     expect(find.textContaining(RegExp(r'^Reminder: .+, 6:00 AM$')), findsOneWidget);
+  });
+
+  testWidgets('before Day 18 the form opens to look at, says when, and cannot save', (tester) async {
+    await tester.pumpWidget(_wrap(HeatCheckSheet(breedingDate: _plusDays(-10))));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('heatSheetEarly')), findsOneWidget);
+    expect(find.textContaining('(Day 18)'), findsOneWidget);
+    for (final key in ['heatMethod-boar', 'heatResult-no-heat']) {
+      await tester.ensureVisible(find.byKey(Key(key)));
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+    }
+    expect(find.byKey(const Key('heatCheckError')), findsNothing);
+    expect(tester.widget<ElevatedButton>(find.byKey(const Key('saveHeatCheck'))).onPressed, isNull);
+  });
+
+  testWidgets('from Day 18 the form can save', (tester) async {
+    await tester.pumpWidget(_wrap(HeatCheckSheet(breedingDate: _plusDays(-20))));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('heatSheetEarly')), findsNothing);
+    expect(tester.widget<ElevatedButton>(find.byKey(const Key('saveHeatCheck'))).onPressed, isNotNull);
   });
 
   testWidgets('reminders off: the card says so', (tester) async {

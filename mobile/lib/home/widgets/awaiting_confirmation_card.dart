@@ -679,7 +679,9 @@ class _AwaitingConfirmationCardState extends State<AwaitingConfirmationCard> {
                                   ? null
                                   : () async {
                                       final reason = await _askNotPregnant(
-                                        heatRecorded(thisAttempt),
+                                        thisAttempt.any(
+                                          (c) => c.result == 'heat',
+                                        ),
                                       );
                                       if (reason == null || !context.mounted) {
                                         return;

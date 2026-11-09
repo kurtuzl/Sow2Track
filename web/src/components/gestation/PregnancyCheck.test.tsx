@@ -124,13 +124,26 @@ function renderCard(daysAgo: number, checks: PregnancyCheck[] = [], props: Parti
 }
 
 describe('Awaiting Check card — pregnancy check', () => {
-  it('Day 10: rows "Upcoming"; Record shown but disabled with when it opens; the next reminder', () => {
+  it('before Day 18 the form opens to look at, says when, and cannot save', () => {
+    const { onRecordCheck } = renderCard(10)
+    fireEvent.click(screen.getByTestId('record-heat-check'))
+    expect(screen.getByTestId('heat-sheet-early').textContent).toContain('(Day 18)')
+    fireEvent.click(screen.getByTestId('heat-method-boar'))
+    fireEvent.click(screen.getByTestId('heat-result-no-heat'))
+    expect(screen.queryByTestId('heat-check-error')).toBeNull()
+    const save = screen.getByTestId('save-heat-check') as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    fireEvent.click(save)
+    expect(onRecordCheck).not.toHaveBeenCalled()
+  })
+
+  it('Day 10: rows "Upcoming"; Record can be opened; the next reminder', () => {
     renderCard(10)
     expect(screen.getByTestId('pregnancy-check-status').dataset.phase).toBe('before-first')
     expect(screen.getByTestId('heat-row-1').dataset.kind).toBe('upcoming')
     expect(screen.getByTestId('heat-row-1').textContent).toContain(en.heatRowFirst)
     expect(screen.getByTestId('heat-row-2').textContent).toContain(en.heatRowUpcoming)
-    expect((screen.getByTestId('record-heat-check') as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByTestId('record-heat-check') as HTMLButtonElement).disabled).toBe(false)
     // The line above already says when ("Check her for heat from … (Day 18)") — no repeat.
     expect(screen.queryByTestId('record-heat-check-reason')).toBeNull()
     expect(screen.getByTestId('pregnancy-check-status').textContent).toMatch(/\(Day 18\)$/)
@@ -273,10 +286,57 @@ describe('Awaiting Check card — pregnancy check', () => {
     await waitFor(() => expect(screen.queryByTestId('heat-check-form')).toBeNull())
   })
 
-  it('no ultrasound; "What this means" shows while choosing', () => {
+  it('pressing and the boar can be picked together and save as one', async () => {
+    const { onRecordCheck } = renderCard(20)
+    fireEvent.click(screen.getByTestId('record-heat-check'))
+    fireEvent.click(screen.getByTestId('heat-method-back-pressure'))
+    fireEvent.click(screen.getByTestId('heat-method-boar'))
+    expect(screen.getByTestId('heat-method-back-pressure').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByTestId('heat-method-boar').getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByTestId('heat-result-no-heat'))
+    fireEvent.click(screen.getByTestId('save-heat-check'))
+    await waitFor(() =>
+      expect(onRecordCheck).toHaveBeenCalledWith({ method: 'back-pressure+boar', result: 'no-heat', checkDate: getTodayString(), notes: '' }),
+    )
+  })
+
+  it('ultrasound stays on its own, asks what the scan showed, and starts on Day 25', () => {
+    renderCard(30)
+    fireEvent.click(screen.getByTestId('record-heat-check'))
+    fireEvent.click(screen.getByTestId('heat-method-boar'))
+    fireEvent.click(screen.getByTestId('heat-result-heat'))
+    fireEvent.click(screen.getByTestId('heat-method-ultrasound'))
+    expect(screen.getByTestId('heat-method-boar').getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByText(en.scanResultLabel)).toBeTruthy()
+    expect(screen.queryByTestId('heat-result-heat')).toBeNull()
+    expect(screen.queryByTestId('heat-check-meaning')).toBeNull()
+    fireEvent.click(screen.getByTestId('heat-result-pregnant'))
+    expect(screen.getByTestId('heat-check-meaning').textContent).toContain(en.heatMeaningScanPregnant)
+    fireEvent.click(screen.getByTestId('heat-result-not-pregnant'))
+    expect(screen.getByTestId('heat-check-meaning').textContent).toContain(en.heatMeaningScanNot)
+    cleanup()
+    renderCard(20)
+    fireEvent.click(screen.getByTestId('record-heat-check'))
+    fireEvent.click(screen.getByTestId('heat-method-ultrasound'))
+    fireEvent.click(screen.getByTestId('heat-result-pregnant'))
+    expect(screen.getByTestId('heat-check-error').textContent).toBe(en.heatCheckUltrasoundFrom)
+  })
+
+  it('after "No heat" she can still be scanned; going back to heat locks the answer again', () => {
+    renderCard(30, [check('', 20, 'no-heat')])
+    fireEvent.click(screen.getByRole('button', { name: en.sawHeatButton }))
+    expect(screen.getByTestId('heat-sheet-saw-note')).toBeTruthy()
+    fireEvent.click(screen.getByTestId('heat-method-ultrasound'))
+    expect(screen.queryByTestId('heat-sheet-saw-note')).toBeNull()
+    expect(screen.getByTestId('heat-result-pregnant')).toBeTruthy()
+    fireEvent.click(screen.getByTestId('heat-method-ultrasound'))
+    expect(screen.getByTestId('heat-sheet-saw-note')).toBeTruthy()
+    expect(screen.getByTestId('heat-result-heat').getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('"What this means" shows while choosing', () => {
     renderCard(22)
     fireEvent.click(screen.getByTestId('record-heat-check'))
-    expect(screen.queryByTestId('heat-method-ultrasound')).toBeNull()
     fireEvent.click(screen.getByTestId('heat-result-no-heat'))
     expect(screen.getByTestId('heat-check-meaning').dataset.tone).toBe('good')
     expect(screen.getByTestId('heat-check-meaning').textContent).toContain('likely pregnant')

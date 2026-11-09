@@ -5,7 +5,7 @@ import { formatReadableDate, getTodayString } from '../../lib/dates'
 import { useLanguage } from '../../hooks/useLanguage'
 import type { Breeding } from '../../lib/types'
 import type { NotPregnantReason } from '../../lib/api/breedings'
-import { attemptChecks, checkStatusOf, checksDisagree, heatRecorded, type PregnancyCheck } from '../../lib/pregnancyCheck'
+import { attemptChecks, checkStatusOf, checksDisagree, type PregnancyCheck } from '../../lib/pregnancyCheck'
 
 // The Owner's pregnancy decision, asked first — the same on Breeding &
 // Farrowing and on her Sow page, so the rules live in one place.
@@ -91,7 +91,7 @@ export function NotPregnantDialog({
 }) {
   const { t } = useLanguage()
   const [reason, setReason] = useState<NotPregnantReason>(() =>
-    heatRecorded(attemptChecks(checks, breeding.id, breeding.breedingDate)) ? 'heat-seen' : 'other',
+    attemptChecks(checks, breeding.id, breeding.breedingDate).some((c) => c.result === 'heat') ? 'heat-seen' : 'other',
   )
   return (
     <ConfirmDialog

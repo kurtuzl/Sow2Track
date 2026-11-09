@@ -14,6 +14,7 @@ import {
   METHOD_KEYS,
   PHASE_DISPLAY,
   recordBlockOf,
+  recordButtonOff,
   reminderHourLabel,
   reminderLineOf,
   RESULT_KEYS,
@@ -298,7 +299,7 @@ export function PregnancyCheckPanel({
         <button
           type="button"
           onClick={() => setOpen(true)}
-          disabled={block !== null}
+          disabled={recordButtonOff(status)}
           data-testid="record-heat-check"
           className={`flex flex-1 items-center justify-center gap-2 rounded-xl border py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:border-neutral-200 disabled:bg-white disabled:text-neutral-400 ${
             mine.length === 0 && block === null

@@ -1,4 +1,4 @@
-import { ClipboardCheck } from 'lucide-react'
+import { Check, ClipboardCheck } from 'lucide-react'
 import { useState } from 'react'
 import { Modal, ModalFooter } from '../ui/Modal'
 import { DateField } from '../ui/DateField'
@@ -15,9 +15,12 @@ import {
   duplicateText,
   FIRST_WINDOW,
   meaningOf,
+  METHOD_KEYS,
+  methodOfChoices,
   sawHeatOf,
-  type CheckMethod,
+  toggleMethodChoice,
   type CheckResult,
+  type MethodChoice,
   type PregnancyCheck,
   type PregnancyCheckInput,
 } from '../../lib/pregnancyCheck'
@@ -39,16 +42,17 @@ interface HeatCheckModalProps {
   checks?: PregnancyCheck[]
 }
 
-// Small farms check by watching her: a boar near her, or pressing on her
-// back. (Ultrasound isn't offered; old scan records still show.)
-const METHODS: [CheckMethod, 'heatMethodBoar' | 'heatMethodBackPressure'][] = [
-  ['back-pressure', 'heatMethodBackPressure'],
-  ['boar', 'heatMethodBoar'],
-]
+// Pressing on her back and the boar can be picked together; a scan is on its own.
+const METHODS: MethodChoice[] = ['back-pressure', 'boar', 'ultrasound']
 
 const RESULTS: [CheckResult, 'heatResultHeat' | 'heatResultNoHeat'][] = [
   ['no-heat', 'heatResultNoHeat'],
   ['heat', 'heatResultHeat'],
+]
+
+const SCAN_RESULTS: [CheckResult, 'scanResultPregnant' | 'scanResultNotPregnant'][] = [
+  ['pregnant', 'scanResultPregnant'],
+  ['not-pregnant', 'scanResultNotPregnant'],
 ]
 
 /** "Record heat check": which check it is, how she was checked, whether she
@@ -67,7 +71,9 @@ export function HeatCheckModal({
   const today = getTodayString()
   // This heat check already has "No heat": only heat can still be recorded.
   const saw = sawHeatOf(breedingDate, checks, today)
-  const [method, setMethod] = useState<CheckMethod | null>(null)
+  const [methods, setMethods] = useState<MethodChoice[]>([])
+  const method = methodOfChoices(methods)
+  const scanning = method === 'ultrasound'
   const [result, setResult] = useState<CheckResult | null>(saw ? 'heat' : null)
   const [checkDate, setCheckDate] = useState(today)
   const [notes, setNotes] = useState('')
@@ -80,14 +86,16 @@ export function HeatCheckModal({
   const round = checkRoundOf(breedingDate, checkDate || today)
   // What this check would mean, counted with her earlier ones.
   const preview =
-    result && !error ? meaningOf(breedingDate, [...checks, { checkDate, result, createdAt: '~' }], today) : null
+    result && !error && dayOf(breedingDate, today) >= FIRST_WINDOW.from ? meaningOf(breedingDate, [...checks, { checkDate, result, createdAt: '~' }], today) : null
   const short = (d: string) => formatReadableDate(d, language).replace(/,? \d{4}$/, '')
+  // Before Day 18 the form opens so people can see inside; it can't save yet.
+  const opensOn = dayOf(breedingDate, today) < FIRST_WINDOW.from ? addDays(breedingDate, FIRST_WINDOW.from) : null
 
   // What needs fixing — red on its field once Save is pressed (a date
   // outside her check days says so right away).
   const check = useFormCheck()
   const problems = {
-    result: !result && t('pickHeatResult'),
+    result: !result && t(scanning ? 'pickScanResult' : 'pickHeatResult'),
     method: !method && t('pickHeatMethod'),
     date: !checkDate && t('pickDate'),
   }
@@ -95,7 +103,13 @@ export function HeatCheckModal({
     if (!check.passes(Object.values(problems)) || !input || duplicate) return
     onSave(input)
   }
-  const choice = (selected: boolean, label: string, onClick: () => void, testId: string, invalid = false) => (
+  // A scan has its own answers, so switching to or from it clears the answer.
+  function pickMethod(m: MethodChoice) {
+    const next = toggleMethodChoice(methods, m)
+    if (next.includes('ultrasound') !== scanning) setResult(!scanning || !saw ? null : 'heat')
+    setMethods(next)
+  }
+  const choice = (selected: boolean, label: string, onClick: () => void, testId: string, invalid = false, many = false) => (
     <button
       key={testId}
       type="button"
@@ -111,11 +125,11 @@ export function HeatCheckModal({
       }`}
     >
       <span
-        className={`flex size-4 flex-shrink-0 items-center justify-center rounded-full border-2 ${
+        className={`flex size-4 flex-shrink-0 items-center justify-center border-2 ${many ? 'rounded' : 'rounded-full'} ${
           selected ? 'border-emerald-600 bg-emerald-600' : 'border-neutral-300'
         }`}
       >
-        {selected && <span className="size-1.5 rounded-full bg-white" />}
+        {selected && (many ? <Check className="size-3 text-white" strokeWidth={3} /> : <span className="size-1.5 rounded-full bg-white" />)}
       </span>
       {label}
     </button>
@@ -129,7 +143,12 @@ export function HeatCheckModal({
       description={`${sowNumber} · ${t(round === 1 ? 'heatRowFirst' : 'heatRowSecond')} · ${t('heatCheckDayLine', { day })}`}
     >
       <div className="space-y-5 p-6" data-testid="heat-check-form">
-        {saw && (
+        {opensOn && (
+          <p data-testid="heat-sheet-early" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+            {t('heatTaskBannerFrom', { date: short(opensOn) })}
+          </p>
+        )}
+        {saw && !scanning && (
           <p data-testid="heat-sheet-saw-note" className="rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
             {t('sawHeatSheetNote', {
               round: t(saw.round === 2 ? 'heatRowSecond' : 'heatRowFirst'),
@@ -148,22 +167,25 @@ export function HeatCheckModal({
           </p>
         )}
         <div data-invalid={check.show(problems.result) ? true : undefined}>
-          <p className={`text-sm font-semibold text-neutral-800 ${REQUIRED_MARK}`}>{t('heatCheckSignsLabel')}</p>
-          <p className="mb-2 mt-0.5 text-xs text-neutral-500">{t('heatSignsHint')}</p>
+          <p className={`text-sm font-semibold text-neutral-800 ${REQUIRED_MARK} ${scanning ? 'mb-2' : ''}`}>
+            {t(scanning ? 'scanResultLabel' : 'heatCheckSignsLabel')}
+          </p>
+          {!scanning && <p className="mb-2 mt-0.5 text-xs text-neutral-500">{t('heatSignsHint')}</p>}
           <div className="flex flex-wrap gap-2">
-            {RESULTS.filter(([r]) => !saw || r === 'heat').map(([r, key]) =>
+            {(scanning ? SCAN_RESULTS : RESULTS.filter(([r]) => !saw || r === 'heat')).map(([r, key]) =>
               choice(result === r, t(key), () => setResult(r), `heat-result-${r}`, Boolean(check.show(problems.result))),
             )}
           </div>
           <FieldError error={check.show(problems.result)} />
-          {saw && <p className="mt-1.5 text-xs text-neutral-500">{t('sawHeatNoHeatHidden')}</p>}
+          {saw && !scanning && <p className="mt-1.5 text-xs text-neutral-500">{t('sawHeatNoHeatHidden')}</p>}
         </div>
 
         <div data-invalid={check.show(problems.method) ? true : undefined}>
-          <p className={`mb-2 text-sm font-semibold text-neutral-800 ${REQUIRED_MARK}`}>{t('heatCheckHowLabel')}</p>
+          <p className={`text-sm font-semibold text-neutral-800 ${REQUIRED_MARK}`}>{t('heatCheckHowLabel')}</p>
+          <p className="mb-2 mt-0.5 text-xs text-neutral-500">{t('heatMethodPickHint')}</p>
           <div className="flex flex-wrap gap-2">
-            {METHODS.map(([m, key]) =>
-              choice(method === m, t(key), () => setMethod(m), `heat-method-${m}`, Boolean(check.show(problems.method))),
+            {METHODS.map((m) =>
+              choice(methods.includes(m), t(METHOD_KEYS[m]), () => pickMethod(m), `heat-method-${m}`, Boolean(check.show(problems.method)), true),
             )}
           </div>
           <FieldError error={check.show(problems.method)} />
@@ -196,7 +218,7 @@ export function HeatCheckModal({
           </p>
         )}
 
-        {error && (
+        {error && error !== 'heatCheckTooEarly' && (
           <p data-testid="heat-check-error" className="text-sm text-red-600">
             {t(error)}
           </p>
@@ -207,7 +229,7 @@ export function HeatCheckModal({
             <Button
               type="button"
               className="flex-1"
-              disabled={Boolean(error) || Boolean(duplicate) || saving}
+              disabled={Boolean(opensOn) || Boolean(error) || Boolean(duplicate) || saving}
               loading={saving}
               onClick={save}
               data-testid="save-heat-check"

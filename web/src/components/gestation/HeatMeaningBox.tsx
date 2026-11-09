@@ -26,7 +26,7 @@ export function HeatMeaningBox({
       ? XCircle
       : meaning.tone === 'warn'
         ? AlertTriangle
-        : meaning.key === 'heatMeaningNoReturn'
+        : meaning.key === 'heatMeaningNoReturn' || meaning.key === 'heatMeaningScanPregnant'
           ? CheckCircle2
           : ThumbsUp
   return (

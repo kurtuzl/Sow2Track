@@ -26,6 +26,14 @@ test("validateCheck: only while waiting; heat checks from Day 18, ultrasound fro
   assert.match(validateCheck({ ...ok, checkDate: "2026-10-21" }, PENDING, "2026-10-20"), /future/);
   assert.match(validateCheck({ ...ok, result: "pregnant" }, PENDING, "2026-10-20"), /heat, no-heat/);
   assert.match(
+    validateCheck({ method: "back-pressure+boar", result: "pregnant", checkDate: "2026-10-22" }, PENDING, "2026-10-30"),
+    /result must be one of/
+  );
+  assert.equal(
+    validateCheck({ method: "back-pressure+boar", result: "no-heat", checkDate: "2026-10-22" }, PENDING, "2026-10-30"),
+    null
+  );
+  assert.match(
     validateCheck({ method: "ultrasound", result: "pregnant", checkDate: "2026-10-22" }, PENDING, "2026-10-30"),
     /Day 25/
   );

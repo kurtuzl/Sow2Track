@@ -9,7 +9,9 @@
 import type { TranslationKey } from './i18n/translations'
 import { formatReadableDate, getTodayString } from './dates'
 
-export type CheckMethod = 'boar' | 'back-pressure' | 'ultrasound'
+export type CheckMethod = 'boar' | 'back-pressure' | 'back-pressure+boar' | 'ultrasound'
+/** One choice on the form; pressing and the boar can be picked together. */
+export type MethodChoice = Exclude<CheckMethod, 'back-pressure+boar'>
 export type CheckResult = 'heat' | 'no-heat' | 'pregnant' | 'not-pregnant'
 
 export interface PregnancyCheck {
@@ -231,8 +233,21 @@ export const PHASE_DISPLAY: Record<CheckPhase, { key: TranslationKey; tone: 'neu
 export const METHOD_KEYS: Record<CheckMethod, TranslationKey> = {
   boar: 'heatMethodBoar',
   'back-pressure': 'heatMethodBackPressure',
+  'back-pressure+boar': 'heatMethodBoth',
   ultrasound: 'heatMethodUltrasound',
 }
+
+/** Tap a choice: pressing and the boar can go together; a scan has its own
+ *  answers (Pregnant / Not pregnant), so it stays on its own. */
+export function toggleMethodChoice(now: MethodChoice[], choice: MethodChoice): MethodChoice[] {
+  if (choice === 'ultrasound') return now.includes(choice) ? [] : [choice]
+  const rest = now.filter((m) => m !== 'ultrasound')
+  return rest.includes(choice) ? rest.filter((m) => m !== choice) : [...rest, choice]
+}
+
+/** The saved method for what's picked, or null when nothing is. */
+export const methodOfChoices = (choices: MethodChoice[]): CheckMethod | null =>
+  choices.length === 0 ? null : choices.length > 1 ? 'back-pressure+boar' : choices[0]
 
 export const RESULT_KEYS: Record<CheckResult, TranslationKey> = {
   heat: 'heatResultHeatShort',
@@ -289,6 +304,14 @@ export function recordBlockOf(status: CheckStatus): { key: TranslationKey; date?
   if (status.phase === 'no-return' && status.day <= SECOND_WINDOW.to) return null
   if (status.phase === 'no-return' || status.phase === 'scan-pregnant') return { key: 'recordChecksDone' }
   return null
+}
+
+/** Is the "Record heat check" button off? Before Day 18 it stays on so people
+ *  can see inside the form (the form can't save yet); the other reasons, and a
+ *  breeding date still in the future, keep it off. */
+export function recordButtonOff(status: CheckStatus): boolean {
+  const block = recordBlockOf(status)
+  return block !== null && (block.key !== 'recordAvailableFrom' || status.day < 0)
 }
 
 /** The next heat check reminder's date (the server sends them on Day 18 /
@@ -399,9 +422,10 @@ export function meaningOf(
   const status = checkStatusOf(breedingDate, checks, today)
   switch (status.phase) {
     case 'heat-seen':
-      return { tone: 'bad', key: 'heatMeaningHeat' }
-    case 'no-return':
+      return { tone: 'bad', key: checks.some((c) => c.result === 'heat') ? 'heatMeaningHeat' : 'heatMeaningScanNot' }
     case 'scan-pregnant':
+      return { tone: 'good', key: 'heatMeaningScanPregnant' }
+    case 'no-return':
       return { tone: 'good', key: 'heatMeaningNoReturn' }
     case 'waiting-second':
     case 'second-due':

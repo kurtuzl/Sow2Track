@@ -96,7 +96,9 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
     widget.checks,
     todayString(),
   );
-  String? _method;
+  List<String> _methods = const [];
+  String? get _method => methodOfChoices(_methods);
+  bool get _scanning => _method == 'ultrasound';
   late String? _result = _saw != null ? 'heat' : null;
   late String _date = todayString();
   final _notes = TextEditingController();
@@ -110,12 +112,22 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
     super.dispose();
   }
 
+  /// A scan has its own answers, so switching to or from it clears the answer.
+  void _pickMethod(String m) => setState(() {
+    final next = toggleMethodChoice(_methods, m);
+    if (next.contains('ultrasound') != _scanning) {
+      _result = _scanning && _saw != null ? 'heat' : null;
+    }
+    _methods = next;
+  });
+
   Widget _choice(
     String key,
     String label,
     bool selected,
     VoidCallback onTap, {
     bool invalid = false,
+    bool many = false,
   }) => InkWell(
     key: Key(key),
     onTap: onTap,
@@ -137,11 +149,32 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          LucideIcon(
-            selected ? Lucide.circleDot : Lucide.circle,
-            size: 16,
-            color: selected ? AppColors.emerald600 : AppColors.neutral300,
-          ),
+          if (many)
+            Container(
+              width: 16,
+              height: 16,
+              decoration: BoxDecoration(
+                color: selected ? AppColors.emerald600 : AppColors.white,
+                borderRadius: BorderRadius.circular(4),
+                border: Border.all(
+                  color: selected ? AppColors.emerald600 : AppColors.neutral300,
+                  width: 2,
+                ),
+              ),
+              child: selected
+                  ? const LucideIcon(
+                      Lucide.check,
+                      size: 12,
+                      color: AppColors.white,
+                    )
+                  : null,
+            )
+          else
+            LucideIcon(
+              selected ? Lucide.circleDot : Lucide.circle,
+              size: 16,
+              color: selected ? AppColors.emerald600 : AppColors.neutral300,
+            ),
           const SizedBox(width: 8),
           Flexible(
             child: Text(
@@ -173,6 +206,10 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
   @override
   Widget build(BuildContext context) {
     final today = todayString();
+    // Before Day 18 the sheet opens so people can see inside; it can't save yet.
+    final opensOn = checkDayOf(widget.breedingDate, today) < firstWindowFrom
+        ? addCheckDays(widget.breedingDate, firstWindowFrom)
+        : null;
     final error = _method == null || _result == null
         ? null
         : checkInputError(
@@ -192,14 +229,16 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           );
     final resultMissing = _tried && _result == null;
     final methodMissing = _tried && _method == null;
-    const results = [
-      ('no-heat', 'heatResultNoHeat'),
-      ('heat', 'heatResultHeat'),
-    ];
+    final results = _scanning
+        ? const [
+            ('pregnant', 'scanResultPregnant'),
+            ('not-pregnant', 'scanResultNotPregnant'),
+          ]
+        : const [('no-heat', 'heatResultNoHeat'), ('heat', 'heatResultHeat')];
     final date = _date.isEmpty ? today : _date;
     final round = checkRoundOf(widget.breedingDate, date);
     // What this check would mean, counted with her earlier ones.
-    final preview = _result == null || (error != null)
+    final preview = _result == null || error != null || opensOn != null
         ? null
         : meaningOf(widget.breedingDate, [
             for (final c in widget.checks)
@@ -218,6 +257,26 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (opensOn != null) ...[
+          Container(
+            key: const Key('heatSheetEarly'),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: AppColors.amber50,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.amber200),
+            ),
+            child: Text(
+              context.t('heatTaskBannerFrom', {'date': short(opensOn)}),
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.amber800,
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         if (widget.taskLine != null) ...[
           Container(
             key: const Key('heatSheetTaskLine'),
@@ -249,7 +308,7 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           ),
           const SizedBox(height: 10),
         ],
-        if (_saw != null) ...[
+        if (_saw != null && !_scanning) ...[
           Container(
             key: const Key('heatSheetSawNote'),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -285,14 +344,17 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
           ),
         ),
         const SizedBox(height: 12),
-        _label(context.t('heatCheckSignsLabel')),
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: Text(
-            context.t('heatSignsHint'),
-            style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
-          ),
+        _label(
+          context.t(_scanning ? 'scanResultLabel' : 'heatCheckSignsLabel'),
         ),
+        if (!_scanning)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              context.t('heatSignsHint'),
+              style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+            ),
+          ),
         ProblemSpot(
           on: resultMissing,
           child: Wrap(
@@ -300,7 +362,7 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
             runSpacing: 8,
             children: [
               for (final (value, key) in results)
-                if (_saw == null || value == 'heat')
+                if (_scanning || _saw == null || value == 'heat')
                   _choice(
                     'heatResult-$value',
                     context.t(key),
@@ -311,8 +373,12 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
             ],
           ),
         ),
-        FieldError(resultMissing ? context.t('pickHeatResult') : null),
-        if (_saw != null)
+        FieldError(
+          resultMissing
+              ? context.t(_scanning ? 'pickScanResult' : 'pickHeatResult')
+              : null,
+        ),
+        if (_saw != null && !_scanning)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
@@ -321,21 +387,29 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
             ),
           ),
         const SizedBox(height: 16),
-        // Small farms check by watching her (no ultrasound; old scan records still show).
+        // Pressing and the boar can be picked together; a scan is on its own.
         _label(context.t('heatCheckHowLabel')),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(
+            context.t('heatMethodPickHint'),
+            style: const TextStyle(fontSize: 12, color: AppColors.neutral500),
+          ),
+        ),
         ProblemSpot(
           on: methodMissing,
           child: Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final m in const ['back-pressure', 'boar'])
+              for (final m in const ['back-pressure', 'boar', 'ultrasound'])
                 _choice(
                   'heatMethod-$m',
                   context.t(checkMethodKeys[m]!),
-                  _method == m,
-                  () => setState(() => _method = m),
+                  _methods.contains(m),
+                  () => _pickMethod(m),
                   invalid: methodMissing,
+                  many: true,
                 ),
             ],
           ),
@@ -398,7 +472,7 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
               style: const TextStyle(fontSize: 12, color: AppColors.red700),
             ),
           ),
-        if (error != null)
+        if (error != null && error != 'heatCheckTooEarly')
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
@@ -414,7 +488,7 @@ class _HeatCheckSheetState extends State<HeatCheckSheet> {
             minimumSize: const Size.fromHeight(48),
           ),
           // A date outside her check days already says why (red, above).
-          onPressed: error != null || duplicate != null
+          onPressed: opensOn != null || error != null || duplicate != null
               ? null
               : () {
                   if (_method == null || _result == null) {

@@ -533,9 +533,9 @@ class PregnancyCheckPanel extends StatelessWidget {
                     key: const Key('recordHeatCheck'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.emerald700,
-                      side: BorderSide(color: block == null ? AppColors.emerald200 : AppColors.neutral200),
+                      side: BorderSide(color: recordButtonOff(status) ? AppColors.neutral200 : AppColors.emerald200),
                     ),
-                    onPressed: block == null && !busy ? () => _openSheet(context) : null,
+                    onPressed: !recordButtonOff(status) && !busy ? () => _openSheet(context) : null,
                     icon: const LucideIcon(Lucide.clipboardCheck, size: 16),
                     label: Text(context.t('recordHeatCheck')),
                   ),

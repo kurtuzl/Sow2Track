@@ -239,3 +239,16 @@
   .anim-flash { animation: none }
   :where(button:not(:disabled)):active { transform: none }
 }
+
+/* Login page: "Try the demo" pulses like the demo's lit buttons (mockup's glow). */
+@keyframes demo-glow {
+  0%, 100% { box-shadow: 0 0 0 3px #fff, 0 0 0 6px rgba(16, 185, 129, 1); transform: scale(1); }
+  50% { box-shadow: 0 0 0 3px #fff, 0 0 0 13px rgba(16, 185, 129, 0.18); transform: scale(1.045); }
+}
+.demo-glow { animation: demo-glow 2.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  @keyframes demo-glow {
+    0%, 100% { box-shadow: 0 0 0 3px #fff, 0 0 0 6px rgba(16, 185, 129, 1); }
+    50% { box-shadow: 0 0 0 3px #fff, 0 0 0 12px rgba(16, 185, 129, 0.2); }
+  }
+}

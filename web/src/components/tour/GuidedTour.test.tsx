@@ -1,9 +1,11 @@
 // The guided tour: 11 slides with a lit button on a real photo, Next / Back /
 // Skip, "You're all set!" with See it again + Close; shown by itself once for a
-// new Owner, never for one who saw it; Help & Support opens it again.
+// new Owner, never for one who saw it; Help & Support → Take the tour opens
+// the step-by-step demo over the page instead.
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { GuidedTour } from './GuidedTour'
 import { TourHost } from './TourHost'
 import { HelpSupportModal } from '../settings/HelpSupportModal'
@@ -29,7 +31,13 @@ function wrap(language: Language, ui: React.ReactNode, uid = 'u1') {
   }
   return render(
     <LanguageContext.Provider value={value}>
-      <AuthContext.Provider value={{ user: { uid } } as never}>{ui}</AuthContext.Provider>
+      <AuthContext.Provider value={{ user: { uid } } as never}>
+        <MemoryRouter initialEntries={['/settings']}>
+          <Routes>
+            <Route path='/settings' element={ui} />
+          </Routes>
+        </MemoryRouter>
+      </AuthContext.Provider>
     </LanguageContext.Provider>,
   )
 }
@@ -102,12 +110,13 @@ describe('when the tour shows by itself', () => {
     expect(screen.queryByText('Step 1 of 11')).toBeNull()
   })
 
-  it('Help & Support → Take the tour opens it again', async () => {
+  it('Help & Support → Take the tour opens the demo', { timeout: 30000 }, async () => {
     api.getMyProfile.mockResolvedValue({ success: true, user: { role: 'Owner', tourSeen: { web: 'seen', phone: 'seen' } } })
     const onClose = vi.fn()
     wrap('en', <TourHost><HelpSupportModal onClose={onClose} /></TourHost>, 'help-owner')
     fireEvent.click(screen.getByTestId('help-take-tour'))
     expect(onClose).toHaveBeenCalled()
-    expect(screen.getByText('Step 1 of 11')).toBeTruthy()
+    expect(await screen.findByText('Welcome to the Sow2Track tour!', {}, { timeout: 20000 })).toBeTruthy()
+    expect(screen.getByText('Exit tour')).toBeTruthy()
   })
 })

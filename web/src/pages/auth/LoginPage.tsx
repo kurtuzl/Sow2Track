@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useCallback, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Lock, Mail, Smartphone } from 'lucide-react'
@@ -13,6 +13,7 @@ import { getMyProfile } from '../../lib/api/users'
 import { isEmail, shakeClass } from '../../lib/authValidation'
 import { firstName } from '../../lib/goodbye'
 import { setSigningIn, welcomeBackWithGreen } from '../../lib/sessionMoments'
+import { LazyDemoOverlay } from '../../components/demo/LazyDemoOverlay'
 
 interface LocationState {
   from?: { pathname: string }
@@ -31,6 +32,13 @@ export function LoginPage() {
   const [tried, setTried] = useState(false)
   const [shake, setShake] = useState(0)
   const [capsLock, setCapsLock] = useState(false)
+  // Try the demo: the practice farm over this page.
+  const [demoOpen, setDemoOpen] = useState(false)
+  const closeDemo = useCallback(() => setDemoOpen(false), [])
+  const demoToSignUp = useCallback(() => {
+    setDemoOpen(false)
+    navigate('/signup')
+  }, [navigate])
 
   const emailError = !tried ? undefined : !email.trim() ? t('authEnterEmail') : !isEmail(email) ? t('authEnterValidEmail') : undefined
   const [signInError, setSignInError] = useState<string>()
@@ -134,11 +142,31 @@ export function LoginPage() {
             {t('authCreateAnAccount')}
           </AuthLink>
         </p>
+        {/* See the app on a practice farm, without an account. */}
+        <div className="!mb-2.5 !mt-3 flex items-center gap-2.5 text-[11.5px] text-neutral-400">
+          <span className="h-px flex-1 bg-[#ECECEC]" />
+          {t('authOr')}
+          <span className="h-px flex-1 bg-[#ECECEC]" />
+        </div>
+        <button
+          type="button"
+          onClick={() => setDemoOpen(true)}
+          className="demo-glow relative !mt-0 flex h-[42px] w-full items-center justify-center gap-2 rounded-[11px] border-[1.5px] border-emerald-300 bg-emerald-50 text-[14px] font-semibold text-emerald-800"
+        >
+          <span className="flex size-[22px] items-center justify-center rounded-full bg-emerald-600">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="#FFFFFF" aria-hidden="true">
+              <path d="M7 4v16l13-8z" />
+            </svg>
+          </span>
+          {t('authTryDemo')}
+          <span className="text-[12px] font-medium text-emerald-700">· {t('authNoAccountNeeded')}</span>
+        </button>
         <p className="!mt-3.5 flex items-start gap-2 rounded-[11px] bg-neutral-50 px-3 py-[9px] text-[11.5px] leading-[1.45] text-neutral-600">
           <Smartphone className="mt-px size-3.5 flex-shrink-0 text-emerald-600" aria-hidden="true" />
           {t('authCaretakerNote')}
         </p>
       </form>
+      {demoOpen && <LazyDemoOverlay guest onExit={closeDemo} onCreate={demoToSignUp} />}
     </AuthShell>
   )
 }

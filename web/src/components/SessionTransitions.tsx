@@ -43,8 +43,9 @@ function flyLogo(disc: DOMRect, setFly: (update: Fly | null | ((f: Fly | null) =
  * One green moment, exactly as in the mockup: the brand green with soft
  * light drifting and three faint leaves swaying, the curved edge it lifts
  * away with, and in the middle the logo circle, a big title and a line.
+ * contained: inside its parent (the demo window) instead of the whole screen.
  */
-function Moment({
+export function Moment({
   go,
   open = false,
   className = '',
@@ -54,6 +55,7 @@ function Moment({
   title,
   tag,
   bar = false,
+  contained = false,
 }: {
   go: boolean
   open?: boolean
@@ -64,12 +66,13 @@ function Moment({
   title: ReactNode
   tag?: ReactNode
   bar?: boolean
+  contained?: boolean
 }) {
   return (
     <div
       role="status"
       aria-live="polite"
-      className={`mo-green mo-on fixed inset-0 z-[100] text-white ${go ? 'mo-go' : ''} ${open ? 'mo-open' : ''} ${className}`}
+      className={`mo-green mo-on ${contained ? 'absolute' : 'fixed'} inset-0 z-[100] text-white ${go ? 'mo-go' : ''} ${open ? 'mo-open' : ''} ${className}`}
       style={style}
     >
       <div aria-hidden="true" className="absolute inset-0 overflow-hidden">

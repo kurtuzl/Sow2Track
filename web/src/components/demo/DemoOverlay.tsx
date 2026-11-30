@@ -105,7 +105,7 @@ export function DemoOverlay({ guest, onExit, onCreate }: DemoOverlayProps) {
       role="dialog"
       aria-modal="true"
       aria-label={guest ? 'Sow2Track demo' : 'Sow2Track tour'}
-      className="fixed inset-0 z-[70] overflow-hidden bg-black/50"
+      className="fixed inset-0 z-[70] overflow-hidden bg-black/40 backdrop-blur-md"
       style={{ opacity: visible ? 1 : 0, transition: `opacity ${MOVE_MS}ms ${EASE}` }}
       data-testid="demo-overlay"
     >

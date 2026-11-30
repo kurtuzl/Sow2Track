@@ -8,7 +8,7 @@ const DemoOverlay = lazy(() => import('./DemoOverlay').then((m) => ({ default: m
  *  it covers the whole window even inside a moving card (login page). */
 export function LazyDemoOverlay(props: ComponentProps<typeof DemoOverlay>) {
   return createPortal(
-    <Suspense fallback={<div className="anim-fade fixed inset-0 z-[70] bg-black/40 backdrop-blur-md" />}>
+    <Suspense fallback={<div className="anim-fade fixed inset-0 z-[70] bg-black/25 backdrop-blur-[2px]" />}>
       <DemoOverlay {...props} />
     </Suspense>,
     document.body,

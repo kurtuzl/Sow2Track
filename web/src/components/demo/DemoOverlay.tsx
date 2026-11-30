@@ -105,22 +105,26 @@ export function DemoOverlay({ guest, onExit, onCreate }: DemoOverlayProps) {
       role="dialog"
       aria-modal="true"
       aria-label={guest ? 'Sow2Track demo' : 'Sow2Track tour'}
-      className="fixed inset-0 z-[70] overflow-hidden bg-black/40 backdrop-blur-md"
+      className="fixed inset-0 z-[70] overflow-hidden bg-black/25 backdrop-blur-[2px]"
       style={{ opacity: visible ? 1 : 0, transition: `opacity ${MOVE_MS}ms ${EASE}` }}
       data-testid="demo-overlay"
     >
       <style>{template.css}</style>
       <div
-        className="absolute left-1/2 top-1/2 overflow-hidden rounded-[10px] shadow-[0_20px_60px_rgba(0,0,0,0.45)]"
+        // Rounded like the app's windows; a soft edge line and shadow. The
+        // inner clip keeps the corners clean (moving parts can't poke out).
+        className="absolute left-1/2 top-1/2 rounded-[18px] shadow-[0_0_0_1px_rgba(4,30,22,0.06),0_24px_60px_-28px_rgba(0,0,0,0.35)]"
         style={{
           width: W,
           height: H,
           opacity: visible ? 1 : 0,
-          transform: `translate(-50%, -50%) scale(${scale * (visible || still ? 1 : 0.96)})`,
+          transform: `translate(-50%, -50%) scale(${scale * (visible || still ? 1 : 0.98)})`,
           transition: `opacity ${MOVE_MS}ms ${EASE}, transform ${MOVE_MS}ms ${EASE}`,
         }}
       >
-        {renderDcTemplate(template, demo.renderVals())}
+        <div className="size-full overflow-hidden rounded-[18px] bg-white" style={{ clipPath: 'inset(0 round 18px)', isolation: 'isolate' }}>
+          {renderDcTemplate(template, demo.renderVals())}
+        </div>
       </div>
     </div>
   )

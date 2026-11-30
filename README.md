@@ -23,7 +23,7 @@ A sow breeding and care tracker for pig farm owners and their caretakers.
 
 Sow2Track helps small pig farms keep track of each sow from breeding to weaning. The farm owner uses the website to manage the farm, and both the owner and the caretakers use the Android app for daily work. The system shows what needs attention each day, so important dates and checks are not missed.
 
-Sow2Track is our **Capstone Project** for the Bachelor of Science in Information Technology program at Manuel S. Enverga University Foundation.
+This is our capstone project at Manuel S. Enverga University Foundation.
 
 ## Features
 
@@ -50,58 +50,6 @@ Sow2Track is our **Capstone Project** for the Bachelor of Science in Information
 | Database | PostgreSQL (Neon) |
 | Login and notifications | Firebase Authentication, Firebase Cloud Messaging |
 
-## Getting Started
-
-### Requirements
-
-- Node.js 20 or newer
-- Flutter SDK (for the Android app)
-- A Firebase project with Authentication and Cloud Messaging turned on
-- A PostgreSQL database, such as a free Neon project
-
-### 1. Backend
-
-```bash
-cd backend
-npm install
-```
-
-1. Download a service account key from Firebase (**Project settings > Service accounts**) and save it as `backend/serviceAccountKey.json`.
-2. Create a `backend/.env` file with your database link:
-   ```
-   DATABASE_URL=postgres://user:password@host/dbname
-   ```
-3. Create the tables by running `scripts/neon-schema.sql`, then the files in `scripts/migrations` in date order.
-4. Start the server. It runs on port 5000.
-   ```bash
-   npm run dev
-   ```
-
-### 2. Website
-
-```bash
-cd web
-npm install
-cp .env.example .env
-npm run dev
-```
-
-Fill in the Firebase values in `web/.env` before you start. `VITE_API_BASE_URL` should point to the backend (`http://localhost:5000` by default).
-
-### 3. Android app
-
-```bash
-cd mobile
-flutter pub get
-flutter run
-```
-
-The Android emulator connects to the backend at `http://10.0.2.2:5000`. On a real phone, give the address of your computer instead:
-
-```bash
-flutter run --dart-define=API_BASE_URL=http://<your-computer-ip>:5000
-```
-
 ## Project Structure
 
 | Folder | Contents |
@@ -110,5 +58,3 @@ flutter run --dart-define=API_BASE_URL=http://<your-computer-ip>:5000
 | `web/` | Website for the farm owner |
 | `mobile/` | Flutter app for the owner and caretakers |
 | `docs/` | Images and test cases |
-
-> Keep `serviceAccountKey.json` and every `.env` file out of Git. They contain private keys.

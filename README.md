@@ -25,7 +25,15 @@ This is our capstone project at Manuel S. Enverga University Foundation.
 
 We noticed that many small pig farms still keep track of their sows using notebooks and memory. A sow is pregnant for about 114 days, and there are checks, vaccines, and care that need to happen on the right day. When a date is missed, the farm can lose piglets and money.
 
-So we built Sow2Track. The farm owner can see the whole farm on the website, and the caretakers can record their daily work on their phones. We're still improving it, and we're proud of how far it has come.
+So we built Sow2Track. It follows each sow through her whole cycle: breeding, pregnancy check, gestation, farrowing, and weaning. Once a breeding is recorded, the system counts the days for you. It shows when the pregnancy check is due, how many days are left before farrowing, and when the piglets can be weaned. It also plans the health checks, vaccines, and medicine she needs at each stage.
+
+Sow2Track has two kinds of users. The **farm owner** manages everything on the website: the sows and boars, the pens, the caretakers, and the reports. The **caretakers** use the Android app to see their tasks for the day and record the work they have done. Because both sides share the same data, the owner always knows what has been done and what is still waiting, even when they are not at the farm.
+
+Each day, the dashboard shows what needs attention first, starting with the tasks that are already late. The app also sends reminders to the phone and the browser, so important dates are not forgotten. An owner can manage more than one farm, and the app can be used in English or Filipino, since many caretakers are more comfortable in their own language.
+
+If you want to try it without making an account, open the live website and click **Try the demo**. It opens a practice farm where you can explore every feature. Nothing you do in the demo is saved.
+
+We're still improving Sow2Track, and we're proud of how far it has come.
 
 ## Features
 

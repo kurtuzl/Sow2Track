@@ -21,9 +21,11 @@ A sow breeding and care tracker for pig farm owners and their caretakers.
 
 ## About
 
-Sow2Track helps small pig farms keep track of each sow from breeding to weaning. The farm owner uses the website to manage the farm, and both the owner and the caretakers use the Android app for daily work. The system shows what needs attention each day, so important dates and checks are not missed.
-
 This is our capstone project at Manuel S. Enverga University Foundation.
+
+We noticed that many small pig farms still keep track of their sows using notebooks and memory. A sow is pregnant for about 114 days, and there are checks, vaccines, and care that need to happen on the right day. When a date is missed, the farm can lose piglets and money.
+
+So we built Sow2Track. The farm owner can see the whole farm on the website, and the caretakers can record their daily work on their phones. We're still improving it, and we're proud of how far it has come.
 
 ## Features
 
